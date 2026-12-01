@@ -56,7 +56,7 @@ const OAProjectContext=(()=>{
  const productionKey=(cid,kind)=>kind+':'+cid;
  const pendingProductionKey=cid=>'Jiusera.x-production.original.'+cid;
  const finishedProduction=request=>request?.state==='MATCHED'||request?.state==='REJECTED';
- const nativeXTools='在当前原聊天查找 Jiusera 的 own.x.production，用本号 connection_id 和原 production_id。它是已授权任务的正常模型入口：status 查本机同一原单，verify 核原帖，publish 接原正文与有序本地媒体路径或原已上传 ID，自动上传、只提交一次并独立查回。无需用户查键、填表或逐步点击。预检只代表服务端声明。宿主不提供该入口时，仅在原有各个 X 模型工具均可用且获准时使用原链；宿主明确禁写时停止并保留原单。';
+ const nativeXTools='在当前原聊天查找 Jiusera 的 own.x.production，用本号 connection_id 和原 production_id。旧任务可直接提供原 post_attempt_id 和 upload_attempt_id，不换键。全新的明确授权若还没有编号，用 start，由产品登记任务。它是已授权任务的正常模型入口：status 查本机同一原单，verify 核原帖，publish 接原正文与有序本地媒体路径或原已上传 ID，自动上传、只提交一次并独立查回。无需用户查键、填表或逐步点击。预检只代表服务端声明。宿主不提供该入口时，仅在原有各个 X 模型工具均可用且获准时使用原链；宿主明确禁写时停止并保留原单。';
  function productionRequest(cid){
   if(!cid)return;
   const key=productionKey(cid,'now'),current=productionRequests.get(key);

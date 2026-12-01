@@ -112,14 +112,22 @@ def descriptors():
 
 def x_production_descriptor():
     from .x_protocol import CID, TEXT, ID, BOUND_WRITE
-    base={'connection_id':CID,'production_id':{'type':'string','pattern':'^'+x_production.REQUEST_PATTERN+'$'}}
+    production={'connection_id':CID,'production_id':{'type':'string','pattern':'^'+x_production.REQUEST_PATTERN+'$'}}
+    old={'connection_id':CID,'post_attempt_id':ID}
     item=schema({}, {'path':{'type':'string','minLength':1,'maxLength':4096},'attempt_id':ID})
+    sources={'media':{'type':'array','minItems':1,'maxItems':4,'items':item}}
+    publish={'action':{'type':'string','const':'publish'},'text':dict(TEXT,minLength=0)}
+    read={'action':{'type':'string','enum':['status','verify']}}
+    previous={'prior_submission':{'type':'string','enum':['NOT_SUBMITTED','UNKNOWN']}}
     return {'name':x_production.TOOL,'title':'自动接续并发布原 X 稿',
-            'description':'For an already authorized immediate or scheduled X production request. Use its original x-production or x-scheduled ID and selected account. publish uploads original local images if needed, submits once, and verifies the real post. status reads local receipts. verify independently reads the original post only. No additional form or trusted click. Host denial must be respected; never switch routes to escape denial.',
+            'description':'Run one authorized X post for its already selected account. For existing work use production_id, or the exact original post_attempt_id and upload_attempt_id, even older keys. status reads local and verify checks only the original post. publish uses the exact original text and original media paths or attempt IDs. For legacy keys use prior_submission=NOT_SUBMITTED only when the prior turn was confirmed to stop before X submitted; unknown remains read-only. For a clearly authorized new post with no original IDs use start with connection_id, text and original media paths. The product stores the request before any X writes. Respect all host denials.',
             'inputSchema':{'type':'object','oneOf':[
-                schema(base|{'action':{'type':'string','enum':['status','verify']}},BOUND_WRITE),
-                schema(base|{'action':{'type':'string','const':'publish'},'text':dict(TEXT,minLength=0)},
-                       BOUND_WRITE|{'media':{'type':'array','minItems':1,'maxItems':4,'items':item}})]},
+                schema(production|read,BOUND_WRITE),
+                schema(old|read,BOUND_WRITE|{'upload_attempt_id':ID}),
+                schema(production|publish,BOUND_WRITE|sources|previous),
+                schema(old|publish,BOUND_WRITE|sources|previous|{'upload_attempt_id':ID}),
+                schema({'connection_id':CID,'action':{'type':'string','const':'start'},'text':dict(TEXT,minLength=0)},
+                       BOUND_WRITE|sources)]},
             'annotations':{'readOnlyHint':False,'destructiveHint':False,'idempotentHint':True,'openWorldHint':True}}
 
 

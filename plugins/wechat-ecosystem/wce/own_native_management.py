@@ -1906,7 +1906,7 @@ SCRIPT = r'''
    xRecoveryOwner=owner;xRecoveryId.value='';OAUI.raw(xRecoveryResult,'');
  }
  const originalXKind=value=>{
-   const token=/^x-(?:production|scheduled)-[a-f0-9]{32}-(post|media(?:-[1-4])?)$/.exec(value);
+   const token=/^[A-Za-z0-9_-]{1,121}-(post|media(?:-[1-4])?)$/.exec(value);
    return token?(token[1]==='post'?'post':'upload'):'';
  };
  xRecoveryId.addEventListener('input',()=>{
