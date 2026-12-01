@@ -5,7 +5,7 @@ from http.client import HTTPException
 import re
 import time
 from urllib.error import HTTPError
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 from .contracts import WCEError
@@ -44,10 +44,14 @@ TASKS = 'https://ark.cn-beijing.volces.com/api/v3/contents/generations/tasks'
 RESULT_HOSTS = frozenset({'ark-content-generation-cn-beijing.tos-cn-beijing.volces.com',
                           'ark-acg-cn-beijing.tos-cn-beijing.volces.com'})
 TASK_ID = re.compile(r'cgt-[A-Za-z0-9-]{1,120}\Z')
+TASK_STATES = ('queued', 'running', 'cancelled', 'succeeded', 'failed', 'expired')
+ASSET_URI = re.compile(r'asset://[A-Za-z0-9_-]{1,128}\Z')
 MAX_REQUEST = 64_000_000
 MAX_REFERENCE_IMAGES = 30
 MAX_RESULT = 64 * 1024 * 1024
 MAX_JSON = 256 * 1024
+MODELS_MAX_JSON = 2 * 1024 * 1024
+MODEL_FIELD = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,159}\Z')
 MAX_REJECTION_BODY = 8 * 1024
 REJECTION_STATUSES = frozenset({400, 401, 403, 404, 422, 429})
 ARK_ERROR_CODES = frozenset({
@@ -110,8 +114,27 @@ def validate_model(model, models=ARK_MODELS):
         raise WCEError('VIDEO_MODEL_UNSUPPORTED')
 
 
+def video_reference_uri(value):
+    """A locator for Ark, never a local path or a URL fetched by the plugin."""
+    if type(value) is str and ASSET_URI.fullmatch(value):
+        return value
+    if (type(value) is not str or not 0 < len(value) <= 8192
+            or any(not 33 <= ord(char) <= 126 for char in value)
+            or any(char in value for char in '\\?#')):
+        raise WCEError('VIDEO_REFERENCE_SOURCE_INVALID')
+    try:
+        parts = urlsplit(value)
+    except ValueError:
+        raise WCEError('VIDEO_REFERENCE_SOURCE_INVALID') from None
+    if (parts.scheme != 'https' or not parts.path or parts.path == '/'
+            or not re.fullmatch(r'(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z]{2,63}', parts.netloc)
+            or parts.netloc.lower().endswith(('.localhost', '.local', '.internal'))):
+        raise WCEError('VIDEO_REFERENCE_SOURCE_INVALID')
+    return value
+
+
 def request_body(prompt, frames, *, model=MODEL, mode='frames', duration=5, resolution='720p',
-                 audio=False, reference=None, direction=None, ratio='adaptive', provider=None):
+                 audio=False, reference=None, direction=None, ratio='adaptive', provider=None, draft=False):
     international = provider == BYTEPLUS_PROVIDER
     models = BYTEPLUS_MODELS if international else ARK_MODELS
     validate_model(model, models)
@@ -127,8 +150,15 @@ def request_body(prompt, frames, *, model=MODEL, mode='frames', duration=5, reso
         raise WCEError('VIDEO_OUTPUT_INVALID')
     if mode == 'edit' and duration != -1 or mode == 'extend' and direction not in ('before','after'):
         raise WCEError('VIDEO_MODE_PARAMETERS_INVALID')
-    minimum, maximum = {'first': (1, 1), 'frames': (2, 2), 'reference': (1, 9 if international else MAX_REFERENCE_IMAGES)}.get(mode, (0, 0))
-    if not minimum <= len(frames) <= maximum or (mode in ('edit', 'extend')) != bool(reference):
+    if type(draft) is not bool or (draft and (provider not in (None, 'ark') or model != MODEL
+                                             or resolution != '480p' or mode in ('edit', 'extend'))):
+        raise WCEError('VIDEO_DRAFT_UNSUPPORTED')
+    allow_video_reference = mode == 'reference' and model == MODEL and provider in (None, 'ark')
+    minimum, maximum = {'first': (1, 1), 'frames': (2, 2), 'reference': (0 if reference and allow_video_reference else 1,
+                                                               9 if international else MAX_REFERENCE_IMAGES)}.get(mode, (0, 0))
+    if (not minimum <= len(frames) <= maximum
+            or (reference and not allow_video_reference and mode not in ('edit', 'extend'))
+            or (not reference and mode in ('edit', 'extend'))):
         raise WCEError('VIDEO_MODE_PARAMETERS_INVALID')
     if mode == 'extend':
         side = '向前' if direction == 'before' else '向后'
@@ -150,6 +180,8 @@ def request_body(prompt, frames, *, model=MODEL, mode='frames', duration=5, reso
     if (not international and mode in ('reference', 'edit', 'extend')
             or model == BYTEPLUS_25 and mode == 'reference'):
         value['omni_reference_task_type'] = mode
+    if draft:
+        value['draft'] = True
     raw = json.dumps(value, ensure_ascii=False, separators=(',', ':')).encode()
     if len(raw) > MAX_REQUEST:
         raise WCEError('VIDEO_REQUEST_TOO_LARGE')
@@ -172,28 +204,30 @@ def result_url(url):
 
 class Ark:
     tasks = TASKS
+    models_url = 'https://ark.cn-beijing.volces.com/api/v3/models'
     supported_models = ARK_MODELS
 
     def __init__(self, opener=None):
         self.opener = opener if opener is not None else build_opener(ProxyHandler({}), NoRedirect())
 
-    def _json(self, url, key, body=None):
+    def _json(self, url, key, body=None, *, maximum=MAX_JSON, content_type='application/json', method=None, timeout=25, messages=False):
         api_key = key.reveal_for_adapter()
-        request = Request(url, data=body, headers={
-            'Authorization': 'Bearer ' + api_key,
-            'Content-Type': 'application/json', 'Accept': 'application/json'})
+        authentication = ({'x-api-key': api_key, 'anthropic-version': '2023-06-01'} if messages
+                          else {'Authorization': 'Bearer ' + api_key})
+        request = Request(url, data=body, method=method, headers=authentication | {
+            'Content-Type': content_type, 'Accept': 'application/json'})
         try:
-            with self.opener.open(request, timeout=25) as response:
-                raw = response.read(MAX_JSON + 1)
-                if len(raw) > MAX_JSON:
+            with self.opener.open(request, timeout=timeout) as response:
+                raw = response.read(maximum + 1)
+                if len(raw) > maximum:
                     raise ValueError()
-                value = json.loads(raw)
+                value = json.loads(raw) if raw else {} if method=='DELETE' else None
                 if type(value) is not dict:
                     raise ValueError()
                 return value
         except HTTPError as error:
             code = error.code
-            if body is not None and code in REJECTION_STATUSES:
+            if (body is not None or method=='DELETE') and code in REJECTION_STATUSES:
                 try:
                     rejection = ArkSubmitRejected(error, api_key)
                 finally:
@@ -209,6 +243,76 @@ class Ark:
             raise WCEError('VIDEO_PROVIDER_UNAVAILABLE') from None
         except (OSError, HTTPException, ValueError, RecursionError):
             raise WCEError('VIDEO_PROVIDER_UNAVAILABLE') from None
+
+    def models(self, key):
+        value = self._json(self.models_url, key, maximum=MODELS_MAX_JSON)
+        secret = key.reveal_for_adapter()
+
+        def label(item):
+            return type(item) is str and MODEL_FIELD.fullmatch(item) and secret not in item
+
+        if value.get('object') != 'list' or type(value.get('data')) is not list:
+            raise WCEError('VIDEO_MODELS_RESPONSE_INVALID')
+        models = []
+        seen = set()
+        for row in value['data']:
+            if (type(row) is not dict or row.get('object') != 'model'
+                    or not label(row.get('id')) or row['id'] in seen):
+                raise WCEError('VIDEO_MODELS_RESPONSE_INVALID')
+            seen.add(row['id'])
+            item = {field: row[field] for field in ('id', 'name', 'version', 'domain', 'status')
+                    if label(row.get(field))}
+            modes = row.get('modalities')
+            if type(modes) is dict:
+                item['modalities'] = {field: modes[field] for field in ('input_modalities', 'output_modalities')
+                                      if type(modes.get(field)) is list and all(label(x) for x in modes[field])}
+            capabilities = row.get('api_supported')
+            if type(capabilities) is dict:
+                item['api_supported'] = {name: enabled for name, enabled in capabilities.items()
+                                         if label(name) and type(enabled) is bool}
+            models.append(item)
+        return models
+
+    def list_tasks(self, key, *, page, page_size, status=None, task_ids=(), model=None):
+        filters = [('page_num', page), ('page_size', page_size)]
+        if status:
+            filters.append(('filter.status', status))
+        if model:
+            filters.append(('filter.model', model))
+        filters.extend(('filter.task_ids', task_id) for task_id in task_ids)
+        value = self._json(self.tasks + '?' + urlencode(filters), key, maximum=MODELS_MAX_JSON)
+        rows, total = value.get('items'), value.get('total')
+        if type(rows) is not list or type(total) is not int or total < len(rows) or len(rows) > page_size:
+            raise WCEError('VIDEO_TASK_LIST_INVALID')
+        secret = key.reveal_for_adapter()
+        seen = set()
+        result = []
+        for row in rows:
+            if type(row) is not dict:
+                raise WCEError('VIDEO_TASK_LIST_INVALID')
+            provider_id, model_id, state = (row.get(field) for field in ('id', 'model', 'status'))
+            if (type(provider_id) is not str or not TASK_ID.fullmatch(provider_id)
+                    or secret in provider_id or provider_id in seen or (task_ids and provider_id not in task_ids)
+                    or type(model_id) is not str or not MODEL_FIELD.fullmatch(model_id) or secret in model_id
+                    or type(state) is not str or state not in TASK_STATES or (status and state != status)):
+                raise WCEError('VIDEO_TASK_LIST_INVALID')
+            seen.add(provider_id)
+            item = {'provider_task_id': provider_id, 'model': model_id, 'state': state.upper()}
+            for field in ('created_at', 'updated_at', 'duration', 'frames'):
+                number = row.get(field)
+                if type(number) is int and 0 <= number <= 2**53-1:
+                    item[field] = number
+            for field in ('draft', 'generate_audio'):
+                if type(row.get(field)) is bool:
+                    item[field] = row[field]
+            if row.get('resolution') in ('480p', '720p', '1080p', '4k'):
+                item['resolution'] = row['resolution']
+            if row.get('ratio') in (*ARK_RATIOS, 'adaptive'):
+                item['ratio'] = row['ratio']
+            if state == 'failed' and (code := ark_error_code(row, secret)):
+                item['ark_error_code'] = code
+            result.append(item)
+        return {'page': page, 'page_size': page_size, 'total': total, 'items': result}
 
     def submit(self, key, body):
         task = self._json(self.tasks, key, body).get('id')
@@ -267,6 +371,7 @@ def download_mp4(opener, url, output):
 
 class BytePlusArk(Ark):
     tasks = BYTEPLUS_TASKS
+    models_url = 'https://ark.ap-southeast.bytepluses.com/api/v3/models'
     supported_models = BYTEPLUS_MODELS
 
     def __init__(self, opener=None):

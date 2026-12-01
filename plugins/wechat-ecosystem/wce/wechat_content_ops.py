@@ -8,12 +8,19 @@ import time
 from urllib.parse import urlencode
 
 from .contracts import WCEError
-from .http_transport import HTTPRequest, MAX_BODY, MAX_WECHAT_MEDIA_BODY, TransportFailure
+from . import wechat_store_removal
+from .http_transport import DATACUBE_PATHS, HTTPRequest, MAX_BODY, MAX_WECHAT_MEDIA_BODY, TransportFailure
 from .own_draft_wire import reference_valid, response_value
 from .tools import schema
+from . import wechat_service_avatar, wechat_service_agents, wechat_media_recognition, wechat_reader_changes, wechat_service_operations, wechat_channel_directory
+from . import wechat_api_admin
+from . import wechat_notifications, wechat_template_changes
+from . import wechat_service_qr_rules
+from . import wechat_industry_reads
+from . import wechat_web_ticket
 from . import current_draft_management as managed
 from . import draft_group_wire as wire
-from . import upload_wire
+from . import upload_wire, wechat_operating_reads, wechat_reader_queries, wechat_menu_channels
 
 
 MEDIA = {'type': 'string', 'minLength': 1, 'maxLength': 128}
@@ -22,6 +29,12 @@ TYPE = {'type': 'string', 'enum': ['image', 'voice', 'video', 'thumb']}
 TYPE_LIST = {'type': 'string', 'enum': ['image', 'voice', 'video', 'news']}
 ACK = {'type': 'boolean', 'const': True}
 SEQ = {'type': 'integer', 'minimum': 1, 'maximum': 8}
+MESSAGE_STATISTICS={
+    'passive_reply_daily':'getinterfacesummary','passive_reply_hourly':'getinterfacesummaryhour',
+    'messages_daily':'getupstreammsg','messages_hourly':'getupstreammsghour',
+    'messages_weekly':'getupstreammsgweek','messages_monthly':'getupstreammsgmonth',
+    'distribution_daily':'getupstreammsgdist','distribution_weekly':'getupstreammsgdistweek',
+    'distribution_monthly':'getupstreammsgdistmonth'}
 
 
 def specs(action, key, handle, page, inline_max):
@@ -59,9 +72,31 @@ def specs(action, key, handle, page, inline_max):
     observed={'observed_offset':{'type':'integer','minimum':0,'maximum':100000}}
     from .wechat_admin_actions import actions as admin_actions
     from .wechat_operations_ledger import actions
+    from .wechat_full_eight import ATTEMPT
     return {
         **actions(action,key),
+        **wechat_store_removal.specs(action,key,handle,ACK),
+        **wechat_industry_reads.specs(action),
+        **wechat_web_ticket.actions(action,key,handle,ACK),
+        **wechat_service_qr_rules.actions(action,key,handle,ACK),
+        **wechat_api_admin.specs(action,key,handle,ACK),
+        **wechat_operating_reads.specs(action),
+        **wechat_notifications.specs(action,key,handle,ACK),
+        **wechat_template_changes.specs(action, key, handle, ACK),
+        **wechat_reader_queries.specs(action),
+        **wechat_service_agents.specs(action,key,ACK),
+        **wechat_service_avatar.specs(action,key,handle,ACK),
+        **wechat_media_recognition.actions(action,key,handle,ACK),
+        **wechat_reader_changes.specs(action,key,handle,ACK),
+        **wechat_service_operations.specs(action,key,ACK),
+        **wechat_channel_directory.actions(action),
+        **wechat_menu_channels.actions(action, key, handle, ACK),
         **admin_actions(action,key,ACK),
+        'readers_total': action('readers_total', {}),
+        'set_article_comments': action('set_article_comments', {
+            'msg_data_id': comment_target['msg_data_id'], 'index': comment_target['index'],
+            'publication_date': article_date, 'enabled': {'type': 'boolean'},
+            'request_key': key, 'confirm': ACK}, {'retry_from': handle}),
         'article_stats': action('article_stats', {'begin_date':article_date,'end_date':article_date}),
         'comment_auto_status':action('comment_auto_status', {}),
         'comment_auto_enable':action('comment_auto_enable', {'confirm':ACK,
@@ -73,8 +108,11 @@ def specs(action, key, handle, page, inline_max):
         'comment_take_over':action('comment_take_over',{**comment_target,'request_key':key,'confirm':ACK}),
         **{mode:action(mode, {**comment_target,'request_key':key,'confirm':ACK,
             **({'content':{'type':'string','minLength':1,'maxLength':600}} if mode=='reply_comment' else {})}, observed)
-           for mode in ('reply_comment','feature_comment','unfeature_comment')},
+           for mode in ('reply_comment','feature_comment','unfeature_comment','remove_comment','remove_comment_reply')},
         'material_counts': action('material_counts', {}),
+        'online_service_accounts': action('online_service_accounts', {}),
+        'message_statistics': action('message_statistics', {'metric':{'type':'string','enum':list(MESSAGE_STATISTICS)},
+            'data_date':article_date}),
         'draft_count': action('draft_count', {}),
         'list_materials': action('list_materials', {'media_type': TYPE_LIST}, page),
         'material_details': action('material_details', {'media_id': MEDIA}),
@@ -108,7 +146,8 @@ def specs(action, key, handle, page, inline_max):
             'recipient': preview, 'message': {'oneOf': variants+[preview_image]}, 'confirm': ACK}),
         'send_broadcast': action('send_broadcast', {'request_key': key, 'campaign': key,
             'audience': recipients, 'message': {'oneOf':[v for v in variants
-                if v['properties']['kind']['const']!='music']+[send_images]}, 'confirm': ACK}),
+                if v['properties']['kind']['const']!='music']+[send_images]}, 'confirm': ACK},
+            {'full_eight_attempts':{'type':'array','minItems':1,'maxItems':8,'uniqueItems':True,'items':ATTEMPT}}),
         'broadcast_status': action('broadcast_status', {'operation_handle': handle}),
         'delete_broadcast_article': action('delete_broadcast_article', {'request_key': key,
             'operation_handle': handle, 'index': SEQ, 'confirm': ACK}),
@@ -120,11 +159,16 @@ def specs(action, key, handle, page, inline_max):
 
 MIME_EXT = {'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif',
             'audio/mpeg':'mp3','audio/amr':'amr','video/mp4':'mp4'}
-READS = {'material_counts', 'draft_count', 'list_materials', 'material_details', 'material_bytes', 'temporary_details',
+READS = wechat_api_admin.READS | wechat_notifications.READS | wechat_template_changes.READS | wechat_media_recognition.READS | wechat_service_operations.READS | wechat_channel_directory.READS | wechat_menu_channels.READS | set(wechat_reader_queries.ROUTES) | set(wechat_operating_reads.ROUTES) | {'material_counts', 'online_service_accounts', 'message_statistics', 'draft_count', 'list_materials', 'material_details', 'material_bytes', 'temporary_details',
          'high_quality_voice', 'list_published', 'read_published', 'product_card',
-         'broadcast_status', 'broadcast_speed', 'read_menu', 'list_comments', 'article_stats', 'comment_auto_status', 'ops_list', 'ops_put', 'ops_import_money', 'list_tags', 'plan_menu'}
+         'broadcast_status', 'broadcast_speed', 'read_menu', 'list_comments', 'article_stats', 'readers_total', 'comment_auto_status', 'ops_list', 'ops_put', 'ops_import_money', 'list_tags', 'plan_menu'}
 WECHAT_API = 'https://developers.weixin.qq.com/doc/subscription/api/'
 
+
+READS |= wechat_industry_reads.READS
+READS |= wechat_service_qr_rules.READS
+
+READS.add(wechat_store_removal.PLAN)
 
 def fail(code):
     raise WCEError(code)
@@ -159,7 +203,7 @@ def _value(response, client):
 
 def _delivery_value(response, client, maximum=128*1024):
     from .publication_contract import strict_json
-    if (type(response.status) is not int or not 200<=response.status<300
+    if (isinstance(response, TransportFailure) or type(response.status) is not int or not 200<=response.status<300
             or upload_wire.contains_secret(response.body,client.secret, max_nodes=16384)):
         fail('WECHAT_CONTENT_RESULT_UNDETERMINED')
     value=strict_json(response.body,maximum)
@@ -230,6 +274,10 @@ def _mime(data):
     if data.startswith((b'GIF87a',b'GIF89a')):return 'image/gif'
     if data.startswith(b'#!AMR\n'):return 'audio/amr'
     if data.startswith(b'#!AMR-WB\n'):return 'audio/amr'
+    if data.startswith(b'OggS\x00') and len(data)>27:
+        first_packet=27+data[26]
+        if data[5]&2 and data[26]>0 and data[27]>=8 and data[first_packet:first_packet+8]==b'Speex   ':
+            return 'audio/ogg'
     if data.startswith(b'BM') and len(data)>=54:return 'image/bmp'
     if data.startswith(b'RIFF') and data[8:12]==b'WAVE':return 'audio/wav'
     if data.startswith(bytes.fromhex('3026b2758e66cf11a6d900aa0062ce6c')):return 'audio/x-ms-wma'
@@ -400,6 +448,8 @@ def _message(db,client,args,action):
             body['towxname']=_opaque(recipient['wechat_name'])
         return _record(db,client,args,action,body,'/cgi-bin/message/mass/preview',
                        identity={**body,**draft_sha},preflight=before_send)
+    from .wechat_full_eight import verify_send
+    verify_send(db,client.policy,args,target)
     audience=args['audience']
     path='/cgi-bin/message/mass/sendall'
     if 'openids' in audience:
@@ -497,13 +547,58 @@ def _comment_page(client, args):
 
 
 def execute(db,client,args,action):
+    if action in (wechat_store_removal.PLAN,wechat_store_removal.REMOVE,wechat_store_removal.CHECK):
+        return wechat_store_removal.execute(db,client,args,action)
+    if action in wechat_api_admin.READS or action in wechat_api_admin.ROUTES or action == wechat_api_admin.CHECK:
+        return wechat_api_admin.execute(db, client, args, action)
+    if action in wechat_industry_reads.READS:
+        return wechat_industry_reads.execute(client,args,action)
+    if action in wechat_web_ticket.WRITES:
+        return wechat_web_ticket.execute(db,client,args,action)
+    if action in wechat_service_qr_rules.READS | wechat_service_qr_rules.WRITES:
+        return wechat_service_qr_rules.execute(db,client,args,action)
     from . import wechat_engagement as engagement
     from . import wechat_admin_actions as administration
+    if action in wechat_menu_channels.READS | wechat_menu_channels.WRITES:
+        return wechat_menu_channels.execute(db, client, args, action)
+    if action in wechat_media_recognition.READS | wechat_media_recognition.WRITES:
+        return wechat_media_recognition.execute(db, client, args, action)
+    if action in wechat_reader_changes.ROUTES or action == wechat_reader_changes.CHECK:
+        return wechat_reader_changes.execute(db, client, args, action)
+    if action in (wechat_service_avatar.ACTION,wechat_service_avatar.CHECK):
+        return wechat_service_avatar.execute(db,client,args,action)
+    if action in wechat_service_agents.ROUTES:
+        return wechat_service_agents.execute(db,client,args,action)
+    if action in wechat_service_operations.ROUTES:
+        return wechat_service_operations.execute(db, client, args, action)
+    if action in wechat_channel_directory.READS:
+        return wechat_channel_directory.execute(client, args, action)
+    if action in wechat_notifications.ROUTES:
+        return wechat_notifications.execute(db,client,args,action)
+    if action in wechat_template_changes.READS or action in wechat_template_changes.ROUTES or action == wechat_template_changes.CHECK:
+        return wechat_template_changes.execute(db,client,args,action)
+    if action in wechat_reader_queries.ROUTES:
+        return wechat_reader_queries.execute(client, args, action)
+    if action in wechat_operating_reads.ROUTES:
+        return wechat_operating_reads.execute(client, args, action)
     if action in administration.READS | administration.WRITES:
         return administration.execute(db,client,args,action)
     if action in {'ops_list','ops_put','ops_import_money'}:
         from .wechat_operations_ledger import execute as ledger
         return ledger(client,args,action)
+    if action == 'readers_total':
+        from .wechat_analytics import count
+        value = _delivery_value(_get(client, '/cgi-bin/user/get'), client, MAX_BODY)
+        if value.get('errcode',0):
+            return _observed(value)
+        total = count(value.get('total'))
+        observed = count(value.get('count'))
+        if total is None or observed is None or observed>total or total>2**53-1:
+            fail('WECHAT_READERS_TOTAL_UNVERIFIED')
+        return _observed(value,total=total,fetched_at=int(time.time()),
+                         source='WECHAT_FOLLOWER_TOTAL')
+    if action == 'set_article_comments':
+        return engagement.set_article_comments(db, client, args)
     if action == 'article_stats':
         return engagement.article_stats(client,args)
     if action in engagement.MUTATIONS:
@@ -550,12 +645,58 @@ def execute(db,client,args,action):
         return _observed(value,total_count=count)
     if action=='material_counts':
         value=_value(_get(client,'/cgi-bin/material/get_materialcount'),client)
-        return _observed(value,counts={k:value[k] for k in ('voice_count','video_count','image_count','news_count') if k in value and type(value[k]) is int})
+        fields=('voice_count','video_count','image_count','news_count')
+        if not value.get('errcode',0) and any(type(value.get(k)) is not int or value[k]<0 for k in fields):
+            fail('WECHAT_MATERIAL_COUNTS_UNVERIFIED')
+        return _observed(value,counts={k:value[k] for k in fields if k in value})
+    if action=='online_service_accounts':
+        value=_value(_get(client,'/cgi-bin/customservice/getonlinekflist'),client)
+        if value.get('errcode',0):return _observed(value)
+        agents=value.get('kf_online_list')
+        if type(agents) is not list or any(type(a) is not dict or type(a.get('status')) is not int
+                or a['status'] not in (0,1) or type(a.get('kf_account')) is not str or not a['kf_account'] for a in agents):
+            fail('WECHAT_SERVICE_ACCOUNTS_UNVERIFIED')
+        return _observed(value,items=[{'kf_account':a['kf_account'],'status':a['status']} for a in agents])
+    if action=='message_statistics':
+        from datetime import date,datetime
+        from .wechat_engagement import CST
+        metric=args['metric']; stamp=args['data_date']
+        try:day=date.fromisoformat(stamp)
+        except ValueError:fail('WECHAT_STATISTICS_DATE_INVALID')
+        today=datetime.now(CST).date()
+        if (day>=today or metric.endswith('_weekly') and (day.weekday()!=0 or (today-day).days<7)
+                or metric.endswith('_monthly') and (day.day!=1 or (day.year,day.month)==(today.year,today.month))):
+            fail('WECHAT_STATISTICS_DATE_INVALID')
+        value=_value(_post(client,DATACUBE_PATHS[MESSAGE_STATISTICS[metric]],{'begin_date':stamp,'end_date':stamp}),client)
+        if value.get('errcode',0):return _observed(value)
+        fields=('callback_count','fail_count','total_time_cost','max_time_cost') if metric.startswith('passive_reply') else (
+            ('count_interval','msg_user') if metric.startswith('distribution') else ('msg_type','msg_user','msg_count'))
+        rows=value.get('list')
+        if type(rows) is not list:fail('WECHAT_STATISTICS_UNVERIFIED')
+        items=[]
+        for row in rows:
+            if (type(row) is not dict or row.get('ref_date')!=stamp or
+                    any(type(row.get(k)) is not int or row[k]<0 for k in fields)):
+                fail('WECHAT_STATISTICS_UNVERIFIED')
+            item={k:row[k] for k in ('ref_date',*fields)}
+            if metric.endswith('_hourly'):
+                if type(row.get('ref_hour')) is not int or row['ref_hour']<0:fail('WECHAT_STATISTICS_UNVERIFIED')
+                item['ref_hour']=row['ref_hour']
+            items.append(item)
+        return _observed(value,metric=metric,data_date=stamp,items=items)
     if action=='list_materials':
         value=_value(_post(client,'/cgi-bin/material/batchget_material',
             {'type':args['media_type'],'offset':args.get('offset',0),'count':args.get('count',20)}),client)
-        items=value.get('item',[])
-        if type(items) is not list or len(items)>20:fail('WECHAT_MATERIAL_LIST_UNVERIFIED')
+        if value.get('errcode',0):
+            return _observed(value)
+        total = value.get('total_count')
+        items = value.get('item', [] if total == 0 else None)
+        if (type(total) is not int or total < 0 or type(items) is not list
+                or len(items) > min(total, args.get('count',20))
+                or any(type(row) is not dict for row in items)
+                or ('item_count' in value and (type(value['item_count']) is not int
+                                               or value['item_count'] != len(items)))):
+            fail('WECHAT_MATERIAL_LIST_UNVERIFIED')
         return _observed(value,total_count=value.get('total_count'),items=[{k:item[k] for k in
             ('media_id','name','update_time','url') if k in item} for item in items if type(item) is dict])
     if action=='material_details':
@@ -580,8 +721,16 @@ def execute(db,client,args,action):
     if action=='list_published':
         value=_value(_post(client,'/cgi-bin/freepublish/batchget',{'offset':args.get('offset',0),
             'count':args.get('count',20),'no_content':1}),client)
-        items=value.get('item',[])
-        if type(items) is not list or len(items)>20:fail('WECHAT_PUBLISHED_LIST_UNVERIFIED')
+        if value.get('errcode',0):
+            return _observed(value)
+        total = value.get('total_count')
+        items = value.get('item', [] if total == 0 else None)
+        if (type(total) is not int or total < 0 or type(items) is not list
+                or len(items) > min(total, args.get('count',20))
+                or any(type(row) is not dict for row in items)
+                or ('item_count' in value and (type(value['item_count']) is not int
+                                               or value['item_count'] != len(items)))):
+            fail('WECHAT_PUBLISHED_LIST_UNVERIFIED')
         return _observed(value,total_count=value.get('total_count'),items=items)
     if action=='delete_published':
         def preflight():
@@ -637,6 +786,9 @@ def execute(db,client,args,action):
         return _record(db,client,args,action,{'msg_id':task,'article_idx':args['index']},'/cgi-bin/message/mass/delete')
     if action=='broadcast_speed':
         value=_value(_post(client,'/cgi-bin/message/mass/speed/get',{}),client)
+        if not value.get('errcode',0) and (type(value.get('speed')) is not int or value['speed'] not in range(5)
+                or type(value.get('realspeed')) not in (int,float) or value['realspeed']<0):
+            fail('WECHAT_BROADCAST_SPEED_UNVERIFIED')
         return _observed(value,speed=value.get('speed'),realspeed=value.get('realspeed'))
     if action=='set_broadcast_speed':
         return _record(db,client,args,action,{'speed':args['speed']},'/cgi-bin/message/mass/speed/set')

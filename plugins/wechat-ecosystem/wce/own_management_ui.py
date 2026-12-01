@@ -138,6 +138,7 @@ def native_page_body(logo, platform_settings):
     from .audio_workspace_ui import HTML as audio_html
     from .workflow_guide_ui import HTML as guide_html
     from .own_branding import video_model_mark
+    from .platform_branding import label as platform_label
     from .openahoy_board_ui import HTML as openahoy_board
     from .model_management_banner import HTML as model_banner
     from .model_overview_ui import overview_html
@@ -189,11 +190,11 @@ def native_page_body(logo, platform_settings):
  <div id="obDouyinPage" class="ob-douyin-layout"></div>
 </section>'''
     mark_style = '<style>.oa-video-relay-heading .oa-minimax-mark{width:70px;aspect-ratio:30/11;border-radius:4px;background:#fff center/contain no-repeat url("' + video_model_mark() + '")}</style>'
-    credential = mark_style + '''<div class="oa-provider-grid"><section id="videoArkCard" class="panel" data-model-editor="ark"><h2>火山方舟</h2><p class="help">中国站 · 北京</p><p id="videoArkState" role="status"></p><div data-catalog="ark"></div><div class="oa-provider-actions"><button type="button" data-provider-control="ark" data-action="official">打开官方控制台</button><button type="button" data-provider-control="ark" data-action="model">模型文档</button><button type="button" data-provider-control="ark" data-action="assist">让 Codex 帮我开通</button></div><details class="oa-provider-cost"><summary>额度与账单</summary><p class="help">任务用量、套餐额度和已结算账单分别以官方为准。</p><button type="button" data-provider-control="ark" data-action="billing">打开官方账单</button></details><div id="videoArkCredentialForm">
+    credential = mark_style + '''<div class="oa-provider-grid"><section id="videoArkCard" class="panel" data-model-editor="ark"><h2>火山方舟</h2><p class="help">中国站 · 北京</p><p id="videoArkState" role="status"></p><button type="button" data-ark-model-query="cn-beijing">读取本账号可见模型</button><p class="help" data-ark-model-result role="status"></p><ul data-ark-model-list hidden></ul><div data-catalog="ark"></div><div class="oa-provider-actions"><button type="button" data-provider-control="ark" data-action="official">打开官方控制台</button><button type="button" data-provider-control="ark" data-action="model">模型文档</button><button type="button" data-provider-control="ark" data-action="assist">让 Codex 帮我开通</button></div><details class="oa-provider-cost"><summary>额度与账单</summary><p class="help">任务用量、套餐额度和已结算账单分别以官方为准。</p><button type="button" data-provider-control="ark" data-action="billing">打开官方账单</button></details><div id="videoArkCredentialForm">
 <label id="videoArkCredentialLabel" for="videoArkCredential">API Key</label>
 <input id="videoArkCredential" type="password" maxlength="4096" autocomplete="new-password" spellcheck="false" autocapitalize="off" required disabled>
 <button id="videoArkCredentialSave" type="button" class="primary" disabled>保存 API Key</button>
-</div></section><section id="videoArkGlobalCard" class="panel" data-model-editor="ark_global"><h2>方舟国际站 · BytePlus ModelArk</h2><p class="help">新加坡 · ap-southeast-1</p><p id="videoArkGlobalState" role="status"></p><div data-catalog="ark_global"></div><div class="oa-provider-actions"><button type="button" data-provider-control="ark_global" data-action="official">获取 API Key</button><button type="button" data-provider-control="ark_global" data-action="model">模型文档</button></div><div id="videoArkGlobalCredentialForm">
+</div></section><section id="videoArkGlobalCard" class="panel" data-model-editor="ark_global"><h2>方舟国际站 · BytePlus ModelArk</h2><p class="help">新加坡 · ap-southeast-1</p><p id="videoArkGlobalState" role="status"></p><button type="button" data-ark-model-query="ap-southeast-1">读取本账号可见模型</button><p class="help" data-ark-model-result role="status"></p><ul data-ark-model-list hidden></ul><div data-catalog="ark_global"></div><div class="oa-provider-actions"><button type="button" data-provider-control="ark_global" data-action="official">获取 API Key</button><button type="button" data-provider-control="ark_global" data-action="model">模型文档</button></div><div id="videoArkGlobalCredentialForm">
 <label id="videoArkGlobalCredentialLabel" for="videoArkGlobalCredential">API Key</label>
 <input id="videoArkGlobalCredential" type="password" maxlength="4096" autocomplete="new-password" spellcheck="false" autocapitalize="off" required disabled>
 <button id="videoArkGlobalCredentialSave" type="button" class="primary" disabled>保存 API Key</button>
@@ -287,6 +288,8 @@ def native_page_body(logo, platform_settings):
  </div>
 </section>'''
     from .wechat_analytics_ui import HTML as analytics_html
+    from .wechat_account_home import HTML as wechat_home_html
+    from .wechat_overview import HTML as wechat_overview_html
     from .wechat_article_page import HTML as wechat_articles_html
     from .wechat_account_desk import HTML as wechat_desk_html
     return '''<body class="oa-management oa-platform-workspace oa-native" data-workbench="startup">'''+chrome(icon)+'''<div class="oa-shell">
@@ -297,8 +300,15 @@ def native_page_body(logo, platform_settings):
 <div class="oa-heading"><div id="accountCurrent"><h1 id="pageTitle" data-oa-overflow>选择平台</h1><small id="accountCaption" hidden></small></div></div>
 <div class="actions"><div id="accountTools" class="oa-account-tools"><details class="oa-more-settings"><summary aria-label="更多设置" title="更多设置">'''+icon('gear')+'''<span>更多设置</span></summary><div class="oa-more-popover"><button id="accountRules" disabled>编辑本号配置</button><button id="accountCreate" disabled>快速创建配置</button><button id="accountImport" disabled>加载并保存配置</button><div><button id="accountBackend" disabled>打开公众号后台</button></div><p id="wechatBackendHelp" class="help">使用浏览器现有登录，请核对账号。</p><details><summary>账号信息</summary><div id="selectedAccount"></div></details></div></details></div>
 <button id="refresh" aria-label="刷新账号" title="刷新账号">'''+icon('refresh')+'''<span>刷新</span></button><button id="showAdd" class="primary" aria-label="绑定账号">'''+icon('plus')+'''<span>绑定账号</span></button></div></header>
-<div id="wechatAccountPicker" hidden></div>
+<div id="wechatAccountPicker" hidden>
+<div class="wx-rail-tools">
+<button id="wechatAllAccountsBack" type="button" aria-label="全部公众号" title="全部公众号" aria-controls="wechatAllHome">'''+platform_label('wechat_official_account', '公众号')+'''</button>
+<button id="wechatRailToggle" type="button" aria-label="展开公众号列表" title="展开公众号列表" aria-expanded="false" aria-controls="accountPanel" hidden>'''+icon('arrow')+'''</button>
+</div>
+</div>
 <div id="xAccountPicker" hidden></div>
+<div id="wechatWorkspaceMain">
+<p id="wechatRouteLoading" class="notice" role="status" hidden>正在打开本号…</p>
 <p id="wechatAccountMissing" class="notice error" role="status" hidden>此公众号连接当前不可用。请选择其他账号，或刷新连接状态。</p>
 <p id="wechatComponentAccessNotice" class="notice" role="status" hidden>已取得公众号授权资料。素材、统计和发表接口待授权服务接通。</p>
 <p id="xAccountMissing" class="notice error" role="status" hidden>此 X 连接当前不可用。请选择其他账号，或刷新连接状态。</p>
@@ -321,10 +331,11 @@ def native_page_body(logo, platform_settings):
   <div id="wechatAuthorizedDraftContents"></div>
  </section>
 </section>
-'''+analytics_html+wechat_articles_html+wechat_desk_html+'''
+'''+wechat_overview_html+wechat_home_html+analytics_html+wechat_articles_html+wechat_desk_html+'''
 <section id="settingsPanel" class="oa-platform-settings" aria-label="平台设置"><h2 id="platformTitle">平台设置</h2><p id="platformHelp" class="help"></p>
 <div class="actions oa-context-tabs" role="tablist" aria-label="工作区设置"><button id="platformSettingsTab" role="tab" aria-selected="true">平台设置</button><button id="contextSettingsTab" role="tab" aria-selected="false">项目与 Skills</button></div>
 <p id="unsupportedSettings" class="empty" hidden>当前平台暂不支持这些设置，未调用其他平台工具。</p>'''+platform_settings+'''</section>
+</div>
 <dialog id="wechatComponentDialog" class="oa-account-remove-dialog" aria-labelledby="wechatComponentTitle">
 <h2 id="wechatComponentTitle">绑定公众号</h2>
 <p id="wechatComponentTarget" hidden></p>

@@ -110,6 +110,17 @@ def canvas_edit(work, args, verify_node):
         canvas['nodes'][node_id] = dict(node, id=node_id, title=display_name(node['title']))
         canvas['positions'][node_id] = args['position']
         receipt = {'node_id': node_id}
+    elif operation == 'canvas_add_images':
+        identifiers=[]
+        for item in args['items']:
+            node=item['node']
+            require(node['kind']=='image','DIRECTOR_ASSET_INVALID')
+            verify_node(node)
+            node_id=secrets.token_hex(16)
+            canvas['nodes'][node_id]=dict(node,id=node_id,title=display_name(node['title']))
+            canvas['positions'][node_id]=item['position']
+            identifiers.append(node_id)
+        receipt={'node_ids':identifiers}
     elif operation == 'canvas_note_edit':
         node_id = args['node_id']
         node = lookup(canvas['nodes'], node_id, 'DIRECTOR_CANVAS_NODE_NOT_FOUND')
@@ -366,7 +377,7 @@ class Director:
         work = lookup(state['works'], work_id, 'DIRECTOR_WORK_NOT_FOUND')
         if work.get('kind') == 'article':
             require(action == 'select_work', 'ARTICLE_WORK_USE_ARTICLE_TOOLS')
-        if action in ('canvas_add', 'canvas_view', 'canvas_move', 'canvas_remove', 'canvas_note_edit'):
+        if action in ('canvas_add', 'canvas_add_images', 'canvas_view', 'canvas_move', 'canvas_remove', 'canvas_note_edit'):
             return canvas_edit(work, args, lambda node: verify_canvas_node(node, root, state['project_id']))
         if action == 'create_clip_variant':
             require(callable(publish_timeline), 'DIRECTOR_VARIANT_RENDER_REQUIRED')

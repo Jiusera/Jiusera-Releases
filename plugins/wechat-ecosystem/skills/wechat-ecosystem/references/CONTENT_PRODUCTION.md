@@ -4,7 +4,7 @@
 
 生产窗口加载本插件 Skill、这份规则及本号有效偏好后，在同一对话完成发现、图文生产、入稿和已委托的发表。项目 AGENTS 只需指向本插件并登记目标账号、交付位置和实际调度。选题、文风、审美与版式属于可编辑偏好；API 权限取实际账号和用户指令。
 
-选定账号后，按 [项目规则与 Skills](PROJECT_CONTEXT.md) 读取 `own.projects.read` 的本号 effective、完整 AGENTS/选用 Skill 来源分块和补充偏好，再执行下述原八项平台偏好读取。原文件不迁移，未关联时不增加前置，既有作者/版式等原偏好不被新默认覆盖。
+选定账号后，按 [项目规则与 Skills](PROJECT_CONTEXT.md) 读取 `own.projects.read` 的本号 effective、完整 AGENTS/选用 Skill 来源分块和补充偏好，再读取本号生效的创作及[运营偏好](WECHAT_OPERATING_PREFERENCES.md)。选题使用栏目和节奏。采用模板、排版和原创接续时按本号实际配置与微信回执；本次授权与偏好单独核对。原文件不迁移，未关联项目时按现有流程。
 
 1. 调用 `own.connections.list` 选定真实目标连接。调用 `own.production.rules.read`：`scope=account`、目标 `connection_id`、`view=effective`。同号已有editor作者/版式作为legacy-editor账号层，优先于全局默认，只有本号新override才覆盖它；恢复继承会重新采用该层。读取不会写旧偏好或新库。结果包含当前全局/本号版本、各字段继承来源及每字段的 `version_id/chunks/sha256/unicode_length/utf8_bytes`。对每字段逐个调用同一read工具 `view=chunk`，使用该version_id、field、从0到chunks-1的index；全部读齐、核对完整SHA256与字符/UTF8字节数后才当作完整规则。零chunk是明确空文本，不是缺失页。历史使用view=history和next_before继续，不能把第一页当全部历史。
 2. 依据当前有效规则确定受众、题材与文章目标。按[项目的信源库](SOURCE_LIBRARY.md)先复用当前项目入口，研究公开原始来源，核发布日期、产品版本、主张与限制；记录来源身份和可核事实。先对既有已发表/待入稿身份去重，不仅凭标题判断同篇；UNKNOWN按原对象查询，不重发。

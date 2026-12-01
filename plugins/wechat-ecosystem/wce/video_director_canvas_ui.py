@@ -9,6 +9,7 @@ HTML = '''
    <details class="dd-more dd-canvas-edit"><summary>更多编辑</summary>
     <div class="dd-more-menu">
      <button id="directorCanvasNote" type="button">文字卡</button>
+     <button id="directorCanvasArkImage" type="button">方舟生图</button>
      <button id="directorCanvasEngine" type="button">选择视频引擎</button>
      <button id="directorCanvasRemove" type="button" hidden>移出画布</button>
     </div>

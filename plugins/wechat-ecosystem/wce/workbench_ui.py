@@ -94,6 +94,7 @@ def chrome(icon):
  </div>
  <div id="wechatWorkspaceNavigation" class="wb-dock-expansion" role="group" aria-label="公众号工作区" hidden>
   <div class="wb-dock-expansion-items">
+  '''+dock_option('wechatAllAccountsTab', '全部公众号', 'wechatAccountPicker', 'wechat')+'''
   '''+dock_option('wechatArticlesTab', '文章与草稿', 'wechatArticlesPage', 'source_library')+'''
   '''+dock_option('wechatMediaTab', '公众号素材', 'settingsPanel', 'accounts')+'''
   '''+dock_option('wechatReadersTab', '读者与消息', 'settingsPanel', 'account_permissions')+'''

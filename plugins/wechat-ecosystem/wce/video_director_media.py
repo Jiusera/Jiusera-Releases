@@ -373,7 +373,8 @@ def compute_request(jobs, context, root, scratch):
     roles = profile['local_roles']
     if profile['reference_count']:
         inputs = [row for row in revision['images'] if row['role'] in REFERENCE]
-        require(1 <= len(inputs) <= profile['reference_count'], 'DIRECTOR_REFERENCE_IMAGES_REQUIRED')
+        minimum = 0 if config.get('ark_reference_video') else 1
+        require(minimum <= len(inputs) <= profile['reference_count'], 'DIRECTOR_REFERENCE_IMAGES_REQUIRED')
     else:
         inputs = [row for role in roles for row in revision['images'] if row['role'] == role]
         require(len(inputs) == len(roles), 'DIRECTOR_INPUT_FRAMES_REQUIRED')
@@ -388,7 +389,7 @@ def compute_request(jobs, context, root, scratch):
     elif provider == vidmuse.PROVIDER:
         require(all(mime in ('image/png','image/jpeg') for mime,_ in frames), 'VIDEO_FRAME_INVALID')
     else:
-        reference = None
+        reference = config.get('ark_reference_video')
         if source := config.get('source'):
             original = jobs.status(source['attempt_id'], pid)
             request = original.get('request', {})
@@ -398,5 +399,5 @@ def compute_request(jobs, context, root, scratch):
             require((4 if mode == 'edit' else 2) <= facts['seconds'] <= 30, 'VIDEO_REFERENCE_DURATION_INVALID')
             reference = source.get('reference_asset') or 'asset://openahoy-preflight'
         request_body(prompt, frames, model=model, reference=reference, provider=provider,
-                     audio=config.get('audio', False), direction=config.get('direction'), **params)
+                     audio=config.get('audio', False), direction=config.get('direction'), draft=config.get('draft', False), **params)
     return receipt | {'inputs': inputs}

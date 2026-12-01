@@ -21,13 +21,14 @@ def settings_html(*, templates=False):
     return ('<section id="wechatSettings" hidden data-platform-id="' + WECHAT + '">'
         '<div id="wechatConfigurationSurface"><div id="wechatSetupColumn">'
         + setup_html(templates=templates)
-        + '<section id="wechatSetupAdvanced" aria-labelledby="wechatManualTitle"><h2 id="wechatManualTitle" tabindex="-1">手动配置与工具</h2>'
+        + '<section id="wechatSetupAdvanced" aria-labelledby="wechatManualTitle"><details id="wechatManualDisclosure"><summary id="wechatManualTitle">手动配置与工具</summary>'
         '<div id="wechatManualIndex" class="wx-manual-index">'
         '<button type="button" data-wechat-manual="position"><strong>写什么、写给谁</strong><span>选题和读者</span></button>'
         '<button type="button" data-wechat-manual="voice"><strong>改文风和署名</strong><span>文章怎么写、署谁的名</span></button>'
         '<button type="button" data-wechat-manual="visual"><strong>改配图和排版</strong><span>用什么图、文章怎么排</span></button>'
         '<button type="button" data-wechat-manual="content"><strong>管理素材与发布</strong><span>素材、草稿、发布和留言</span></button>'
         '<section class="wx-manual-more" aria-labelledby="wechatMoreTitle"><h3 id="wechatMoreTitle">更多工具</h3><div>'
+        '<button type="button" data-wechat-manual="operating">设置运营偏好</button>'
         '<button type="button" data-wechat-manual="delivery">设置交付偏好</button>'
         '<button type="button" data-wechat-manual="notes">补充写作要求</button>'
         '<button type="button" data-wechat-manual="pictures">制作图片消息</button>'
@@ -35,13 +36,14 @@ def settings_html(*, templates=False):
         + '<button type="button" data-wechat-manual="routes">查看微信官方通路</button>'
         '<button type="button" data-wechat-manual="technical">查看文章格式</button>'
         '<button id="wechatManualProject" type="button">项目与技能</button>'
-        '</div></section></div>'
+        '</div></section></div></details>'
         '<div id="wechatManualToolbar" hidden><button id="wechatManualBack" type="button" aria-label="返回配置总览"><span aria-hidden="true">←</span> <span>返回总览</span></button></div><div id="wechatRuleNavigation" role="group" aria-label="配置分组" hidden>'
         '<button type="button" data-rule-task="position">内容定位</button>'
         '<button type="button" data-rule-task="voice">文风和署名</button>'
         '<button type="button" data-rule-task="visual">配图和排版</button>'
         '<button type="button" data-rule-task="delivery">交付偏好</button>'
-        '<button type="button" data-rule-task="notes">写作要求</button></div>'
+        '<button type="button" data-rule-task="notes">写作要求</button>'
+        '<button type="button" data-rule-task="operating">运营偏好</button></div>'
         '<div class="oa-tabs" role="tablist" aria-label="公众号平台设置" hidden>'
         '<button id="settings-rules" role="tab" aria-selected="true">生产规则</button>'
         '<button id="settings-pictures" role="tab" aria-selected="false">图片消息</button>'
@@ -78,7 +80,7 @@ const OAPlatformSettings = {
      const ruleButtons=[...ruleNav.querySelectorAll('button')];
      let manualOrigin=null;
      let preview=null;
-     const groups=['position','voice','visual','delivery','notes'];
+     const groups=['position','voice','visual','delivery','notes','operating'];
      const inRules=selected=>groups.includes(selected);
      const rules=WCEProductionRules.mount((name,args)=>{
        if(!Object.hasOwn(operations,name))throw new Error('PLATFORM_OPERATION_UNSUPPORTED');
@@ -150,7 +152,7 @@ const OAPlatformSettings = {
        targetChanged(){templates?.targetChanged();pictures?.refresh();content?.refresh();if(panel.dataset.deskView)content?.show(panel.dataset.deskView);if(panel.dataset.manualTask==='creator')overview(false);setup.sync();preview.close();preview.render();},
        showDesk(name){
          if(name&&panel.dataset.deskView!==name){enter('content');panel.dataset.deskView=name;content?.show(name);}
-         else if(!name&&panel.dataset.deskView){delete panel.dataset.deskView;overview(false);}
+         else if(!name&&panel.dataset.deskView){delete panel.dataset.deskView;content?.show('');overview(false);}
        },
        async loadAccountScope(cid){const result=await rules.loadAccountScope(cid);setup.sync();preview.render();return result;},
        panelId:'wechatSettings',showRules(){enter('position');},

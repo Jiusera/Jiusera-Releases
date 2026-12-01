@@ -12,14 +12,17 @@ BUTTON = {'oneOf':[
 MENU = {'type':'array','minItems':1,'maxItems':3,'items':{'oneOf':[*BUTTON['oneOf'],
     schema({'name':LABEL,'sub_button':{'type':'array','minItems':1,'maxItems':5,'items':BUTTON}})]}}
 READS = {'list_tags','plan_menu'}
-WRITES = {'create_tag','update_menu','create_channel_qr'}
+WRITES = {'create_tag','rename_tag','delete_tag','update_menu','create_channel_qr'}
 
 
 def actions(action,key,confirm):
     write = {'request_key':key,'confirm':confirm}
+    existing = {**write,'tag_id':{'type':'integer','minimum':0},'expected_name':LABEL}
     return {
         'list_tags':action('list_tags',{}),
         'create_tag':action('create_tag',{**write,'name':LABEL}),
+        'rename_tag':action('rename_tag',{**existing,'name':LABEL}),
+        'delete_tag':action('delete_tag',existing),
         'plan_menu':action('plan_menu',{'buttons':MENU}),
         'update_menu':action('update_menu',{**write,'buttons':MENU,
             'expected_menu_sha256':{'type':'string','pattern':'^[a-f0-9]{64}$'}}),
@@ -85,20 +88,27 @@ def execute(db,client,args,action):
             old=current(client)
             return _observed(old,current=old['button'],proposed=payload['button'],expected_menu_sha256=digest(old)) if not old.get('errcode') else _observed(old)
         route='/cgi-bin/menu/create'
-    elif action=='create_tag':
+    elif action in {'create_tag','rename_tag'}:
         name=args['name'].strip()
         if not name or len(name)>30:
             raise WCEError('WECHAT_TAG_NAME_INVALID')
         payload={'tag':{'name':name}}
         route='/cgi-bin/tags/create'
+        if action=='rename_tag':
+            route='/cgi-bin/tags/update'
+            payload['tag']['id']=args['tag_id']
+    elif action=='delete_tag':
+        route='/cgi-bin/tags/delete'
+        payload={'tag':{'id':args['tag_id']}}
     else:
         if len(args['scene'])>64:
             raise WCEError('WECHAT_QR_SCENE_INVALID')
         payload={'expire_seconds':args['expires_in'],'action_name':'QR_STR_SCENE',
                  'action_info':{'scene':{'scene_str':args['scene']}}}
         route='/cgi-bin/qrcode/create'
-    saved=_reserve(db,client.policy,args['request_key'],action,
-        {'payload':payload,'expected_menu_sha256':args.get('expected_menu_sha256')})
+    intent={'payload':payload,'expected_menu_sha256':args.get('expected_menu_sha256')}
+    if action in {'rename_tag','delete_tag'}:intent['expected_name']=args['expected_name']
+    saved=_reserve(db,client.policy,args['request_key'],action,intent)
     if saved['state']!='PREPARED':
         return public(saved)
     if action=='update_menu':
@@ -107,6 +117,15 @@ def execute(db,client,args,action):
             return _finish(db,client,saved,'REJECTED',error_code=old['errcode'])
         if digest(old)!=args['expected_menu_sha256']:
             return _finish(db,client,saved,'SOURCE_CHANGED')
+    if action in {'rename_tag','delete_tag'}:
+        tags=execute(db,client,{},'list_tags')
+        if tags['state']=='REJECTED':
+            return _finish(db,client,saved,'REJECTED',error_code=tags['error_code'])
+        current_names=[r['name'] for r in tags['items'] if r['id']==args['tag_id']]
+        if current_names!=[args['expected_name']]:
+            return _finish(db,client,saved,'SOURCE_CHANGED')
+    import time
+    sent_at = int(time.time())
     raw=client.send(_request(route,payload,client.secret),before_http=lambda:_at_send(db,saved),capability='draft_save')
     if isinstance(raw,TransportFailure):
         return public(saved)
@@ -116,6 +135,8 @@ def execute(db,client,args,action):
         return public(saved)
     if value.get('errcode',0):
         return _finish(db,client,saved,'REJECTED',error_code=value['errcode'])
+    if action in {'rename_tag','delete_tag'} and value.get('errcode')!=0:
+        return public(saved)
     if action=='create_tag':
         tag=value.get('tag')
         if not isinstance(tag,dict) or type(tag.get('id')) is not int or tag.get('name')!=name:
@@ -126,6 +147,8 @@ def execute(db,client,args,action):
         expires=value.get('expire_seconds')
         if type(ticket) is not str or not 0<len(ticket)<=512 or type(expires) is not int or not 0<expires<=2592000:
             return public(saved)
+        from .wechat_service_qr_rules import retain_origin
+        retain_origin(saved,value,expires,sent_at)
         return _finish(db,client,saved,'COMPLETED',result={'expires_in':expires,'scene':args['scene'],
             'url':'https://mp.weixin.qq.com/cgi-bin/showqrcode?ticket='+quote(ticket,safe='')})
     return _finish(db,client,saved,'COMPLETED')

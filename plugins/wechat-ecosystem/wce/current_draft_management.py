@@ -168,7 +168,12 @@ def public(row):
     result['source_containers'] = [{'index': i, 'article_count': len(t['projection']['response']['news_item']),
         'state': row['retirements'][i]['state'], 'delete_count': row['retirements'][i]['delete_count']}
         for i, t in enumerate(row['targets'])]
-    result['mode'] = 'EXACT_CONTAINER_DELETE' if row['kind'] == 'delete' else 'CREATE_VERIFY_THEN_RETIRE_SELECTED_CONTAINERS'
+    if row['kind'] == 'delete':
+        result['mode'] = 'EXACT_CONTAINER_DELETE'
+    elif row.get('keep_sources'):
+        result['mode'] = 'CREATE_VERIFY_AND_KEEP_SOURCES'
+    else:
+        result['mode'] = 'CREATE_VERIFY_THEN_RETIRE_SELECTED_CONTAINERS'
     result['publication_ready'] = row['kind'] == 'merge' and row['state'] == 'COMPLETED'
     if result['publication_ready']:
         result['intent_handle'] = row['operation_handle']
@@ -210,7 +215,7 @@ def publication_source(policy, handle):
     return row['new_reference'], row['titles']
 
 
-def _reserve(db, policy, args, kind, targets):
+def _reserve(db, policy, args, kind, targets, *, keep_sources=False):
     if len({t['reference'] for t in targets}) != len(targets):
         fail('CURRENT_DRAFT_SELECTION_DUPLICATE')
     rows = [row for t in targets for row in t['projection']['response']['news_item']]
@@ -218,6 +223,8 @@ def _reserve(db, policy, args, kind, targets):
         fail('CURRENT_DRAFT_GROUP_SIZE_OFFICIAL')
     identity = [kind, stable_account(policy.data), binding(policy.data),
         [[t['reference'], t['projection_sha256']] for t in targets]]
+    if keep_sources:
+        identity.append('KEEP_SOURCES')
     intent_sha = wire.digest(identity)
     account_key = stable_account(policy.data)
     handle = 'managed-draft-' + wire.digest([account_key, args['request_key']])[:48]
@@ -246,6 +253,8 @@ def _reserve(db, policy, args, kind, targets):
             'targets': targets, 'article_count': len(rows), 'titles': [r['title'] for r in rows],
             'add_count': 0, 'new_reference': None,
             'retirements': [{'state': 'NOT_SENT', 'delete_count': 0} for _ in targets]}
+        if keep_sources:
+            row['keep_sources'] = True
         db.execute('INSERT INTO operations VALUES(?,?)', (handle, wire.canonical(row)))
         db.executemany('INSERT INTO sources VALUES(?,?)', [(t['reference'], handle) for t in targets])
     else:
@@ -409,11 +418,19 @@ def execute(service, method, args, deadline, cancel_guard=None):
     # the authority on actual draft/delete/add permissions and quotas.
     if 'draft_save' not in policy.value['capabilities']:
         fail('OWN_ACCESS_DENIED')
+    from .wechat_full_eight import PREFIX as FULL_EIGHT, group_key, verify_merge
     with journal(policy, create=True) as db:
         if method == PREFIX + 'resume':
             row = _load(db, policy, handle=args['operation_handle'])
             if row.get('content_version') == 1:
                 fail('WECHAT_CONTENT_USE_ORIGINAL_READBACK')
+            if row['kind'] == 'merge' and not row.get('keep_sources') and row['state'] != 'COMPLETED':
+                # A pre-fix local candidate may have reached its legacy delete phase.
+                grouped = db.execute('SELECT 1 FROM request_keys WHERE handle=? AND key LIKE ?',
+                    (row['operation_handle'], FULL_EIGHT + '%')).fetchone()
+                if grouped is not None:
+                    row['keep_sources'] = True
+                    _save(db, row)
             if (row['state'] == 'PRESERVATION_MISMATCH' and row['kind'] == 'merge'
                     and row.get('new_reference')
                     and row['new_reference'] not in {t['reference'] for t in row['targets']}):
@@ -424,14 +441,23 @@ def execute(service, method, args, deadline, cancel_guard=None):
                 _save(db, row)
         else:
             kind = method.removeprefix(PREFIX)
+            strict_group = kind=='merge' and (args['request_key'].startswith(FULL_EIGHT) or 'full_eight_attempts' in args)
+            if strict_group:
+                if not args.get('full_eight_attempts') or group_key(policy,args['full_eight_attempts'])!=args['request_key']:
+                    fail('WX_GROUP_SOURCE_CHANGED')
+                previous=db.execute('SELECT handle FROM request_keys WHERE key=?',(args['request_key'],)).fetchone()
+                if previous is not None:
+                    return public(_load(db,policy,handle=previous[0]))
             selections = args['selections'] if kind == 'merge' else [args['selection']]
             if len({s['inventory_handle'] for s in selections}) != 1:
                 fail('CURRENT_DRAFT_MIXED_INVENTORIES')
             selections = sorted(selections, key=lambda s: s['index'])
             targets = [selected(policy, s, guard) for s in selections]
             if kind == 'merge':
+                if strict_group:
+                    verify_merge(policy,args,targets)
                 _merge_payload([item for target in targets for item in target['projection']['response']['news_item']])
-            row, exists = _reserve(db, policy, args, kind, targets)
+            row, exists = _reserve(db, policy, args, kind, targets, keep_sources=strict_group)
             if exists:
                 return public(row)
         if row['state'] in {'COMPLETED', 'ADD_UNKNOWN', 'ADD_REJECTED', 'PRESERVATION_MISMATCH',
@@ -524,12 +550,19 @@ def execute(service, method, args, deadline, cancel_guard=None):
             else:
                 expected = [r for t in row['targets'] for r in t['projection']['response']['news_item']]
                 row['preservation'] = preservation(expected, snapshot.rows())
-                row['state'] = ('RETIRE_SOURCES' if row['preservation']['state'] in
-                               {'PRESERVED', 'PLATFORM_REPRESENTATION_MATCHED'}
-                                else 'PRESERVATION_MISMATCH')
+                verified = row['preservation']['state'] in {'PRESERVED', 'PLATFORM_REPRESENTATION_MATCHED'}
+                if verified and row.get('keep_sources'):
+                    for retirement in row['retirements']:
+                        if retirement['state'] == 'NOT_SENT':
+                            retirement['state'] = 'KEPT'
+                    row['state'] = 'COMPLETED'
+                else:
+                    row['state'] = 'RETIRE_SOURCES' if verified else 'PRESERVATION_MISMATCH'
             _save(db, row)
             if row['state'] != 'RETIRE_SOURCES':
                 return public(row)
+        if row.get('keep_sources'):
+            return public(row)
         # Each original is compared just before its DELETE. No source disappears
         # until the new group has preserved every observed article field.
         for target, retirement in zip(row['targets'], row['retirements']):

@@ -261,6 +261,8 @@ function OADirector(tool, send, canSend, navigation){
   VIDEO_OUTPUT_INVALID:'所选模型不支持当前画幅或分辨率组合。',
   VIDEO_DURATION_INVALID:'当前时长不符合所选模型与分辨率。',
   VIDEO_MODE_PARAMETERS_INVALID:'当前模式与所填参数不匹配。',
+  VIDEO_DRAFT_UNSUPPORTED:'Draft 样片限方舟中国站 Seedance 2.5 的 480p 支持模式。',
+  VIDEO_REFERENCE_SOURCE_INVALID:'请提供方舟可读取的不含凭据的 HTTPS 视频地址或已有素材 ID。',
   VIDEO_REFERENCE_SOURCE_UNAVAILABLE:'请为编辑或续写选择本项目有效的原成片。',
   VIDEO_REFERENCE_DURATION_INVALID:'原成片时长不符合所选模式。',
   DIRECTOR_WHITEBOX_FILE_REQUIRED:'请关联项目内的白模 MP4。',
@@ -961,6 +963,11 @@ function OADirector(tool, send, canSend, navigation){
      const audio=input(cols,'生成音频','','checkbox');audio.checked=!!config.audio;
      for(const [field,control] of Object.entries({provider,model:pickedModel,mode:kind,duration,resolution,ratio,audio}))
        control.dataset.engineField=field;
+     const arkDraft=input(cols,'Draft 样片（480p）','','checkbox');
+     arkDraft.checked=config.draft===true;
+     const arkMedia=node('div','dd-form');
+     const arkVideo=input(arkMedia,'参考视频 HTTPS 地址或方舟素材 ID',config.ark_reference_video||'','text',
+       {placeholder:'https://… 或 asset://…',maxlength:'8192'});
      const sourceArea=node('div','dd-form');
      const source=select(sourceArea,'本项目原成片',[],config.source?.attempt_id);
      const asset=input(sourceArea,'资产引用（可选）',config.source?.reference_asset||'','text',{placeholder:'asset://…'});
@@ -976,7 +983,7 @@ function OADirector(tool, send, canSend, navigation){
      let originals=[],sourcePending=false,localFields=[],workflowFields=[],previousWorkflow='',workflowChoice=config.workflow_id||'';
      const workflowDrafts=new Map();
      const split=value=>value.split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
-     pane.append(rowName,connection,vidmuseControls,cols,inputArea,sourceArea,urls,workflowForm,hint);
+     pane.append(rowName,connection,vidmuseControls,cols,arkMedia,inputArea,sourceArea,urls,workflowForm,hint);
      pane.oninput=pane.onchange=()=>{engineDirty=true;};
      const modelRow=()=>catalog.models[provider.value]?.find(row=>row.id===pickedModel.value);
      const profile=()=>modelRow()?.profiles?.[kind.value];
@@ -1105,7 +1112,11 @@ function OADirector(tool, send, canSend, navigation){
      const largeSavedSeedHint=id=>hasLargeSavedSeed(id)?exactSeedHint:'超大整数种子可在 Codex 聊天通过 MCP 设置。';
      function outputs(){
        const row=modelRow(),active=profile(),sizes=Object.keys(active?.resolutions||{});
-       optionsFor(resolution,[...(active?.optional_output?[['','服务商默认']]:[]),...sizes.map(value=>[value,value,false])],resolution.value||config.resolution);
+       const draftEnabled=!!active?.draft&&arkDraft.checked;
+       const visibleSizes=draftEnabled?sizes.filter(value=>value==='480p'):sizes;
+       show(arkDraft,!!active?.draft);arkMedia.hidden=!active?.ark_reference_video;
+       show(arkVideo,!!active?.ark_reference_video);
+       optionsFor(resolution,[...(active?.optional_output?[['','服务商默认']]:[]),...visibleSizes.map(value=>[value,value,false])],draftEnabled?'480p':resolution.value||config.resolution);
        optionsFor(ratio,(active?.ratios||[]).map(value=>[value,value==='adaptive'?'自适应':value,value==='adaptive']),ratio.value||config.ratio);
        show(ratio,!!active?.ratios.length);show(audio,!!active?.audio);
        if(!active?.audio)audio.checked=false;
@@ -1122,6 +1133,7 @@ function OADirector(tool, send, canSend, navigation){
        OAUI.raw(rowName,row?engineName({provider:provider.value,model:row.id}):'');
        OAUI.set(hint,provider.value==='sand'&&kind.value==='reference'?
          '使用当前项目的 PNG 或 JPEG 作为画面参考，最多 10 张。':
+         active?.ark_reference_video?'已有本机白模时，请先通过获准的素材入口取得方舟可读地址。':
          active?.url_inputs?'使用已有公开链接。链接和模型账号的访问尚未核验。':'');
        vidmuseControls.hidden=provider.value!=='vidmuse';
        if(provider.value==='vidmuse'){
@@ -1162,6 +1174,7 @@ function OADirector(tool, send, canSend, navigation){
      };
      pickedModel.onchange=()=>modes();kind.onchange=outputs;resolution.onchange=durations;
      workflow.onchange=()=>{workflowChoice=workflow.value;showWorkflowFields();};
+     arkDraft.onchange=outputs;
      const prompt=textarea(pane,'完整生成提示词',rev.prompt,5);
      modelsForProvider(draft?.model);
      for(const control of pane.querySelectorAll('input,textarea,select'))if(!fresh)control.disabled=true;
@@ -1175,6 +1188,8 @@ function OADirector(tool, send, canSend, navigation){
        if(!workflowID&&resolution.value)request.resolution=resolution.value;
        if(active.ratios.length&&ratio.value)request.ratio=ratio.value;
        if(active.audio)request.audio=audio.checked;
+       if(active.draft&&arkDraft.checked)request.draft=true;
+       if(active.ark_reference_video&&arkVideo.value.trim())request.ark_reference_video=arkVideo.value.trim();
        if(active.source&&link)request.source={project_id:pid(),attempt_id:link.generation_attempt_id,
          sha256:link.asset.sha256,...(asset.value.trim()?{reference_asset:asset.value.trim()}:{})};
        if(active.direction)request.direction=direction.value;
@@ -1298,10 +1313,11 @@ function OADirector(tool, send, canSend, navigation){
      say(result.connection==='CONFIGURED'?'本地参数与输入已通过预检。实际模型访问尚未核验。':'本地参数与输入已通过预检。可继续整理分镜，连接在模型设置里配置。');
    }catch(problem){if(visible(key))error(problem);}
  }
- function dialog(title,body,commit){
+ function dialog(title,body,commit,commitLabel='保存'){
    if(writing)return;
    dialogWrite=commit;OAUI.set($('directorDialogTitle'),title);
    $('directorDialogBody').replaceChildren(body);
+   OAUI.set($('directorDialogSave'),commitLabel);
    $('directorDialog').showModal();
  }
  async function submitDialog(){
@@ -1706,6 +1722,93 @@ function OADirector(tool, send, canSend, navigation){
      canvas.add({kind:'note',title:title.value,text:text.value,...shotLink()}));
  }
  $('directorCanvasNote').onclick=()=>noteDialog();
+ $('directorCanvasArkImage').onclick=async()=>{
+   const work=present();
+   if(mode!=='desk'||!work||work.inbox)return;
+   const scope=workScope(),scopeID=workKey(scope);
+   const current=()=>mode==='desk'&&present()&&workKey(workScope())===scopeID;
+   const store='jiusera.ark-image.'+scopeID;
+   let earlier='';
+   try{earlier=localStorage.getItem(store)||'';}catch(_){}
+   try{
+     const catalog=await tool('image.ark.canvas',{action:'catalog'});
+     if(!current())return;
+     const pane=node('div','dd-form'),pairing=node('div','dd-pairs');
+     const region=select(pairing,'地区',[['cn-beijing','北京 · 火山方舟'],['ap-southeast-1','新加坡 · ModelArk']],'cn-beijing');
+     const model=select(pairing,'模型',[],'');
+     pane.append(pairing);
+     const prompt=textarea(pane,'图片描述','',3);prompt.maxLength=4000;
+     const count=select(pane,'最多生成几张',[['1','1 张'],['2','2 张'],['3','3 张'],['4','4 张']],'1');
+     const delivery=node('div','dd-pairs');
+     const format=select(delivery,'图片回传',[['b64_json','直接回传图片'],['url','临时链接 · 自动归档']],'b64_json');
+     const stream=input(delivery,'逐张回传','','checkbox');
+     pane.append(delivery);
+     const watermark=input(pane,'保留 AI 生成水印','','checkbox');watermark.checked=true;
+     const options=node('fieldset');options.append(label('legend','参考图（可选）'));
+     const nodes=Object.values(work.canvas.nodes).filter(item=>item.kind==='image');
+     for(const item of nodes){
+       const pick=input(options,item.title,item.id,'checkbox');pick.dataset.ref=item.id;
+     }
+     if(nodes.length)pane.append(options);
+     const status=raw('p','');status.setAttribute('role','status');pane.append(status);
+     const controls=node('div','dd-actions');pane.append(controls);
+     let requested=false;
+     const updateCount=()=>{
+       const selected=catalog.models[region.value].find(item=>item.id===model.value);
+       count.disabled=!selected?.group;
+       if(count.disabled)count.value='1';
+       stream.disabled=!selected?.stream;
+       if(stream.disabled)stream.checked=false;
+     };
+     const updateModels=()=>{
+       optionsFor(model,catalog.models[region.value].map(item=>[item.id,item.id,false]),'');
+       updateCount();
+     };
+     region.onchange=updateModels; model.onchange=updateCount;updateModels();
+     const ask=(action,args={},onProgress)=>tool('image.ark.canvas',{...scope,action,attempt_id:earlier,...args},onProgress);
+     const paint=async(result)=>{
+       if(!current()||!pane.isConnected)return;
+       const names={PLACED:'已归档到画布',READY_TO_PLACE:'图片已保存，可放回当前画布',SUBMIT_UNKNOWN:'结果未知，请查看原生成',
+                    PROVIDER_REJECTED:'方舟拒绝生成',FAILED:'本次没有可归档图片',NOT_FOUND:'没有本机原记录'};
+       const count=result.images?.filter(item=>item.state==='ARCHIVED').length;
+       const interruption=result.stream_state==='INTERRUPTED'?' · 回传中断，已保存结果可查':'';
+       status.textContent=(names[result.state]||result.state)+(count?' · '+count+' 张':'')+interruption;
+       controls.replaceChildren();
+       if(earlier)controls.append(button('查看原生成',async()=>{try{await paint(await ask('status'));}catch(problem){status.textContent=problem.message;}}));
+       if(result.state==='READY_TO_PLACE')controls.append(button('把已保存图片放到画布',async()=>{
+         try{
+           const version=present()?.canvas.version;
+           if(current())await paint(await ask('place',{expected_canvas_version:version}));
+         }catch(problem){status.textContent=problem.message;}
+       }));
+       if(result.state==='PLACED')await readWork({work:scope.work_id});
+     };
+     if(earlier)controls.append(button('查看原生成',async()=>{try{await paint(await ask('status'));}catch(problem){status.textContent=problem.message;}}));
+     dialog('方舟生图',pane,async()=>{
+       if(requested||!current()||!prompt.value.trim())return false;
+       const selected=Array.from(options.querySelectorAll('[data-ref]:checked')).map(item=>item.dataset.ref);
+       const profile=catalog.models[region.value].find(item=>item.id===model.value);
+       if(!profile||selected.length>profile.reference_limit||selected.length+Number(count.value)>15){
+         status.textContent='请减少参考图数量。';return false;
+       }
+       const canvas=present().canvas, view=canvas.viewport;
+       earlier='ark-image-'+randomID();requested=true;
+       try{localStorage.setItem(store,earlier);}catch(_){}
+       status.textContent='正在生成并保存图片…';
+       try{
+         const result=await ask('generate',{region:region.value,model:model.value,prompt:prompt.value.trim(),
+           expected_canvas_version:canvas.version,reference_node_ids:selected,max_images:Number(count.value),watermark:watermark.checked,
+           ...(format.value==='url'?{response_format:'url'}:{}),...(stream.checked?{stream:true}:{}),
+           confirm:true,position:{x:Math.round((180-view.x)*100/view.scale),y:Math.round((130-view.y)*100/view.scale)}},
+         stream.checked?message=>{if(current()&&pane.isConnected)status.textContent=message;}:undefined);
+         await paint(result);
+       }catch(problem){status.textContent=problem.message;controls.replaceChildren(button('查看原生成',async()=>{
+         try{await paint(await ask('status'));}catch(readError){status.textContent=readError.message;}
+       }));}
+       return false;
+     },'生成图片 · 使用方舟额度');
+   }catch(problem){if(current())error(problem);}
+ };
  $('directorCanvasImage').onclick=()=>{
    const form=node('div','dd-form'),title=input(form,'图片名称','','text',{maxLength:240});
    const file=fileInputs(form,'','','image/png,image/jpeg',true);
@@ -1878,7 +1981,11 @@ function OADirector(tool, send, canSend, navigation){
    if(row.kind==='image'||row.kind==='shot_reference'){
      try{
        const rendered=await canvasImage(row,false);
-       if(current())attachImage(body,rendered);
+       if(current()){
+         attachImage(body,rendered);
+         if(row.generation)body.append(raw('p',row.generation.model+' · '+row.generation.width+' × '+row.generation.height+
+           ' · 参考图 '+row.generation.sources.length+' 张'));
+       }
      }catch(problem){if(current()){body.replaceChildren(label('p','当前图片不可用'));error(problem);}}
    }
  }

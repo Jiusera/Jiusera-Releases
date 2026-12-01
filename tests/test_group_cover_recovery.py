@@ -18,6 +18,7 @@ import zlib
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'plugins/wechat-ecosystem'))
 
 from wce import own_cover_authority as auth
+from wce import wechat_codex_scope as scope
 from wce.contracts import Secret, WCEError
 from wce.document_errors import location
 from wce.import_images import decode, jpeg
@@ -72,6 +73,10 @@ class GroupCoverRecoveryTests(unittest.TestCase):
         RevisionStore(self.root, digest(identity_binding(identity, 'OPERATOR_ATTESTED')), lambda: None).initialize()
         self.enterContext(patch('wce.own_connection_policy.code_scope', return_value='d' * 64))
         self.policy = enable(proposal(self.profile), self.registry)
+        self.host = {"threadId":"11111111-1111-4111-8111-111111111111"}
+        with scope.host_call(self.host), patch.object(scope,"catalog",return_value=([],[],None,False)):
+            scope.manage(self.registry,{"action":"save","mode":"current","expected_revision":0,
+                                       "connection_id":self.policy.data["connection_id"]})
         OwnStore(db, 'OPERATOR_ATTESTED')
         self.sender = self.enterContext(patch.object(HTTPSender, 'send', side_effect=AssertionError('UNEXPECTED_REQUEST')))
         self.enterContext(patch.object(socket, 'socket', side_effect=AssertionError('NETWORK_FORBIDDEN')))
@@ -102,8 +107,9 @@ class GroupCoverRecoveryTests(unittest.TestCase):
             path.write_bytes(raw)
             sources.append({'absolute_path': str(path), 'article_id': article_id,
                 'expected_sha256': sha256(raw).hexdigest(), 'metadata': {'author': '测试', 'digest': ''}})
-        router = ConnectionRouter(launcher=self.root / 'fixture-do-not-start.py')
-        with (patch('wce.own_connection_tools.resolve', return_value=self.policy),
+        router = ConnectionRouter(launcher=self.root / 'fixture-do-not-start.py', registry=self.registry)
+        with (scope.host_call(self.host),
+              patch('wce.own_connection_tools.resolve', return_value=self.policy),
               patch('wce.own_connection_tools.ensure_started'),
               patch('wce.own_connection_tools.call', side_effect=lambda policy, name, args: self.call(name, **args))):
             prepared = router.call('own.documents.prepare', {'connection_id': self.policy.data['connection_id'],

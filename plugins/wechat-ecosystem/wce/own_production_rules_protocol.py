@@ -2,7 +2,7 @@
 from copy import deepcopy
 from hashlib import sha256
 from .tools import schema
-from .own_production_rules import (RulesStore, FIELDS, CHUNK_CHARACTERS, CHUNK_UTF8_BYTES,
+from .own_production_rules import (RulesStore, BASE_FIELDS, FIELDS, BROADCAST_GROUPING, CHUNK_CHARACTERS,
                                    OP, fields_manifest, integer, need, text_chunk)
 
 READ = 'own.production.rules.read'
@@ -16,23 +16,40 @@ ID = {'type': 'string', 'pattern': '^rules-[a-f0-9]{32}$'}
 VERSION = {'type':'string','pattern':'^(?:rules-[a-f0-9]{32}|legacy-editor-[a-f0-9]{64})$'}
 NUM = {'type': 'integer', 'minimum': 0, 'maximum': 2**53-1}
 BASE = {'connection_id': {'type': 'string', 'maxLength': 128}, 'scope': {'enum': ['global','account'], 'type':'string'}}
-FIELD = schema({'name': {'type':'string','enum':list(FIELDS)}, 'chunks':NUM,
-                'unicode_length':NUM,'utf8_bytes':NUM,'sha256':{'type':'string','pattern':'^[a-f0-9]{64}$'}})
-SPECS = {
-    READ: schema(BASE | {'view':{'type':'string','enum':['summary','effective','chunk','history','operation','version']}},
-                 {'version_id':VERSION,'field':{'type':'string','enum':list(FIELDS)},'index':NUM,'before':NUM,'operation_id':ID}),
-    SAVE: {'oneOf': [schema(BASE | {'action':{'type':'string','const':'begin'},'operation_id':ID,
-                                  'expected_store_revision':NUM,'expected_scope_revision':NUM,
-                                  'fields':{'type':'array','minItems':0,'maxItems':len(FIELDS),'items':FIELD}}),
-                         schema(BASE | {'action':{'type':'string','const':'chunk'},'operation_id':ID,
-                                        'field':{'type':'string','enum':list(FIELDS)},'index':NUM,'text':TEXT}),
-                         schema(BASE | {'action':{'type':'string','const':'commit'},'operation_id':ID})]},
-    UPDATE: schema({'connection_id':{'type':'string','minLength':1,'maxLength':128},
-                    'expected_store_revision':NUM,'expected_scope_revision':NUM,
-                    'changes':{'type':'object','minProperties':1,'maxProperties':len(FIELDS),
-                               'additionalProperties':False,'properties':{key:TEXT for key in FIELDS}}}),
-    RESTORE: schema(BASE | {'operation_id':ID,'version_id':ID,'expected_store_revision':NUM,'expected_scope_revision':NUM}),
-}
+def rule_specs(fields):
+    field_name={'type':'string','enum':list(fields)}
+    manifest=schema({'name':field_name,'chunks':NUM,'unicode_length':NUM,'utf8_bytes':NUM,
+                     'sha256':{'type':'string','pattern':'^[a-f0-9]{64}$'}})
+    return {
+        READ: schema(BASE | {'view':{'type':'string','enum':['summary','effective','chunk','history','operation','version']}},
+                     {'version_id':VERSION,'field':field_name,'index':NUM,'before':NUM,'operation_id':ID}),
+        SAVE: {'oneOf': [schema(BASE | {'action':{'type':'string','const':'begin'},'operation_id':ID,
+                                      'expected_store_revision':NUM,'expected_scope_revision':NUM,
+                                      'fields':{'type':'array','minItems':0,'maxItems':len(fields),'items':manifest}}),
+                             schema(BASE | {'action':{'type':'string','const':'chunk'},'operation_id':ID,
+                                            'field':field_name,'index':NUM,'text':TEXT}),
+                             schema(BASE | {'action':{'type':'string','const':'commit'},'operation_id':ID})]},
+        RESTORE: schema(BASE | {'operation_id':ID,'version_id':ID,'expected_store_revision':NUM,'expected_scope_revision':NUM}),
+    }
+
+# Keep the guarded historical catalog byte-identical. The active outer
+# router projects the expanded fields after that catalog has been checked.
+BASE_RULE_SPECS = rule_specs(BASE_FIELDS)
+SPECS = rule_specs(FIELDS)
+EDIT = {'oneOf': [
+    schema({'operation':{'type':'string','const':'append'},'text':TEXT}),
+    schema({'operation':{'type':'string','const':'replace'},'old':TEXT,'text':TEXT}),
+    schema({'operation':{'type':'string','const':'remove'},'old':TEXT}),
+]}
+SPECS[UPDATE] = schema({'connection_id':{'type':'string','minLength':1,'maxLength':128},
+                        'expected_store_revision':NUM,'expected_scope_revision':NUM},
+    {'changes':{'type':'object','minProperties':1,'maxProperties':len(FIELDS),
+                'additionalProperties':False,'properties':{key:TEXT if key!='broadcast_grouping' else
+                    {'type':'string','enum':sorted(BROADCAST_GROUPING)} for key in FIELDS}},
+     'text_edits':{'type':'object','minProperties':1,'maxProperties':len(FIELDS),
+                   'additionalProperties':False,'properties':{key:EDIT for key in FIELDS if key!='broadcast_grouping'}},
+     'inherit_fields':{'type':'array','minItems':1,'maxItems':len(FIELDS),'uniqueItems':True,
+                       'items':{'type':'string','enum':list(FIELDS)}}})
 
 
 def descriptors():
@@ -42,7 +59,7 @@ def descriptors():
             'description':('Local non-secret production preferences only; never API authority or changes to frozen articles. '
                 'Read effective field manifests then every chunk to its declared count and verify SHA256. History is paginated, not truncated. '
                 'Save uses automatic begin/chunk/commit with the same operation ID; unknown results query that ID.'),
-            'inputSchema':deepcopy(SPECS[name]), 'outputSchema':{'type':'object'},
+            'inputSchema':deepcopy(BASE_RULE_SPECS[name]), 'outputSchema':{'type':'object'},
             'annotations':{'readOnlyHint':name==READ,'destructiveHint':False,'openWorldHint':False,'idempotentHint':True},
             '_meta':{'ui':{'visibility':['model','app'] if name==READ else ['app']}}})
     return result
@@ -50,10 +67,11 @@ def descriptors():
 
 def update_descriptor():
     return {'name':UPDATE,'title':'修改当前公众号的创作偏好','inputSchema':deepcopy(SPECS[UPDATE]),
-        'description':'Apply explicitly requested local writing-preference changes to one exact WeChat connection. '
-        'Read own.production.rules.read account summary first, use its two expected revisions, send only fields the user wants changed. '
-        'Omitted fields stay unchanged and this never sends, publishes, binds or changes permissions. '
-        'If the result is unknown, repeat the identical request to recover its original operation.',
+        'description':'Save a clear ongoing preference for one verified WeChat account, including normal conversation. '
+        'Use account effective and summary with original revisions. changes sets exact values; text_edits appends or '
+        'replaces/removes one exact matching passage; inherit_fields removes only named overrides. '
+        'Confirm using an independent effective read. Omit one-off instructions, suggestions and chat transcripts. '
+        'No publishing, sending, schedules or permission changes. Retry unknown results with identical arguments.',
         'annotations':{'idempotentHint':True,'openWorldHint':False},'_meta':{'ui':{'visibility':['model','app']}}}
 
 
@@ -68,11 +86,37 @@ class RulesUpdateRouter:
         return getattr(self.inner,name)
 
     def list_tools(self):
-        return self.inner.list_tools()+[update_descriptor()]
+        from .wechat_full_eight import descriptor as group_descriptor
+        from .own_native_management_contract import ACTION
+        from .own_platform_catalog import OPERATIONS
+
+        rows = []
+        for row in self.inner.list_tools():
+            name = row['name']
+            if name in BASE_RULE_SPECS:
+                row = row | {'inputSchema':deepcopy(SPECS[name])}
+            elif name == ACTION:
+                row = deepcopy(row)
+                for variant in row['inputSchema']['oneOf']:
+                    props = variant['properties']
+                    operation = OPERATIONS.get(props['operation']['const'])
+                    if operation:
+                        props['arguments'] = deepcopy(SPECS[operation])
+            rows.append(row)
+        return rows + [update_descriptor(), group_descriptor()]
 
     def call(self,name,args):
         if name==UPDATE:
             return call(name,args,self.registry)
+        from .wechat_full_eight import TOOL, plan
+        if name==TOOL:
+            if isinstance(args,dict) and 'sources' in args:
+                from . import wechat_managed_write as writes
+                from .wechat_full_eight import descriptor
+                from .prepared_contracts import strict_validate
+                strict_validate(args,descriptor()['inputSchema']['oneOf'][1])
+                return self.inner.call(writes.TOOL,{**args,'action':'plan_broadcast_group'})
+            return plan(args,self.registry)
         return self.inner.call(name,args)
 
 
@@ -86,13 +130,30 @@ def validate(name, value):
     need(name in NAMES and type(value) is dict)
     need(type(value.get('connection_id')) is str and len(value['connection_id'])<=128)
     if name==UPDATE:
-        closed(value,{'connection_id','expected_store_revision','expected_scope_revision','changes'})
+        required={'connection_id','expected_store_revision','expected_scope_revision'}
+        optional={'changes','text_edits','inherit_fields'}
+        need(required<=set(value)<=required|optional)
         RulesStore._scope('account',value['connection_id'])
         integer(value['expected_store_revision']);integer(value['expected_scope_revision'])
-        patch=value['changes']
-        need(type(patch) is dict and 0<len(patch)<=len(FIELDS) and set(patch)<=set(FIELDS))
+        patch,edits,inherit=value.get('changes',{}),value.get('text_edits',{}),value.get('inherit_fields',[])
+        need(type(patch) is dict and type(edits) is dict and type(inherit) is list
+             and all(type(field) is str for field in inherit))
+        requested=set(patch)|set(edits)|set(inherit)
+        need(0<len(requested)<=len(FIELDS) and requested<=set(FIELDS)
+             and len(requested)==len(patch)+len(edits)+len(inherit))
         for text in patch.values():
             text_chunk(text)
+        need('broadcast_grouping' not in edits and patch.get('broadcast_grouping','') in BROADCAST_GROUPING)
+        for edit in edits.values():
+            need(type(edit) is dict)
+            operation=edit.get('operation')
+            need(type(operation) is str and operation in ('append','replace','remove'))
+            closed(edit,{'operation','text'} if operation=='append' else
+                   {'operation','old','text'} if operation=='replace' else {'operation','old'})
+            for key in ('old','text'):
+                if key in edit:
+                    text_chunk(edit[key])
+                    need(bool(edit[key].strip()))
         return
     RulesStore._scope(value.get('scope'),value['connection_id'])
     base={'scope','connection_id'}
@@ -143,50 +204,101 @@ def call(name, value, registry=None, *, store=None):
     return store.commit(cid,scope,value['operation_id'])
 
 
+def _verified_text(store, cid, field, manifest):
+    parts = [store.read_chunk(cid,'account',manifest['version_id'],field,index)['text']
+             for index in range(manifest['chunks'])]
+    text = ''.join(parts)
+    raw = text.encode('utf-8')
+    need((len(text),len(raw),sha256(raw).hexdigest()) ==
+         (manifest['unicode_length'],manifest['utf8_bytes'],manifest['sha256']), 'RULES_INCOMPLETE')
+    return text
+
+
+def _readback(store, cid, result, changed, inherited, *, replayed=False):
+    version=store.version(cid,'account',result['operation_id'])
+    effective=store.summary(cid,'account',effective=True)
+    expected=version['fields']
+    observed=effective['fields']
+    verified=(all(field in expected and observed[field]['source']=='account'
+                  and observed[field]['sha256']==expected[field]['sha256'] for field in changed)
+              and all(observed[field]['source']!='account' for field in inherited))
+    return {**result,'connection_id':cid,'changed_fields':sorted(changed|inherited),
+            'inherited_fields':sorted(inherited),'readback_matches':verified,'already_applied':replayed,
+            'observed_scope_revision':effective['scope_revision']}
+
+
 def update_account(store,args):
-    """Reuse rule chunks and version history; keep other fields in the same scope."""
+    """Reuse immutable rule versions and checks; patch only the chosen account."""
     from .contracts import WCEError
-    from .own_production_rules import SECRET
     from .service import digest
 
     cid=args['connection_id']
-    patch=args['changes']
+    patch=dict(args.get('changes',{}))
+    edits=args.get('text_edits',{})
+    inherited=set(args.get('inherit_fields',[]))
+    changed=set(patch)|set(edits)
     base=args['expected_store_revision'],args['expected_scope_revision']
-    operation='rules-'+digest(['account-patch',cid,base,patch])[:32]
-    granted='account'
+    # Preserve the existing receipt keys for legacy replacement-only calls.
+    identity=['account-patch',cid,base,patch]
+    if edits or inherited:
+        identity.extend((edits,sorted(inherited)))
+    operation='rules-'+digest(identity)[:32]
     try:
-        known=store.operation(cid,granted,operation)
+        known=store.operation(cid,'account',operation)
     except WCEError as error:
         if error.code not in ('RULES_OPERATION_UNAVAILABLE','RULES_OPERATION_NOT_FOUND'):
             raise
         known=None
     if known and known['state']=='COMMITTED':
-        return {**known,'connection_id':cid,'changed_fields':sorted(patch),'already_applied':True}
-    current=store.summary(cid,granted)
+        return _readback(store,cid,known,changed,inherited,replayed=True)
+    current=store.summary(cid,'account')
     need((current['store_revision'],current['scope_revision'])==base,'RULES_VERSION_CONFLICT')
-    manifests=[]
+    if edits:
+        effective=store.summary(cid,'account',effective=True)
+        need((effective['store_revision'],effective['scope_revision'])==base,'RULES_VERSION_CONFLICT')
+        for field,edit in edits.items():
+            old=_verified_text(store,cid,field,effective['fields'][field])
+            if edit['operation']=='append':
+                added=edit['text']
+                patch[field]=old if (f'\n{added}\n' in f'\n{old}\n') else old+('\n' if old and not old.endswith('\n') else '')+added
+            else:
+                fragment=edit['old']
+                need(old.count(fragment)==1,'RULES_TEXT_MATCH_CONFLICT')
+                patch[field]=old.replace(fragment,edit.get('text',''),1)
+
+    chunks,manifests={},[]
+    changed_real=set()
     for field in FIELDS:
+        original=current['fields'].get(field)
+        if field in inherited:
+            continue
         if field in patch:
             text=patch[field]
-            need(SECRET.search(text) is None,'RULES_SECRET_NOT_ALLOWED')
-            raw=text.encode('utf-8')
-            manifests.append({'name':field,'chunks':int(bool(text)),
-              'unicode_length':len(text),'utf8_bytes':len(raw),'sha256':sha256(raw).hexdigest()})
-        elif field in current['fields']:
-            before=current['fields'][field]
-            manifests.append({'name':field,**{key:before[key] for key in ('chunks','unicode_length','utf8_bytes','sha256')}})
-    store.begin(cid,granted,operation,*base,manifests)
+            parts=[text[i:i+CHUNK_CHARACTERS] for i in range(0,len(text),CHUNK_CHARACTERS)]
+            raw=b''.join(text_chunk(part) for part in parts)
+            checksum=sha256(raw).hexdigest()
+            if original is None or checksum!=original['sha256']:
+                changed_real.add(field)
+            chunks[field]=parts
+            manifests.append({'name':field,'chunks':len(parts),'unicode_length':len(text),
+                              'utf8_bytes':len(raw),'sha256':checksum})
+        elif original is not None:
+            manifests.append({'name':field,**{key:original[key] for key in
+                              ('chunks','unicode_length','utf8_bytes','sha256')}})
+    if not changed_real and not inherited.intersection(current['fields']):
+        observed=store.summary(cid,'account',effective=True)
+        need((observed['store_revision'],observed['scope_revision'])==base,'RULES_VERSION_CONFLICT')
+        return {'state':'UNCHANGED','connection_id':cid,'changed_fields':[],'inherited_fields':[],
+                'store_revision':base[0],'scope_revision':base[1],'readback_matches':True}
+    store.begin(cid,'account',operation,*base,manifests)
     for field in manifests:
         key=field['name']
         for index in range(field['chunks']):
-            text=patch[key] if key in patch else store.read_chunk(
-                cid,granted,current['fields'][key]['version_id'],key,index)['text']
-            store.chunk(cid,granted,operation,key,index,text)
-    result=store.commit(cid,granted,operation)
-    observed=store.summary(cid,granted,effective=True)
-    return {**result,'connection_id':cid,'changed_fields':sorted(patch),
-            'readback_matches':all(observed['fields'][k]['sha256']==sha256(v.encode('utf-8')).hexdigest()
-                                   for k,v in patch.items())}
+            text=chunks[key][index] if key in chunks else store.read_chunk(
+                cid,'account',current['fields'][key]['version_id'],key,index)['text']
+            store.chunk(cid,'account',operation,key,index,text)
+    result=store.commit(cid,'account',operation)
+    return _readback(store,cid,result,changed,inherited)
 
 
 def full_tool_projection(actual):

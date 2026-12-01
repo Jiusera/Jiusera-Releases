@@ -165,7 +165,8 @@ def overview_html():
         category = GROUPS[group]
         detail = ('MAGI-2 · 账号授权' if provider==vidmuse.PROVIDER else
                   '使用账号授权' if scheme == 'oauth' else
-                  '由部署者提供中转 Token' if provider == 'relay' else model)
+                  '由部署者提供中转 Token' if provider == 'relay' else
+                  'Seedance 2.5 · 视频参考 / Draft' if provider == 'ark' else model)
         secondary = f'<span class="wb-model-spec">{detail}</span>' if detail else ''
         identity = 'OAuth' if scheme == 'oauth' else 'Token' if scheme == 'token' else 'API Key'
         link_label, link_url = LINKS[provider]

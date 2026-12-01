@@ -30,19 +30,25 @@ def _anchor(policy, registry):
     return Path(registry).parent / 'publication-anchors' / stable_account(policy.data)
 
 
-def _saved(policy, step_id):
+def saved_projection(policy, step_id, *, require_readback=False):
     """The successful save contains the real media_id and article titles."""
     with sqlite3.connect((policy.root / 'state.sqlite3').as_uri() + '?mode=ro', uri=True) as db:
         db.row_factory = sqlite3.Row
-        row = db.execute('SELECT operation,state,result,intent FROM own_steps '
+        row = db.execute('SELECT operation,state,result,intent,readback FROM own_steps '
             'WHERE tenant=? AND principal=? AND connection=? AND resource=? AND id=?',
             (policy.actor.tenant_id, policy.actor.principal_id, policy.data['connection_id'],
              policy.data['resource_id'], step_id)).fetchone()
     if row is None or row['operation'] != 'add' or row['state'] != 'SUCCEEDED':
         fail('CURRENT_PUBLICATION_SAVED_DRAFT_NOT_FOUND')
+    if require_readback and row['readback']!='MATCHED':
+        fail('WX_GROUP_SOURCE_NOT_VERIFIED')
     result, intent = json.loads(row['result']), json.loads(row['intent'])
-    articles = intent['projection']['articles']
-    return result['reference'], [article['title'] for article in articles]
+    return result['reference'], intent['projection']['articles']
+
+
+def _saved(policy, step_id):
+    reference, articles = saved_projection(policy, step_id)
+    return reference, [article['title'] for article in articles]
 
 
 def _legacy(anchor, *, handle=None, reference=None):

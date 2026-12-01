@@ -123,7 +123,12 @@ class ContentRouter:
     def call(self, name, args):
         if name != TOOL:
             return self.inner.call(name, args)
-        action = validate(args)
+        validate(args)
+        from .wechat_document_origin import manual
+        return manual(self.inner.registry,name,args,self._call)
+
+    def _call(self,name,args):
+        action = args['action']
         from .own_connection_policy import resolve
         local = action in {'status','status_by_key'}
         policy = resolve(args['connection_id'], self.inner.registry, active=not local)
@@ -194,6 +199,12 @@ def _reserve(db, policy, request_key, kind, intent):
         else:
             row = _operation(db, policy, handle=original[0])
         db.execute('INSERT INTO request_keys VALUES(?,?)', (request_key, row['operation_handle']))
+    # A disconnected earlier request can have a PREPARED row with no outbound attempt.
+    # Its original request key owns that work; a newly keyed alias may only observe it.
+    if row['state']=='PREPARED' and row['operation_handle']!=handle:
+        from .wechat_document_origin import CONTENT_WRITES
+        if kind in CONTENT_WRITES:
+            fail('WECHAT_CONTENT_ORIGINAL_REQUEST_REQUIRED')
     db.commit()
     return row
 
@@ -526,7 +537,7 @@ def execute(service, args, deadline, cancel_guard=None):
     if action not in extra.READS | {'readback','comment_auto_disable','comment_take_over'} and upload_wire.contains_secret(args, client.secret, max_nodes=16384):
         fail('REQUEST_SECRET_REFLECTION')
     if action in extra.READS:
-        if action in {'temporary_details', 'high_quality_voice', 'broadcast_status'}:
+        if action in {'inspect_channel_rule','temporary_details', 'high_quality_voice', 'broadcast_status', 'resolve_short_information', 'speech_recognition_result'}:
             with managed.journal(client.policy) as db:
                 return extra.execute(db, client, args, action)
         return extra.execute(None, client, args, action)

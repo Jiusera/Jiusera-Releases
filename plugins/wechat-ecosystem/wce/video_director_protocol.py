@@ -22,6 +22,7 @@ from .video_protocol import ATTEMPT, FRAME, FRAME_INDEX, HANDLE, PROJECT, RELAY_
 from .video_autodl_catalog import CONFIG_OPTIONS as AUTODL_OPTIONS
 from .video_seedance import MAX_REFERENCE_IMAGES
 from .video_jobs import FRAME_LIMIT
+from . import ark_canvas_images,ark_creative
 
 READ = 'video.director.read'
 EDIT = 'video.director.edit'
@@ -56,7 +57,8 @@ CONFIG = schema({
     'mode': {'type': 'string', 'enum': ['text', 'first', 'last', 'frames', 'reference', 'edit', 'extend', 'subject', 'workflow']},
 }, {'duration': {'type': 'integer', 'minimum': -1, 'maximum': 30},
     'resolution': {'type': 'string', 'maxLength': 20, 'minLength': 1}, 'ratio': RATIO,
-    'subject_image_url': RELAY_URL, **AUTODL_OPTIONS, 'audio': {'type': 'boolean'}, 'direction': {'type': 'string', 'enum': ['before', 'after']},
+    'subject_image_url': RELAY_URL, 'draft': {'type': 'boolean'},
+    'ark_reference_video': {'type': 'string', 'minLength': 1, 'maxLength': 8192}, **AUTODL_OPTIONS, 'audio': {'type': 'boolean'}, 'direction': {'type': 'string', 'enum': ['before', 'after']},
     'source': schema(SOURCE['properties'], {'reference_asset': {
         'type': 'string', 'pattern': '^asset://[A-Za-z0-9_-]{1,128}$', 'maxLength': 136}})})
 WHITEBOX = schema({'mode': {'type': 'string', 'enum': ['none', 'plan', 'import']}},
@@ -115,6 +117,19 @@ STUDIO_MIX = {'oneOf': [STUDIO_SELECTION, schema({'mode': {'type':'string', 'con
 
 
 SPECS = {
+    ark_canvas_images.TOOL: {'oneOf': [
+        action('catalog',{}),
+        action('generate',WORK_ARG|{'attempt_id':ATTEMPT,'expected_canvas_version':ORDINAL,
+            'region':{'type':'string','enum':list(ark_creative.ORIGINS)},
+            'model':{'type':'string','minLength':1,'maxLength':160},
+            'prompt':{'type':'string','minLength':1,'maxLength':4000},'position':POSITION,
+            'max_images':{'type':'integer','minimum':1,'maximum':4},'confirm':{'type':'boolean','const':True}},
+            {'reference_node_ids':{'type':'array','maxItems':14,'uniqueItems':True,'items':PROJECT},
+             'watermark':{'type':'boolean'},'stream':{'type':'boolean'},
+             'response_format':{'type':'string','enum':['b64_json','url']}}),
+        action('status',WORK_ARG|{'attempt_id':ATTEMPT}),
+        action('place',WORK_ARG|{'attempt_id':ATTEMPT,'expected_canvas_version':ORDINAL}),
+    ]},
     READ: {'oneOf': [
         action('projects', {}),
         action('work_request', WRITE),
@@ -213,6 +228,7 @@ SPECS = {
     ]},
 }
 DESCRIPTIONS = {
+    ark_canvas_images.TOOL: 'Use the existing Jiusera canvas and a selected regional Ark key for an explicitly authorized Seedream image request. Pick references by their current image-node IDs. Group-capable models can return up to four images in this UI. Select Base64 or private provider URL transport; supported models can stream whole results. Ordered original bytes are archived with reference provenance. URLs are downloaded internally. Read the original attempt to recover; place attaches already archived images without submitting a new generation.',
     READ: 'Poll timeline_export_status with the original work and expected_timeline_version to recover a local render. Read timeline for the saved edit version, ordered clips and eligible project songs/video sources; pass export_version to recover the exact cut behind an earlier export. Read account-scoped WeChat article works, their original draft/publish status, project storyboards, one exact shot revision, shared model/channel options, original-work delivery status, local preflight, built-in video-director cards, a work_request by its original operation_id, or registered character reference versions. Refresh Token Hex only when explicitly requested. Preflight only validates local input and encoding; no generation.',
     EDIT: 'Edit a registered work using timeline_save (ordered, non-destructive source ranges in milliseconds, volume 0..100, optional backing song and detached_audio regions; each region has a timeline start_ms and independent source in_ms/out_ms/volume. Its original clip keeps audio_detached=true after removing the region. Pass an explicit array to edit detached audio; omitting it preserves earlier regions and flags) or timeline_export (start one local background MP4 render for the saved work/version; recover with timeline_export_status; retry:true only after a confirmed failure/interruption on explicit request). Use timeline_version from read as expected_timeline_version. Create or revise a storyboard in a registered local project. The original own.documents.prepare HTML route automatically registers each article under its containing project. Use register_article with exact connection, bundle, version and article ID to recover a missing association. For chat starts use start_work with the original operation_id and both the current chat’s verified project_root and its matched project_id. Pass either an exact existing work_id or fields for a new work. First read work_request to recover any earlier result. Manage canvas layout, exact shot generation bindings and work-level local MP4 delivery. Character_import records a verified project-local JSON index. Character_set_current changes one role pointer using the observed version. Character_set_primary pins the visible identity reference for one form. A storyboard use pins the character, form and selected asset version; special references depend on the work. Adopt_video selects an exact verified take for one shot without changing its storyboard revision. Read deliveries for candidate IDs and the current adoption. Poll_delivery may query the original provider and save its result. Other actions are local. No action submits generation. Use a fresh operation_id, and for revise give the exact current base_revision. Set origin=codex for chat changes. Use project-relative files with project_id and SHA-256.',
     SUBMIT: 'Submit one expressly authorized billable video from the exact saved shot revision. Inputs and provider come from that immutable revision. Use the original project and attempt with video.ark.generation.status after any ambiguous result. The exact original attempt is linked to the Jiusera canvas before submission.',
@@ -274,6 +290,9 @@ class DirectorRouter:
         return self.inner.list_tools() + descriptions
 
     def call(self, name, args):
+        if name==ark_canvas_images.TOOL:
+            strict_validate(args,SPECS[name])
+            return ark_canvas_images.run(self,args)
         if name == self.vidmuse_panel.TOOL:
             return self.vidmuse_panel.run(args)
         if name == source_library.TOOL:

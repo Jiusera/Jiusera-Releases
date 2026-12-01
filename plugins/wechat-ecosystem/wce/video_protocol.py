@@ -10,6 +10,8 @@ from .openai_gif_keychain import PROVIDER as GIF_PROVIDER, status as gif_status
 from .prepared_contracts import strict_validate
 from .tools import schema
 from .video_jobs import Jobs
+from .video_ark_reference_file import stage as stage_ark_file
+from . import video_ark_management as ark_management
 from .video_inline_credential import InlineVideoCredential
 from .video_keychain import PROVIDERS, status
 from .video_minimax import H3, H3_MODELS, SUBJECT_MODEL, V1_MODELS, H3_MODES, RATIOS, SITES
@@ -18,9 +20,13 @@ from . import video_autodl_catalog as autodl
 from .video_provider_ui import directory as provider_directory
 from .video_relay_keychain import relay_status
 from .video_tokenhex import TOKENHEX_PROVIDER, tokenhex_status
-from .video_seedance import MAX_REFERENCE_IMAGES, MODEL, SUPPORTED_MODELS
+from .video_seedance import MAX_REFERENCE_IMAGES, MODEL, SUPPORTED_MODELS, TASK_STATES, BYTEPLUS_MODELS
 
 CONNECTION = 'video.ark.connection.status'
+MODELS = 'video.ark.models.list'
+TASK_LIST = 'video.ark.generation.list'
+REFERENCE_STAGE = 'video.ark.reference.stage'
+ARK_MANAGEMENT = 'video.ark.management'
 SUBMIT = 'video.ark.generation.submit'
 STATUS = 'video.ark.generation.status'
 CREDENTIAL = 'wce.ui.video.credential'
@@ -61,6 +67,29 @@ AUDIO_TIMELINE=schema({'video_start_ms':MS,'music_offset_ms':MS,'fade_in_ms':MS,
 def action(name, required, optional=None):
     return schema({'action': {'type': 'string', 'const': name}, **required}, optional)
 
+ARK_REGION = {'region': {'type':'string','enum':list(ark_management.REGIONS)}}
+ARK_FILE = {'type':'string','pattern':r'^file-[A-Za-z0-9-]{1,128}$'}
+ARK_TASK = {'type':'string','pattern':r'^cgt-[A-Za-z0-9-]{1,120}$'}
+ARK_LOCAL = {'project_id':PROJECT,'path':{'type':'string','minLength':1,'maxLength':4096}}
+CONFIRM = {'type':'boolean','const':True}
+ARK_MANAGEMENT_SPEC = {'oneOf':[
+    action('list_files',ARK_REGION,{'after':ARK_FILE,'limit':{'type':'integer','minimum':1,'maximum':100},
+                                  'purpose':{'type':'string','enum':['agent','user_data']}}),
+    action('file_detail',ARK_REGION|{'file_id':ARK_FILE},{'project_id':PROJECT}),
+    action('task_detail',ARK_REGION|{'provider_task_id':ARK_TASK},{'project_id':PROJECT}),
+    action('inspect_local',ARK_REGION|ARK_LOCAL),
+    action('upload_file',ARK_REGION|ARK_LOCAL|{'source_sha256':HANDLE,'operation_id':ATTEMPT,'confirm':CONFIRM},
+           {'replace_expired':ARK_FILE}),
+    action('upload_status',ARK_REGION|{'project_id':PROJECT,'operation_id':ATTEMPT}),
+    action('cancel_task',ARK_REGION|{'provider_task_id':ARK_TASK,'project_id':PROJECT,'confirm':CONFIRM,
+                                    'accept_terminal_deletion':CONFIRM}),
+    action('delete_task',ARK_REGION|{'provider_task_id':ARK_TASK,'project_id':PROJECT,'confirm':CONFIRM}),
+    action('delete_file',ARK_REGION|{'file_id':ARK_FILE,'project_id':PROJECT,'confirm':CONFIRM}),
+    action('removal_status',ARK_REGION|{'file_id':ARK_FILE,'project_id':PROJECT,'operation':{'const':'delete_file','type':'string'}}),
+    action('removal_status',ARK_REGION|{'provider_task_id':ARK_TASK,'project_id':PROJECT,
+                                       'operation':{'enum':['cancel_task','delete_task'],'type':'string'}}),
+]}
+
 
 ARK_OPTIONS = {
     'mode': {'type': 'string', 'enum': ['frames', 'first', 'text', 'reference', 'edit', 'extend']},
@@ -75,6 +104,11 @@ SOURCE_OPTIONS = {
     'source_sha256': HANDLE,
     'reference_asset': {'type': 'string', 'pattern': '^asset://[A-Za-z0-9_-]{1,128}$'},
     'direction': {'type': 'string', 'enum': ['before', 'after']},
+}
+ARK_REFERENCE_OPTIONS = {
+    'reference_video': {'type': 'string', 'minLength': 1, 'maxLength': 8192},
+    'reference_file': HANDLE,
+    'draft': {'type': 'boolean'},
 }
 FRAME_OPTIONS = {
     'first_frame': FRAME, 'last_frame': FRAME,
@@ -127,7 +161,7 @@ WORKSPACE_SPECS = {'oneOf': [
         'model': {'type': 'string', 'enum': [*SUPPORTED_MODELS, *H3_MODELS, *V1_MODELS]}, 'prompt': PROMPT,
         'mode': {'type': 'string', 'enum': [*H3_MODES, 'edit', 'extend']},
         'resolution': {'type': 'string', 'enum': ['480p', '720p', '1080p', '4k', '480P', '768P', '2K']},
-    }, SOURCE_OPTIONS | {'provider_site': SITE, 'ratio': RATIO}),
+    }, SOURCE_OPTIONS | ARK_REFERENCE_OPTIONS | {'provider_site': SITE, 'ratio': RATIO}),
 ]}
 RELAY_URL = {'type': 'string', 'minLength': 1, 'maxLength': 8192}
 RELAY_IMAGES = {'type': 'array', 'minItems': 1, 'maxItems': 9, 'items': RELAY_URL}
@@ -138,6 +172,18 @@ RELAY_OPTIONS = {'reference_audio': RELAY_AUDIO,
                  'resolution': {'type': 'string', 'enum': list(RESOLUTIONS)}}
 
 SPECS = {
+    TASK_LIST: schema({'region': {'type': 'string', 'enum': ['cn-beijing', 'ap-southeast-1']}}, {
+        'page': {'type': 'integer', 'minimum': 1, 'maximum': 500},
+        'page_size': {'type': 'integer', 'minimum': 1, 'maximum': 500},
+        'status': {'type': 'string', 'enum': list(TASK_STATES)},
+        'task_ids': {'type': 'array', 'minItems': 1, 'maxItems': 100, 'uniqueItems': True,
+                     'items': {'type': 'string', 'pattern': '^cgt-[A-Za-z0-9-]{1,120}$'}},
+        'model': {'type': 'string', 'pattern': '^[A-Za-z0-9][A-Za-z0-9._-]{0,159}$'},
+    }),
+    MODELS: schema({'region': {'type': 'string', 'enum': ['cn-beijing', 'ap-southeast-1']}},
+                   {'model': {'type': 'string', 'pattern': '^[A-Za-z0-9][A-Za-z0-9._-]{0,159}$'}}),
+    REFERENCE_STAGE: schema({'project_id':PROJECT,'source':FRAME,'confirm':{'type':'boolean','const':True}}),
+    ARK_MANAGEMENT: ARK_MANAGEMENT_SPEC,
     AUDIO_IMPORT: schema(AUDIO_SCOPE | {'title':PROMPT,'audio':FRAME},
          {'provider':{'type':'string','enum':['suno','ace-music']},'provider_id':ATTEMPT,'source_project_id':PROJECT}),
     AUDIO_MIX: schema(AUDIO_SCOPE | {'title':PROMPT,'video_attempt_id':ATTEMPT,'song_attempt_id':ATTEMPT,
@@ -185,7 +231,7 @@ SPECS = {
     ]},
     WORKSPACE: WORKSPACE_SPECS,
     SUBMIT: schema(ARK_GENERATION, ARK_MODEL | FRAME_OPTIONS | {
-        'configuration': schema(ARK_OPTIONS, SOURCE_OPTIONS | {'ratio': RATIO}),
+        'configuration': schema(ARK_OPTIONS, SOURCE_OPTIONS | ARK_REFERENCE_OPTIONS | {'ratio': RATIO}),
     }),
     STATUS: schema(JOB, {'poll': {'type': 'boolean'}}),
     H3_SUBMIT: {'oneOf': [schema(JOB | {'prompt': PROMPT, 'provider_site': SITE, 'ratio': RATIO,
@@ -200,6 +246,10 @@ SPECS = {
     ]},
 }
 DESCRIPTIONS = {
+    ARK_MANAGEMENT: 'Manage Beijing Ark or Singapore ModelArk Files and read video task details. Upload only an explicitly authorized project-relative file and its inspected SHA-256. Original operation IDs recover the same submission; expired local uploads can be replaced with a fresh operation and the exact previous file ID. Deletion requires a file or video task owned by this project. The vendor may delete a terminal record if a queued task finishes before cancellation, so cancel_task requires explicit consent to both outcomes. Use removal_status to verify the original action and never reissue an unknown mutation.',
+    REFERENCE_STAGE: 'Stage one authorized original MP4 from a registered project into Ark Beijing managed Files storage. Supply the same project-relative path and SHA-256 to reread the existing upload. Does not start generation. SOURCE_VERIFIED returns a project-bound reference_file for Seedance reference mode. The signed download URL stays inside the adapter.',
+    TASK_LIST: 'Read one page of video tasks from the selected Ark region and configured API Key. Optional exact task IDs, status, and endpoint filters. Singapore also accepts a configured base model ID. The result is account-level task metadata; it does not create a local job or reconcile an unknown submission.',
+    MODELS: 'Read account-visible base model versions through the exact selected Ark region. Optional model filters the returned catalog. Visibility and model lifecycle do not verify activation, endpoint access or a billable inference. Read only.',
     MEDIA_PREPARE: 'Prepare the unified local audio library. Optionally record a known project and a bound account for the original audio attempt. Omit unknown context. Does not contact the platform.',
     AUDIO_IMPORT: 'Copy and decode an existing WAV, MP3 or M4A from the registered project. Requires a relative path and SHA-256. Provider and ID link a confirmed official download. Runs locally without calling any provider.',
     AUDIO_MIX: 'Create a new local soundtrack MP4 for a completed video, reusing imported project audio. Timeline positions and fades are milliseconds; gain is a percentage. Original media is retained. A different mix uses a new local attempt; uses no provider credits.',
@@ -216,7 +266,7 @@ DESCRIPTIONS = {
     CONNECTION: 'Read local Ark credential configuration state. Does not verify model access or return the API Key.',
     CREDENTIAL: 'App-only local video and OpenAI GIF Key configuration. Accepts only a one-use encrypted envelope, never a plaintext Key.',
     WORKSPACE: 'App-only project video history, previews, library and export. Supports legacy panel requests.',
-    SUBMIT: 'Submit one authorized billable Seedance task. Supply either first_frame and last_frame or, for Seedance 2.5, 1–30 ordered reference_images. Each image needs a project-local original PNG/JPEG path and SHA-256 hash. Default: Seedance 2.5, 5 seconds. Seedance 2.5 accepts 4–30 seconds or -1 for Auto. For explicit mode, resolution or audio use configuration with mode, paths (ordered project-relative PNG/JPEG), duration, resolution and audio. Seedance 2.5 also supports text, edit and extend; edit/extend require the original source_attempt_id and source_sha256 in the same project. Reuse the original generation_attempt_id and identical inputs. Never submit a replacement after SUBMIT_UNKNOWN.',
+    SUBMIT: 'Submit one authorized billable Seedance task on Ark China. Legacy input: first_frame and last_frame or 1–30 reference_images. Explicit input: configuration with mode, paths (project-relative PNG/JPEG), duration, resolution and audio. For Seedance 2.5 reference mode, use reference_file from video.ark.reference.stage in the same project, or use one provider-readable HTTPS or authorized asset:// reference_video. Paths may then be empty. For a Draft set draft=true with 480p and the intended ratio. No automatic promotion. Edit/extend use the same-project source_attempt_id and source_sha256. Reuse the original generation_attempt_id and identical inputs. Never submit a replacement after SUBMIT_UNKNOWN.',
     STATUS: 'Read the original video receipt, including Sand AI MAGI-2. With poll=true, query only the original provider task and save its verified MP4 if ready.',
     H3_SUBMIT: 'Submit one authorized billable MiniMax video generation. H3 uses V2; Hailuo/T2V/I2V use V1. Select the site matching the configured Key. For S2V-01 use mode=subject and a public HTTPS subject_image_url for one character. No paths, duration, resolution or ratio are sent for S2V. For the other modes use project-relative PNG/JPEG paths and model-appropriate duration, resolution and ratio. Poll the original attempt with video.ark.generation.status.',
 }
@@ -255,10 +305,12 @@ class VideoRouter:
     def list_tools(self):
         rows = self.inner.list_tools()
         for name, spec in SPECS.items():
-            local_read = name in {CONNECTION, GIF_CONFIG, GIF_STATUS, TOKENHEX_CHECK, AUDIO_HISTORY, AUDIO_VIDEO, MUSIC_PROVIDER}
+            local_read = name in {CONNECTION, MODELS, TASK_LIST, GIF_CONFIG, GIF_STATUS, TOKENHEX_CHECK, AUDIO_HISTORY, AUDIO_VIDEO, MUSIC_PROVIDER}
             row = {'name': name, 'inputSchema': deepcopy(spec), 'description': DESCRIPTIONS[name],
                    'annotations': {'readOnlyHint': local_read, 'destructiveHint': False,
-                                   'idempotentHint': name != CREDENTIAL, 'openWorldHint': name in {SUBMIT, STATUS, WORKSPACE, H3_SUBMIT, RELAY_SUBMIT, GIF_SUBMIT, TOKENHEX_CHECK, TOKENHEX_SUBMIT}}}
+                                   'idempotentHint': name != CREDENTIAL, 'openWorldHint': name in {MODELS, TASK_LIST, REFERENCE_STAGE, SUBMIT, STATUS, WORKSPACE, H3_SUBMIT, RELAY_SUBMIT, GIF_SUBMIT, TOKENHEX_CHECK, TOKENHEX_SUBMIT}}}
+            if name==ARK_MANAGEMENT:
+                row['annotations']|={'openWorldHint':True,'destructiveHint':True}
             if name in (CREDENTIAL, WORKSPACE):
                 row['_meta'] = {'ui': {'visibility': ['app']}}
             rows.append(row)
@@ -268,6 +320,10 @@ class VideoRouter:
         if name not in SPECS:
             return self.inner.call(name, arguments)
         strict_validate(arguments, SPECS[name])
+        if name == ARK_MANAGEMENT:
+            return ark_management.call(self.video_jobs,arguments)
+        if name == REFERENCE_STAGE:
+            return stage_ark_file(self.video_jobs,arguments['project_id'],arguments['source'])
         if name == MUSIC_PROVIDER:
             return music_preferences.read(self.video_jobs.projects.root)
         if name == MEDIA_PREPARE:
@@ -337,9 +393,38 @@ class VideoRouter:
         if name == GIF_SUBMIT:
             return self.gif_jobs.submit(arguments['generation_attempt_id'], arguments['project_id'],
                                         arguments['reference_image'], arguments['prompt'])
+        if name in (MODELS, TASK_LIST):
+            region = arguments['region']
+            model = arguments.get('model')
+            if name == TASK_LIST and model is not None:
+                if not (model.startswith('ep-') and len(model) > 3
+                        or region == 'ap-southeast-1' and model in BYTEPLUS_MODELS):
+                    raise WCEError('VIDEO_TASK_FILTER_UNSUPPORTED')
+            try:
+                if region == 'cn-beijing':
+                    adapter, key = self.video_jobs.api, self.video_jobs._key()
+                else:
+                    adapter, key = self.video_jobs._byteplus_connection()
+                if name == TASK_LIST:
+                    page = adapter.list_tasks(key, page=arguments.get('page', 1),
+                                              page_size=arguments.get('page_size', 20),
+                                              status=arguments.get('status'), task_ids=arguments.get('task_ids', ()),
+                                              model=model)
+                    return {'region': region, 'state': 'OBSERVED', 'scope': 'REGIONAL_API_KEY', **page}
+                models = adapter.models(key)
+            except WCEError as error:
+                states = {'VIDEO_KEY_NOT_CONFIGURED': 'NOT_CONFIGURED',
+                          'VIDEO_KEYCHAIN_ACCESS_REQUIRED': 'ACTION_REQUIRED',
+                          'VIDEO_QUERY_AUTH_REQUIRED': 'AUTH_REQUIRED',
+                          'VIDEO_QUERY_RATE_LIMITED': 'RATE_LIMITED'}
+                return {'region': region, 'state': states.get(error.code, 'UNAVAILABLE'), 'error': error.code}
+            visible = models if model is None else [entry for entry in models if entry['id'] == model]
+            return {'region': region, 'state': 'OBSERVED', 'count': len(visible), 'models': visible,
+                    'model_access': 'UNVERIFIED', 'scope': 'BASE_MODEL_VISIBILITY'}
         if name == CONNECTION:
             return dict(status(), model=MODEL, supported_models=list(SUPPORTED_MODELS),
-                        model_access='UNVERIFIED')
+                        model_access='UNVERIFIED', region='cn-beijing',
+                        seedance_25={'reference_video': ['https', 'asset'], 'draft_resolution': '480p'})
         if name == TOKENHEX_CHECK:
             return self.video_jobs.tokenhex_check()
         if name == CREDENTIAL:
@@ -451,7 +536,8 @@ class VideoRouter:
             row = job.status(attempt, project, True)
             return row if row['state'] == 'NOT_FOUND' else job.workspace_row(row)
         workspace = {key: arguments[key] for key in ('mode', 'duration', 'resolution', 'audio',
-                     'source_attempt_id', 'source_sha256', 'reference_asset', 'direction', 'provider_site', 'ratio') if key in arguments}
+                     'source_attempt_id', 'source_sha256', 'reference_asset', 'direction', 'provider_site', 'ratio',
+                     *ARK_REFERENCE_OPTIONS) if key in arguments}
         workspace['paths'] = arguments['paths']
         row = job.submit(attempt, project, None, None, arguments['prompt'],
                          model=arguments['model'], workspace=workspace)

@@ -224,7 +224,11 @@ class PersonalStdioServer(OperatorStdioServer):
         connected = ComponentBindingRouter(connected, router.registry)
         managed = StudioRouter(RulesUpdateRouter(connected,router.registry), router.registry)
         self._tool_observer=support
-        rows=managed.list_tools() + character_set_trial.TOOLS
+        from . import wechat_codex_scope, wechat_production_target, wechat_daily_cards
+        self._wechat_registry = router.registry
+        self._daily_cards=wechat_daily_cards.Cards(connected,router.registry)
+        rows=managed.list_tools() + character_set_trial.TOOLS + wechat_daily_cards.DESCRIPTORS + [
+            wechat_codex_scope.DESCRIPTOR,wechat_production_target.DESCRIPTOR]
         # The personal router describes fixed tools. Entitlements are checked
         # when tools run, and must never depend on an old cache directory
         # surviving an upgrade while this process is still serving.
@@ -241,6 +245,17 @@ class PersonalStdioServer(OperatorStdioServer):
         return deepcopy(self._server_catalog)
 
     def tool_result(self,name,arguments):
+        from . import wechat_codex_scope, wechat_production_target, wechat_daily_cards
+        if name in (wechat_codex_scope.TOOL,wechat_production_target.TOOL) or name in wechat_daily_cards.TOOLS:
+            handle=None
+            if name==wechat_codex_scope.TOOL:
+                value=wechat_codex_scope.manage(self._wechat_registry,arguments)
+            elif name==wechat_production_target.TOOL:
+                value=self._daily_cards.resolve_target(arguments)
+            else:
+                value,handle=self._daily_cards.call(name,arguments)
+            return {'structuredContent':value,'content':[{'type':'text','text':json.dumps(value,ensure_ascii=False)}],
+                    'isError':False}|({'_meta':{'panel_handle':handle}} if handle else {})
         if name == character_set_trial.APP_TOOL:
             return self._character_trial.app(arguments)
         if name == character_set_trial.MODEL_TOOL:
@@ -270,6 +285,10 @@ class PersonalStdioServer(OperatorStdioServer):
         from .own_settings_protocol import resource
         from .own_native_management import RESOURCE, MIME
         from .own_updates_protocol import RESOURCE as UPDATE_RESOURCE
+        from . import wechat_daily_cards
+        if method=='resources/read' and set(params)=={'uri'}:
+            if value:=wechat_daily_cards.read_resource(params['uri']):
+                return value
         if method == 'resources/read' and params in ({'uri': RESOURCE}, {'uri': UPDATE_RESOURCE}):
             uri = params['uri']
             if uri not in self._management_resources:
@@ -277,7 +296,7 @@ class PersonalStdioServer(OperatorStdioServer):
             return deepcopy(self._management_resources[uri])
         if method == 'resources/list' and not params:
             return {'resources': [{'uri': UPDATE_RESOURCE, 'name': 'openahoy-management',
-                'title': 'Jiusera', 'mimeType': MIME}]}
+                'title': 'Jiusera', 'mimeType': MIME}, *wechat_daily_cards.RESOURCES]}
         return resource(method, params)
 
     def serve(self, source, destination):
@@ -295,6 +314,19 @@ class PersonalStdioServer(OperatorStdioServer):
             return None
         if self.ready and type(message) is dict and message.get('jsonrpc') == '2.0' and message.get('method') == 'tools/call':
             params = message.get('params')
+            if (type(params) is dict and params.get('name') in ('own.writing.ark','image.ark.canvas')
+                    and type(params.get('_meta')) is dict and type(message.get('id')) in (int,str)):
+                token=params['_meta'].get('progressToken')
+                if type(token) is int or type(token) is str and 0<len(token)<=256:
+                    from .ark_creative import PROGRESS
+                    def progress(count,text):
+                        send({'jsonrpc':'2.0','method':'notifications/progress',
+                              'params':{'progressToken':token,'progress':count,'message':text}})
+                    scope=PROGRESS.set(progress)
+                    try:
+                        return super().handle_frame(message,send)
+                    finally:
+                        PROGRESS.reset(scope)
             if (type(params) is dict and not set(params) - {'name', 'arguments', '_meta'}
                     and type(params.get('_meta', {})) is dict and params.get('name') == character_set_trial.MODEL_TOOL
                     and type(params.get('arguments')) is dict and params['arguments'].get('action') == 'confirm'
@@ -335,7 +367,13 @@ class PersonalStdioServer(OperatorStdioServer):
             self._inline_open_lock.release()
 
     def _dispatch_serial_result(self, message):
-        reply = super().dispatch(message)
+        from .wechat_codex_scope import host_call
+        params = message.get('params') if type(message) is dict else None
+        with host_call(params.get('_meta') if type(params) is dict else None):
+            reply = super().dispatch(message)
+        if type(reply) is dict and isinstance(reply.get('result'),dict):
+            from .wechat_codex_scope import recovery_hint
+            recovery_hint(reply['result'])
         if (type(message) is dict and message.get('method') == 'tools/call'
                 and type(message.get('params')) is dict
                 and message['params'].get('name') == 'wce.settings.open'

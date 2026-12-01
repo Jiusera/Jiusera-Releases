@@ -28,6 +28,8 @@
 在 `video.ark.generation.submit` 传入 `configuration` 时，将模式、时长、分辨率、音频和素材集中在这个对象内。保留外层的尝试 ID、项目 ID、提示词和可选模型。素材用同项目内的相对 PNG/JPEG 路径，插件验证文件及内容散列。
 
 - `mode: frames` 传先首、后尾两条 `paths`，`reference` 传 1–30 条，`text` 传空列表。设置 `duration`、`resolution`（480p、720p 或 1080p）和 `audio`（布尔值）。
+- Seedance 2.5 中国站的 `mode: reference` 还可在 `configuration.reference_video` 传一段视频。传方舟可读取、无凭据的公网 HTTPS 地址，或有权访问的 `asset://…` 引用。有视频时，`paths` 可空或保留有序参考图。本机视频先在已获准的素材源取得引用，工具不会上传文件。路径、视频 Base64、控制台预览页链接和需登录的网页都不能作为视频源。
+- 样片传 `draft: true`、`resolution: "480p"`。例如右前机位对照可使用 `duration: 5`、`ratio: "16:9"`、`audio: false`。这是单独计费的生成动作，按原尝试查回并保存，不会自动生成正式片。
 - 修改画面用 `mode: edit`、`duration: -1`。续写用 `mode: extend` 和 `direction: before` 或 `after`。两者都传空的 `paths`，以及同项目已完成方舟源片的 `source_attempt_id`、`source_sha256`。先用原任务状态取得资产散列；原素材不可用时可提供已有的 `reference_asset`。
 - 已完成的 Codex 视频可在「视频生成」中点击「刷新成片」读取。连接配置从「设置 → 模型管理 → 画布 · 视频」进入。
 

@@ -468,6 +468,10 @@ class TestPictures(unittest.TestCase):
 
     def test_local_video_file_over_inline_limit_reaches_broker_without_bytes_in_ipc(self):
         from wce.own_bootstrap_security import path_check
+        from wce import wechat_codex_scope as scope
+        registry = self.base / "connections.json"
+        thread = {"threadId":"11111111-1111-4111-8111-111111111111"}
+        scope_file = self.base / "approved-account-scope.json"
         fixture = self.base / 'recording.mp4'
         fixture.write_bytes(b'\0\0\0\x18ftypisom' + b'\x11' * (3 * 1024 * 1024))
         entries = self.service.policy.root / 'images'
@@ -488,10 +492,13 @@ class TestPictures(unittest.TestCase):
         with patch('wce.own_connection_policy.resolve',return_value=self.service.policy), \
              patch('wce.own_connection_broker.ensure_started'), \
              patch('wce.own_connection_broker.call',side_effect=local_broker):
-            router=wechat_content.ContentRouter(SimpleNamespace(registry=None,launcher=None))
-            result=router.call(wechat_content.TOOL,{'action':'upload_media_file','connection_id':'A',
-                'request_key':'large-local','media_type':'video','lifetime':'permanent','mime_type':'video/mp4',
-                'absolute_path':str(fixture),'video_description':{'title':'视频','introduction':'测试'}})
+            router=wechat_content.ContentRouter(SimpleNamespace(registry=registry,launcher=None))
+            with (scope.host_call(thread), patch.object(scope,'account_file',return_value=(scope_file,'fixture')),
+                  patch.object(scope,'catalog',return_value=([],[],None,False))):
+                scope.manage(registry,{'action':'save','mode':'current','expected_revision':0,'connection_id':'A'})
+                result=router.call(wechat_content.TOOL,{'action':'upload_media_file','connection_id':'A',
+                    'request_key':'large-local','media_type':'video','lifetime':'permanent','mime_type':'video/mp4',
+                    'absolute_path':str(fixture),'video_description':{'title':'视频','introduction':'测试'}})
         self.assertEqual(result['result']['media_id'],'same-account-video')
 
     def test_official_duplicate_receipt_uses_provider_original_task(self):

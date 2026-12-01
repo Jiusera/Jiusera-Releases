@@ -8,7 +8,7 @@ from . import video_vidmuse as vidmuse
 from .project_context import text as project_text
 from .video_minimax import H3_MODES, H3_MODELS, RATIOS, SITES, SUBJECT_MODEL, V1_MODELS
 from .video_relay import RELAY_MODEL, RESOLUTIONS, https_url
-from .video_seedance import ARK_MODELS, ARK_RATIOS, BYTEPLUS_MODELS, BYTEPLUS_PROVIDER, MAX_REFERENCE_IMAGES
+from .video_seedance import ARK_MODELS, ARK_RATIOS, BYTEPLUS_MODELS, BYTEPLUS_PROVIDER, MAX_REFERENCE_IMAGES, MODEL, video_reference_uri
 
 CHANNELS = {'ark': '火山方舟', BYTEPLUS_PROVIDER: '方舟国际站 · BytePlus ModelArk', 'cn': 'MiniMax 中国站', 'global': 'MiniMax 国际站',
             'relay': 'AutoDL', 'tokenhex': 'Token Hex', sand.PROVIDER: 'Sand AI', vidmuse.PROVIDER:'VidMuse'}
@@ -68,6 +68,8 @@ def mode_profiles(provider, model):
             return (*range(minimum, maximum+1), *((-1,) if audio else ()))
         return {mode: params(sizes, lambda _size: durations(mode), ratios, mode=mode, audio=audio,
                              reference_count=(9 if international else MAX_REFERENCE_IMAGES) if mode == 'reference' else 0)
+                | ({'ark_reference_video': True} if provider == 'ark' and model == MODEL and mode == 'reference' else {})
+                | ({'draft': True} if provider == 'ark' and model == MODEL and mode not in ('edit', 'extend') else {})
                 for mode in modes}
     if provider in SITES:
         if model == SUBJECT_MODEL:
@@ -104,6 +106,12 @@ def validate_config(config, project_id, *, ready=False):
     profile = modes.get(config['mode'])
     require(profile, 'VIDEO_MODE_UNSUPPORTED')
     url_kind = profile.get('url_inputs')
+    if 'ark_reference_video' in config:
+        require(profile.get('ark_reference_video'), 'VIDEO_MODE_PARAMETERS_INVALID')
+        video_reference_uri(config['ark_reference_video'])
+    if 'draft' in config:
+        require(profile.get('draft') and (not config['draft'] or config.get('resolution') == '480p'),
+                'VIDEO_DRAFT_UNSUPPORTED')
     relay_fields = set(autodl.FIELDS) - {'duration', 'resolution'}
     require(url_kind == 'relay' or not relay_fields & config.keys(), 'VIDEO_MODE_PARAMETERS_INVALID')
     if url_kind == 'relay' and 'workflow_id' in config:

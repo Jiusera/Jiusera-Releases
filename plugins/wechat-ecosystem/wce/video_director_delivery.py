@@ -70,17 +70,19 @@ def receipt_witness(revision, project):
     images = revision['images']
     if profile['reference_count']:
         frames = [image for image in images if image['role'] in REFERENCE]
-        require(1 <= len(frames) <= profile['reference_count'], 'DIRECTOR_REFERENCE_IMAGES_REQUIRED')
+        require((0 if config.get('ark_reference_video') else 1) <= len(frames) <= profile['reference_count'], 'DIRECTOR_REFERENCE_IMAGES_REQUIRED')
     else:
         frames = [image for role in roles for image in images if image['role'] == role]
         require(len(frames) == len(roles), 'DIRECTOR_INPUT_FRAMES_REQUIRED')
-    params = {k: config[k] for k in ('duration', 'resolution', 'ratio', 'direction') if k in config}
+    params = {k: config[k] for k in ('duration', 'resolution', 'ratio', 'direction', 'draft') if k in config}
     if config['provider'] == 'tokenhex':
         params.pop('ratio', None)
     if config['provider'] in ('ark', 'tokenhex', BYTEPLUS_PROVIDER, sand.PROVIDER, vidmuse.PROVIDER):
         params['audio'] = config.get('audio', False)
     if source := config.get('source'):
         params.update(source_attempt_id=source['attempt_id'], source_sha256=source['sha256'])
+    if reference := config.get('ark_reference_video'):
+        params['reference_video_sha256'] = sha256(reference.encode()).hexdigest()
     params.update(frames=[image['file']['sha256'] for image in frames],
                   prompt_sha256=sha256(prompt.encode()).hexdigest())
     return {'request': params, 'reference_asset': config.get('source', {}).get('reference_asset')}

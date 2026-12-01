@@ -153,6 +153,16 @@ class StdioServer:
                         result["content"][0]["text"] = error.code + " " + json.dumps(where, sort_keys=True)
                     if self.router.evidence() or where:
                         result["structuredContent"] = {"error": error.code} | self.router.evidence() | where
+                    if params["name"] == "own.documents.prepare" and error.code == "BOOTSTRAP_PEER_UNAVAILABLE":
+                        recovery = (
+                            "本机暂时无法确认连接对端的身份，公众号绑定状态须以原连接为准。"
+                            "请用本次准备请求的 connection_id 调用 own.connections.connect 重连本号。"
+                            "连接恢复后，仅用同一 connection_id 和原 request_key 调用 own.articles.status。"
+                            "查到原结果时沿用其 bundle_id 和 version；OWN_INPUT_NOT_FOUND 表示本号未找到该准备请求；"
+                            "重连失败或查询得到其他错误时，结果仍未知，保留原键待查。请勿自动重新准备或换键重做。"
+                        )
+                        result["content"][0]["text"] += "\n" + recovery
+                        result.setdefault("structuredContent", {"error": error.code})["recovery"] = recovery
             else:
                 raise RPCError(-32601, "Method not found")
             return {"jsonrpc": "2.0", "id": request_id, "result": result}

@@ -21,8 +21,11 @@ from .service import canonical, digest
 from .own_production_rules_legacy import snapshot as legacy_snapshot, PREFIX as LEGACY_PREFIX
 from .own_history_source import owned_connection, connection_source
 
-FIELDS = ('audience_topics', 'author', 'voice', 'image_preferences',
-          'visual_layout', 'content_qa', 'delivery_publication', 'additional_notes')
+BASE_FIELDS = ('audience_topics', 'author', 'voice', 'image_preferences',
+               'visual_layout', 'content_qa', 'delivery_publication', 'additional_notes')
+OPERATING_FIELDS = ('columns', 'cadence', 'engagement_reply', 'goals_metrics', 'broadcast_grouping')
+FIELDS = BASE_FIELDS + OPERATING_FIELDS
+BROADCAST_GROUPING = frozenset(('', 'full_eight'))
 CHUNK_CHARACTERS = 8192
 CHUNK_UTF8_BYTES = 32768
 DATABASE = 'production-rules.sqlite3'
@@ -137,8 +140,17 @@ class RulesStore:
     @contextmanager
     def _transaction(self, connection_id, *, write=False):
         parent = path_check(self.root, True)
-        setup = (locked(self.root/'connection-setup.lock', nonblocking=True, existing=True)
-                 if write else nullcontext())
+        setup_path = self.root/'connection-setup.lock'
+        if (write and not os.path.lexists(setup_path) and not os.path.lexists(self.path)
+                and re.fullmatch(r'wechat-authorized-[a-f0-9]{32}', connection_id)):
+            # A workspace initialized by a first scan has an owner and an
+            # empty direct registry, but has never enrolled a direct connector.
+            self._who(connection_id)
+            registry = read_registry(self.registry)
+            if registry.get('schema') == 2 and not registry['connections']:
+                with locked(setup_path, nonblocking=True) as fd:
+                    need(os.fstat(fd).st_size == 0, 'CONNECTION_UNSAFE_LOCK')
+        setup = locked(setup_path, nonblocking=True, existing=True) if write else nullcontext()
         with setup:
             who = self._who(connection_id)
             if not os.path.lexists(self.path) and not write:
@@ -270,6 +282,8 @@ class RulesStore:
     def chunk(self, connection_id, scope, operation_id, field, index, text):
         target = self._scope(scope, connection_id)
         integer(index); raw = text_chunk(text)
+        if field == 'broadcast_grouping':
+            need(index==0 and text in BROADCAST_GROUPING)
         with self._transaction(connection_id, write=True) as (db, who):
             row = self._operation(db, operation_id, target, who['binding'])
             declared = json.loads(row['fields'])
@@ -296,6 +310,8 @@ class RulesStore:
                 hasher.update(raw); count += 1; characters += len(chunk['text']); size += len(raw)
             need((count, characters, size, hasher.hexdigest()) ==
                  (expected['chunks'], expected['unicode_length'], expected['utf8_bytes'], expected['sha256']), 'RULES_INCOMPLETE')
+            if field == 'broadcast_grouping':
+                need(carry in BROADCAST_GROUPING)
 
     def commit(self, connection_id, scope, operation_id):
         target = self._scope(scope, connection_id)
@@ -367,6 +383,7 @@ class RulesStore:
             return {'state': 'RULES_READ', 'store_revision': self._revision(db),
                     'scope_revision': head['revision'] if head else 0,
                     'global_revision': global_head['revision'] if global_head else 0,
+                    'workspace_ref': who['owner'],
                     'fields': fields, 'effective_sha256': digest(fields), 'scope': scope,
                     'connection_id': connection_id, 'preferences_only': True}
 

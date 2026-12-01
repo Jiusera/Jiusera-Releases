@@ -1,6 +1,7 @@
 """Inline, scope-hashed UI. The MCP modal never contains credential inputs."""
 import base64
 from hashlib import sha256
+from .select_inset import STYLE as SELECT_STYLE
 from .button_feedback import STYLE as PRESSURE_STYLE, SCRIPT as PRESSURE_SCRIPT
 from .own_presentation_ui import RENDER_JS, FILE_JS
 from .own_production_rules_ui import HTML as RULES_HTML, JS as RULES_JS
@@ -832,7 +833,7 @@ SCRIPT = RENDER_JS + FILE_JS + RULES_JS.replace('全局默认', '公众号默认
 })();
 """
 
-PAGE_STYLE = STYLE + PRESSURE_STYLE
+PAGE_STYLE = STYLE + PRESSURE_STYLE + SELECT_STYLE
 SCRIPT = PRESSURE_SCRIPT + SCRIPT
 PAGE = ('<!doctype html><html lang="zh-CN"><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'

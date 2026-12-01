@@ -26,8 +26,11 @@ HTML = r'''
   </div>
   <div class="actions">
    <label>有效期 <select id="wxOpsMediaLife"><option value="permanent">永久</option><option value="temporary">临时</option></select></label>
+   <label id="wxOpsManagedImageRow" hidden>图片用途 <select id="wxOpsManagedImage">
+    <option value="cover">封面</option><option value="inline">正文配图</option></select></label>
    <label>本地文件 <input id="wxOpsFile" type="file" accept="image/png,image/jpeg,image/gif,audio/mpeg,audio/amr,video/mp4"></label>
    <button type="button" id="wxOpsUpload">上传到本号</button>
+   <button type="button" id="wxOpsMediaCheck" hidden>查原上传</button>
   </div>
   <div id="wxOpsVideoFields" hidden>
    <label>视频标题 <input id="wxOpsVideoTitle"></label>
@@ -71,14 +74,19 @@ HTML = r'''
  <div id="wxOpsReads" hidden>
   <div class="actions"><button type="button" id="wxOpsMenuRead">读取当前菜单</button></div>
   <ul id="wxOpsMenuRows"></ul>
-  <section aria-labelledby="wxOpsArticleHeading">
-   <h3 id="wxOpsArticleHeading">文章数据与留言</h3>
+  <section id="wxOpsArticleData" aria-labelledby="wxOpsArticleHeading">
+   <div class="actions">
+    <h3 id="wxOpsArticleHeading">文章数据</h3>
+    <button type="button" id="wxOpsArticleBack" hidden>返回文章与草稿</button>
+   </div>
    <div class="actions">
     <label>发表日期 <input type="date" id="wxOpsArticleDay" min="2025-11-01"></label>
     <button type="button" id="wxOpsArticleRead">读取本号文章</button>
     <label>文章 <select id="wxOpsArticle"></select></label>
    </div>
-   <p class="help" id="wxOpsArticleMetrics"></p>
+   <p class="help wx-article-report-window">微信统计每篇文章发表后最多 30 天的累计数据。</p>
+   <p class="help" id="wxOpsArticleStatus" role="status"></p>
+   <p class="help" id="wxOpsArticleMetrics" role="status"></p>
   </section>
   <div class="actions">
    <label>群发图文数据 ID <input id="wxOpsCommentId" inputmode="numeric" maxlength="19" autocomplete="off" spellcheck="false"></label>
@@ -179,6 +187,16 @@ HTML = r'''
  <p id="wxOpsStatus" aria-live="polite"></p>
 </section>'''
 
+STYLE = """
+#wechatSettings[data-desk-view="article-data"] #wxContentTools > :is(nav,h2,.oa-tabs),
+#wechatSettings[data-desk-view="article-data"] #wxOpsReads > :not(#wxOpsArticleData){display:none!important}
+#wechatSettings[data-desk-view="article-data"] #wxOpsArticleData{max-width:760px;margin-inline:0}
+#wechatSettings[data-desk-view="article-data"] #wxOpsArticleMetrics{color:var(--ink);font-size:14px;overflow-wrap:anywhere}
+#wxOpsArticleData > .actions:first-child{justify-content:space-between;align-items:center}
+#wxOpsArticleData :is(#wxOpsArticleStatus,#wxOpsArticleMetrics):empty{display:none}
+#wechatSettings:not([data-desk-view="article-data"]) .wx-article-report-window{display:none}
+"""
+
 SCRIPT = r'''
 const OAWechatPublication={
  tool:action=>'own.publications.current.'+action,
@@ -212,6 +230,13 @@ const OAWechatContentTools=host=>{
  const make=tag=>document.createElement(tag),tool='own.wechat.content';
  let account='',busy=false,epoch=0,active='media',objectURL=null;
  const pageSize=20, pages={};
+ let articleOwner='',articleIntent=0;
+ const articleOnly=()=>section.closest('#wechatSettings')?.dataset.deskView==='article-data';
+ function clearArticleReport(){
+   articleIntent++;
+   articleRows=[];el('Article').replaceChildren();
+   OAUI.set(el('ArticleStatus'),'');OAUI.set(el('ArticleMetrics'),'');
+ }
  let publication=null,publicationCursor=null,articleRows=[],autoStatus=null,ledger=null,ledgerEdit=null,menuPlan=null;
  const publishContext=target=>key(target,'last-publication');
  const publicationTool=OAWechatPublication.tool;
@@ -326,20 +351,69 @@ const OAWechatContentTools=host=>{
  const copy=(key,...values)=>OAUI.message(key,...values);
  const note=text=>OAUI.set(el('Status'),text?'{0}':'',text);
  const valid=target=>target?.isCurrent()&&target.connection_id===account;
+ const recovery=OAWechatRecovery.mount(el('Status'),{area:'content',valid:()=>!!host.templateTarget()?.isCurrent()});
+ const managedTool='own.wechat.authorized_write';
+ let capabilityOwner='',availableMedia=[],openedInventory='';
+ const managedKey=target=>key(target,'managed-media-'+target.component_grant?.generation);
+ function rememberInline(target,receipt,result){
+   if(!valid(target)||receipt.kind!=='inline'||result.state!=='VERIFIED'||!result.media_ref||!result.url)return;
+   localStorage.setItem('jiusera-wechat-inline-v1:'+target.connection_id+':'+target.component_grant.generation,
+     JSON.stringify({ref:result.media_ref,url:result.url}));
+ }
+ function showRecovery(value,target,action,args){
+   if(!valid(target))return;
+   const original=args?.request_key&&(active==='media'?()=>el('MediaCheck').click():
+     active==='message'?()=>el('MessageStatus').click():active==='publish'?()=>el('PublishCheck').click():null);
+   recovery.show(value,{original,isCurrent:()=>valid(target),account:()=>host.accountStatus?.()});
+ }
  function buttons(){
    for(const control of section.querySelectorAll('button[id]'))control.disabled=!account||busy;
    for(const control of el('CommentRows').querySelectorAll('button'))control.disabled=!account||busy;
    publicationButtons();
    renderAuto();
+   const target=host.templateTarget(),remote=target?.component_only;
+   el('Article').disabled=!account||busy||!articleRows.length;
+   el('ArticleBack').disabled=false;
+   el('MediaLife').disabled=Boolean(remote)||!account||busy;
+   if(remote)el('TagMake').disabled=true;
+   el('ManagedImageRow').hidden=!remote||el('MediaType').value!=='image';
+   if(remote){
+     const kind=el('MediaType').value==='video'?'video':el('MediaType').value==='image'?el('ManagedImage').value:'';
+     // Inventory reads are admitted by the bound account's own grant at the managed endpoint.
+     el('Upload').disabled=!account||busy||!availableMedia.includes(kind);
+   }
  }
  function refresh(){
    const target=host.templateTarget(),id=target?.connection_id||'';
+   const owner=target?.component_only?id+':'+target.component_grant?.generation:'';
+   const reportOwner=JSON.stringify([id,target?.component_only,target?.component_grant?.generation,
+     target?.component_grant?.state,target?.component_grant?.permissions]);
+   if(reportOwner!==articleOwner){articleOwner=reportOwner;clearArticleReport();}
+   const inventoryScopeChanged=owner!==capabilityOwner;
+   if(inventoryScopeChanged){
+     openedInventory='';
+     if(id===account){
+       epoch++;busy=false;clearPage('Material');el('MaterialRows').replaceChildren();el('MediaView').replaceChildren();note('');
+     }
+     capabilityOwner=owner;availableMedia=[];
+     if(owner)void host.templateCall(managedTool,{connection_id:id,action:'capabilities'}).then(reply=>{
+       const value=reply?.structuredContent;
+       if(owner!==capabilityOwner||!valid(target)||reply.isError||value?.grant_generation!==target.component_grant?.generation)return;
+       availableMedia=Array.isArray(value.actions)?value.actions:[];
+       if(!availableMedia.some(x=>['video','inline','cover'].includes(x))&&active==='media'&&!openedInventory)
+         note(copy('当前扫码账号的素材写入尚不可用。'));
+       buttons();
+     }).catch(()=>{
+       if(owner===capabilityOwner&&active==='media'&&!openedInventory)note(copy('当前扫码账号的素材写入尚不可用。'));
+     });
+   }
    if(id!==account){
      account=id;epoch++;busy=false;
+     recovery.clear();
      for(const name of ['MaterialRows','MediaView','PublishedRows','PublishedBody','MenuRows','CommentRows'])el(name).replaceChildren();
      for(const name of ['File','Recipient','OpenIDs','MessageBody','VideoTitle','VideoDescription'])el(name).value='';
      el('CommentId').value='';el('CommentIndex').value='1';
-     articleRows=[];autoStatus=null;el('Article').replaceChildren();el('ArticleMetrics').textContent='';
+     autoStatus=null;
      el('AutoStatus').textContent='';
      ledger=null;ledgerEdit=null;el('LedgerFilter').value='';
      el('LedgerRows').replaceChildren();el('LedgerTotals').replaceChildren();el('LedgerEditor').hidden=true;
@@ -357,21 +431,26 @@ const OAWechatContentTools=host=>{
    if(active==='admin')paintGrants(target);
    if(target?.name)OAUI.raw(el('Account'),target.name);
    else OAUI.set(el('Account'),'先选择一个公众号');
+   if(target?.component_only)el('MediaLife').value='permanent';
+   try{el('MediaCheck').hidden=!target||!localStorage.getItem(target.component_only?managedKey(target):key(target,'media'));}catch(_){el('MediaCheck').hidden=true;}
    buttons();
  }
  async function run(task){
    const target=host.templateTarget();if(!valid(target)||busy)return;
    const start=epoch;busy=true;buttons();
+   recovery.clear();
+   let operation=null;
    const call=async (name,args)=>{
      if(!valid(target))throw Error('公众号已切换');
      const reply=await host.templateCall(name,{connection_id:target.connection_id,...args});
      if(!valid(target))throw Error('公众号已切换');
      if(reply.isError||!reply.structuredContent)throw Error(reply.structuredContent?.error||'未取得结果，请查原请求');
+     if(operation)showRecovery(reply.structuredContent,target,operation.action,operation.args);
      return reply.structuredContent;
    };
-   const invoke=(action,args={})=>call(tool,{action,...args});
+   const invoke=(action,args={})=>{operation={action,args};return call(tool,{action,...args});};
    try{await task(invoke,target,call);}
-   catch(error){if(valid(target))note(copy(error.message));}
+   catch(error){if(valid(target)){note(copy(error.message));showRecovery(error.message,target,operation?.action,operation?.args);}}
    finally{if(start===epoch){busy=false;buttons();}}
  }
  function status(value){
@@ -383,6 +462,7 @@ const OAWechatContentTools=host=>{
      return copy('微信返回 {0}',code);
    }
    return copy({OBSERVED:'已读回',ACCEPTED:'微信已受理，等待平台结果',PREVIEW_ACCEPTED:'微信已受理预览',UNKNOWN:'结果未知，保留原请求',
+     VERIFIED:'已上传并独立读回',PROCESSING:'微信正在处理素材，可查询原任务',ACCEPTED_UNVERIFIED:'微信已受理，等待读回',
      SOURCE_CHANGED:'草稿已变化，请重新读取并确认',
      MEDIA_READY:'已上传',COMPLETED:'已完成'}[value.state]||value.state);
  }
@@ -398,7 +478,7 @@ const OAWechatContentTools=host=>{
      el(name+step).onclick=()=>{
        const page=pages[name];
        if(!page)return;
-       const offset=direction<0?Math.max(0,page.offset-pageSize):page.next;
+       const offset=direction<0?(page.previous?.at(-1)??Math.max(0,page.offset-pageSize)):page.next;
        if(offset!==null)void fetchPage(offset,page.query);
      };
    }
@@ -430,8 +510,37 @@ const OAWechatContentTools=host=>{
    if(active==='publish'&&!publishSelection()&&account&&localStorage.getItem(publishContext({connection_id:account})))
      void checkPublication(false);
  };
- el('MaterialCount').onclick=()=>run(async call=>{
-   const result=await call('material_counts'),c=result.counts||{};
+ function inventoryState(value){
+   if(value.error_code!==undefined)return status(value);
+   return copy(({GRANT_CHANGED:'本号授权已更新，请重新读取素材。',WORKSPACE_ACCESS_DENIED:'本工作区无权读取此号的素材。',
+     WORKSPACE_AUTH_REQUIRED:'当前工作区的授权不可用。',RATE_LIMITED:'素材读取受到限流，请稍后重试。',
+     READ_UNAVAILABLE:'当前扫码服务尚未提供此项素材读取。'})[value.state]||'本号素材暂时无法读取，请重试。');
+ }
+ async function inventory(target,invoke,action,args={}){
+   const current=()=>valid(target)&&(!args.media_type||el('MediaType').value===args.media_type);
+   let value;
+   try{value=await invoke(managedTool,{action,...args});}
+   catch(error){
+     if(!current())return null;
+     if(error.message==='WECHAT_AUTHORIZED_DRAFTS_NOT_GRANTED'){
+       note(copy('当前扫码授权不能读取此号的素材。'));return null;
+     }
+     if(error.message==='WECHAT_AUTHORIZED_DRAFTS_GRANT_UNAVAILABLE'){
+       note(copy('当前工作区的授权不可用。'));return null;
+     }
+     throw error;
+   }
+   if(!current())return null;
+   if(value.connection_id!==target.connection_id||value.grant_generation!==target.component_grant?.generation){
+     note(copy('本号授权已更新，请重新读取素材。'));return null;
+   }
+   if(value.state!=='OBSERVED'){note(inventoryState(value));return null;}
+   return value;
+ }
+ el('MaterialCount').onclick=()=>run(async (call,target,invoke)=>{
+   const result=target.component_only?await inventory(target,invoke,'material_counts'):await call('material_counts');
+   if(!result)return;
+   const c=result.counts||{};
    note(result.error_code!==undefined?status(result):[status(result),
      copy('图片 {0} · 语音 {1} · 视频 {2} · 图文 {3}',c.image_count??'—',c.voice_count??'—',c.video_count??'—',c.news_count??'—')]);
  });
@@ -481,23 +590,43 @@ const OAWechatContentTools=host=>{
    if(media)view.append(media);
    note(status(value));
  }
- const materials=(offset,mediaType)=>run(async call=>{
-   const result=await call('list_materials',{media_type:mediaType,offset,count:pageSize});
-   if(el('MediaType').value!==mediaType)return;
+ const materials=(offset,mediaType)=>run(async (call,target,invoke)=>{
+   const args={media_type:mediaType,offset,count:pageSize};
+   const result=target.component_only?await inventory(target,invoke,'materials',args):await call('list_materials',args);
+   if(!result||el('MediaType').value!==mediaType)return;
    if(result.error_code!==undefined){note(status(result));return;}
    const box=el('MaterialRows');box.replaceChildren();
    for(const asset of result.items||[]){
-     const row=make('li');row.textContent=asset.name||asset.media_id;
+     const row=make('li');
+     if(target.component_only){
+       row.style.overflowWrap='anywhere';
+       const reference=make('span');OAUI.set(reference,'素材引用 {0}',asset.material_ref);row.append(reference);
+       if(Number.isSafeInteger(asset.update_time)){
+         const time=make('time'),date=new Date(asset.update_time*1000);
+         if(Number.isFinite(date.getTime())){
+           time.dateTime=date.toISOString();OAUI.set(time,'更新于 {0}',date.toLocaleString(document.documentElement.lang||undefined));
+           row.append(' · ',time);
+         }
+       }
+       box.append(row);continue;
+     }
+     row.textContent=asset.name||asset.media_id;
      if(asset.media_id)row.append(' ',resultButton('查看',()=>run(async read=>{
        await showMaterial(await read('material_details',{media_id:asset.media_id}),read);
      })));
      box.append(row);
    }
+   const prior=pages.Material;
    commitPage('Material',result,offset,mediaType);
+   if(target.component_only){
+     const previous=prior?.query===mediaType?(prior.previous||[]):[];
+     pages.Material.previous=offset===0?[]:offset>prior?.offset?[...previous,prior.offset]:previous.filter(n=>n<offset);
+   }
  });
  pager('Material',materials);el('MaterialList').onclick=()=>materials(0,el('MediaType').value);
  function syncMedia(){
    el('VideoFields').hidden=el('MediaType').value!=='video'||el('MediaLife').value!=='permanent';
+   buttons();
  }
  el('MediaType').onchange=()=>{
    clearPage('Material');el('MaterialRows').replaceChildren();el('MediaView').replaceChildren();
@@ -505,14 +634,70 @@ const OAWechatContentTools=host=>{
    syncMedia();
  };
  el('MediaLife').onchange=syncMedia;
- el('Upload').onclick=()=>run(async (call,target)=>{
+ el('ManagedImage').onchange=buttons;
+ el('MediaCheck').onclick=()=>run(async (call,target,invoke)=>{
+   if(target.component_only){
+     const receipt=JSON.parse(localStorage.getItem(managedKey(target))||'null');
+     if(!receipt)return;
+     const result=await invoke(managedTool,{action:'media_status',request_key:receipt.key});
+     rememberInline(target,receipt,result);
+     showRecovery(result,target,'media_status',{request_key:receipt.key});note(status(result));return;
+   }
+   const request_key=localStorage.getItem(key(target,'media'));
+   if(!request_key)return;
+   const result=await call('status_by_key',{request_key});
+   note(status(result));
+ });
+ el('Upload').onclick=()=>run(async (call,target,invoke)=>{
    const file=el('File').files[0],type=el('MediaType').value,lifetime=el('MediaLife').value;
    if(!file||!file.size||file.size>700*1024||type==='news')throw Error('请选择 700 KB 以内的本地图片、语音或视频');
    const bytes=new Uint8Array(await file.arrayBuffer());let text='';
    for(let i=0;i<bytes.length;i+=8192)text+=String.fromCharCode(...bytes.subarray(i,i+8192));
-   const req=crypto.randomUUID();localStorage.setItem(key(target,'media'),req);
+   const description=type==='video'&&lifetime==='permanent'?{title:el('VideoTitle').value,introduction:el('VideoDescription').value}:null;
+   const checksum=[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(v=>v.toString(16).padStart(2,'0')).join('');
+   if(target.component_only){
+     const kind=type==='video'?'video':type==='image'?el('ManagedImage').value:'';
+     if(!availableMedia.includes(kind))throw Error('WECHAT_MANAGED_ACTION_UNAVAILABLE');
+     const previous=JSON.parse(localStorage.getItem(managedKey(target))||'null');
+     const fingerprint=JSON.stringify([kind,checksum,description]);
+     if(previous){
+       const result=await invoke(managedTool,{action:'media_status',request_key:previous.key});
+       rememberInline(target,previous,result);
+       if(!['VERIFIED','NOT_SENT'].includes(result.state)||previous.fingerprint===fingerprint&&result.state==='VERIFIED'){
+         showRecovery(result,target,'media_status',{request_key:previous.key});note(status(result));return;
+       }
+     }
+     if(!valid(target))return;
+     const request_key=crypto.randomUUID(),receipt={key:request_key,fingerprint,kind};
+     localStorage.setItem(managedKey(target),JSON.stringify(receipt));
+     el('MediaCheck').hidden=false;
+     const result=await invoke(managedTool,{action:'upload',kind,request_key,confirm:true,
+       source:{mime_type:file.type,base64:btoa(text)},...(description?{video_description:description}:{})});
+     rememberInline(target,receipt,result);
+     showRecovery(result,target,'upload',{request_key});note(status(result));return;
+   }
+   const selected=JSON.stringify([type,lifetime,file.type,checksum,description]);
+   const previous=localStorage.getItem(key(target,'media'));
+   let req;
+   if(previous){
+     let observed;
+     try{observed=await call('status_by_key',{request_key:previous});}
+     catch(error){if(error.message!=='CURRENT_DRAFT_OPERATION_NOT_FOUND')throw error;}
+     if(observed&&!['MEDIA_READY','REJECTED'].includes(observed.state)){
+       note(status(observed));return;
+     }
+     if(!observed){
+       if(localStorage.getItem(key(target,'mediaInput'))!==selected){
+         note(copy('原上传尚未确认，请查原请求或重新选回原文件。'));return;
+       }
+       req=previous;
+     }
+   }
+   req??=crypto.randomUUID();
+   localStorage.setItem(key(target,'mediaInput'),selected);localStorage.setItem(key(target,'media'),req);
+   el('MediaCheck').hidden=false;
    const result=await call('upload_media',{request_key:req,media_type:type,lifetime,mime_type:file.type,base64:btoa(text),
-     ...(type==='video'&&lifetime==='permanent'?{video_description:{title:el('VideoTitle').value,introduction:el('VideoDescription').value}}:{})});
+     ...(description?{video_description:description}:{})});
    note([status(result),copy('素材回执 {0}',result.operation_handle)]);
    if(result.state==='MEDIA_READY'&&lifetime==='temporary'){
      const handle={operation_handle:result.operation_handle};
@@ -619,45 +804,80 @@ const OAWechatContentTools=host=>{
    renderAuto();
  });
  const metrics={read_user:'阅读人数',share_user:'分享人数',like_user:'点赞人数',zaikan_user:'爱心赞人数',
-   comment_count:'留言数',collection_user:'收藏人数',praise_money:'赞赏金额',read_subscribe_user:'读后关注',
+   comment_count:'留言数',collection_user:'收藏人数',read_subscribe_user:'读后关注',
    read_finish_rate:'读完率',read_delivery_rate:'阅读送达率',read_avg_activetime:'平均阅读时长'};
  function metricAmount(key,value){
-   if(key==='praise_money')return ledgerMoney(value);
    if(key.endsWith('_rate'))return (value*100).toFixed(1)+'%';
    if(key==='read_avg_activetime')return txt('{0} 分钟',value.toFixed(1));
    return value;
  }
- el('ArticleRead').onclick=()=>run(async call=>{
+ const articleStatus=(label,...values)=>OAUI.set(el('ArticleStatus'),label,...values);
+ const articleMoney=cents=>new Intl.NumberFormat(document.documentElement.lang,
+   {style:'currency',currency:'CNY',minimumFractionDigits:2,maximumFractionDigits:2})
+   .formatToParts(BigInt(cents)/100n).map(part=>part.type==='fraction'?String(cents%100).padStart(2,'0'):part.value).join('');
+ el('ArticleBack').onclick=()=>host.openWechatArticles?.();
+ el('ArticleRead').onclick=()=>run(async (call,target,invoke)=>{
    const day=el('ArticleDay').value;
-   if(!day||!el('ArticleDay').validity.valid)throw Error('请选择可用的发表日期');
-   const value=await call('article_stats',{begin_date:day,end_date:day});
-   if(el('ArticleDay').value!==day)return;
-   if(value.error_code!==undefined){note(status(value));return;}
+   clearArticleReport();
+   if(!day||!el('ArticleDay').validity.valid){articleStatus('请选择可用的发表日期');return;}
+   const issued=articleIntent,managed=target.component_only,grant=target.component_grant;
+   const current=()=>issued===articleIntent&&valid(target)&&el('ArticleDay').value===day;
+   if(managed&&(grant?.state!=='ACTIVE'||!grant.permissions?.includes(7))){
+     articleStatus('本号未授予逐篇统计权限（权限集 7）。');return;
+   }
+   articleStatus('正在读取本号文章数据…');
+   const dates={begin_date:day,end_date:day};
+   let value;
+   try{
+     value=managed?await invoke(managedTool,{action:'article_summary',...dates}):await call('article_stats',dates);
+   }catch(error){
+     if(current())articleStatus(error.message==='WECHAT_AUTHORIZED_DRAFTS_NOT_GRANTED'?
+       '本号未授予逐篇统计权限（权限集 7）。':'本号文章数据暂时无法读取，请重试。');
+     return;
+   }
+   if(!current())return;
+   if(value.error_code!==undefined){articleStatus('{0}',status(value));return;}
+   if(value.state!=='OBSERVED'||managed&&(value.connection_id!==target.connection_id||value.grant_generation!==grant.generation)){
+     articleStatus(value.state==='DATE_UNAVAILABLE'?'该发表日期尚无微信统计，请稍后重试。':
+       value.state==='WORKSPACE_ACCESS_DENIED'?'本工作区无权读取此号的文章数据。':
+       value.state==='READ_UNAVAILABLE'?'当前扫码服务尚未提供逐篇统计。':'本号文章数据暂时无法读取，请重试。');
+     return;
+   }
+   if(managed&&value.detail_available!==true){articleStatus('当前扫码服务尚未提供逐篇统计。');return;}
    articleRows=value.items||[];
    const hint=make('option');hint.value='';OAUI.set(hint,'选择文章');
+   const titles=new Map();
+   for(const row of articleRows)titles.set(row.title,(titles.get(row.title)||0)+1);
    el('Article').replaceChildren(hint,...articleRows.map((row,i)=>{
      const entry=make('option');entry.value=String(i);
      entry.textContent=row.title||txt('第 {0} 篇',row.index+1);
+     if(titles.get(row.title)>1)entry.textContent+=txt(' · 第 {0} 篇 · 记录 {1}',row.index+1,i+1);
      return entry;
    }));
-   el('ArticleMetrics').textContent=value.delayed?txt('微信统计有延迟'):
-     articleRows.length?'':txt('当天没有读到本号文章');
+   articleStatus(value.delayed?'微信统计有延迟':articleRows.length?'':'当天没有读到本号文章');
+   if(articleRows.length===1){el('Article').value='0';showArticle(false);}
  });
- el('ArticleDay').onchange=()=>{articleRows=[];el('Article').replaceChildren();el('ArticleMetrics').textContent='';};
- el('Article').onchange=()=>{
+ el('ArticleDay').onchange=()=>{clearArticleReport();buttons();};
+ function showArticle(openComments){
    const row=el('Article').value===''?null:articleRows[Number(el('Article').value)];
-   el('ArticleMetrics').textContent='';
+   OAUI.set(el('ArticleMetrics'),'');
    if(!row)return;
-   el('CommentId').value=row.msg_data_id;el('CommentIndex').value=String(row.index+1);
    const latest=row.latest;
-   el('ArticleMetrics').textContent=latest?[txt('累计截至 {0}',latest.stat_date),
-     ...Object.entries(metrics).filter(([k])=>Object.hasOwn(latest.metrics,k)).map(([k,label])=>
-       txt(label)+' '+metricAmount(k,latest.metrics[k])),
+   if(!latest){OAUI.set(el('ArticleMetrics'),'微信尚无这篇文章的统计快照');return;}
+   const amounts=latest.metrics||{};
+   const praise=Number.isSafeInteger(amounts.praise_money)&&amounts.praise_money>=0?
+     txt('本篇累计赞赏 {0}',articleMoney(amounts.praise_money)):txt('微信未返回本篇赞赏金额');
+   OAUI.raw(el('ArticleMetrics'),[txt('累计截至 {0}',latest.stat_date),praise,
+     ...Object.entries(metrics).filter(([k])=>Object.hasOwn(amounts,k)).map(([k,label])=>
+       txt(label)+' '+metricAmount(k,amounts[k])),
      ...(latest.read_sources?.length?[txt('阅读来源')+' '+latest.read_sources.map(source=>
-       source.scene+' '+source.read_user).join(' / ')]:[])].join(' · '):
-       txt('微信尚无这篇文章的统计快照');
-   comments(0,queryComment());
- };
+       source.scene+' '+source.read_user).join(' / ')]:[])].join(' · '));
+   if(row.msg_data_id&&!articleOnly()){
+     el('CommentId').value=row.msg_data_id;el('CommentIndex').value=String(row.index+1);
+     if(openComments)comments(0,queryComment());
+   }
+ }
+ el('Article').onchange=()=>showArticle(true);
  async function renderComments(call,offset,query){
    if(!validComment(query))throw Error('请填写本号群发图文数据 ID 和篇次');
    const value=await call('list_comments',{...query,offset,count:pageSize});
@@ -895,12 +1115,18 @@ const OAWechatContentTools=host=>{
      return row;
    }));
  }
- function readTags(call){
-   return call('list_tags').then(value=>{
+ function readTags(call,target,invoke){
+   const managed=target?.component_only;
+   return (managed?invoke(managedTool,{action:'reader_tags'}):call('list_tags')).then(value=>{
+     if(managed&&!valid(target))return;
+     if(managed&&(value.state!=='OBSERVED'||value.grant_generation!==target.component_grant?.generation)){
+       showRecovery(value,target,'reader_tags');note(copy('本号标签暂时无法读取。'));return;
+     }
      if(value.error_code!==undefined){note(status(value));return;}
      el('Tags').replaceChildren(...value.items.map(tag=>{
        const li=make('li');li.textContent=tag.name+' · '+tag.id;
        if(Number.isSafeInteger(tag.count))li.append(' · '+tag.count);
+       if(managed)return li;
        const delivery=resultButton('用于按标签通知',()=>{
          el('Mode').value='tag';el('Recipient').value=String(tag.id);syncDelivery();tab('message');
        });
@@ -1021,10 +1247,19 @@ const OAWechatContentTools=host=>{
  });
  syncDelivery();
  return {refresh,show(name){
+   el('ArticleBack').hidden=name!=='article-data';
+   if(name==='article-data'){tab('reads');return;}
    const view={media:'media',readers:'admin',channels:'admin',comments:'reads',operations:'operations',publish:'publish'}[name];
    const control=view&&section.querySelector('[data-wx-pane="'+view+'"]');
    if(control&&active!==view)control.click();
-   if(name==='media'&&!el('MaterialRows').childElementCount&&account&&!busy)el('MaterialList').click();
+   if(name==='media'&&account&&!busy){
+     const target=host.templateTarget();
+     if(target?.component_only){
+       if(target.component_grant?.state==='ACTIVE'&&openedInventory!==capabilityOwner){
+         openedInventory=capabilityOwner;el('MaterialList').click();
+       }
+     }else if(!el('MaterialRows').childElementCount)el('MaterialList').click();
+   }
  }};
 };
 '''

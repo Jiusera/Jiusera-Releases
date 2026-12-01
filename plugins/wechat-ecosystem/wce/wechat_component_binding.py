@@ -787,16 +787,22 @@ class ComponentBindingRouter:
 
     def list_tools(self):
         from .wechat_authorized_drafts import descriptor
+        from .wechat_managed_write import descriptor as managed_descriptor
         from .project_context_protocol import DISCONNECT
         from .wechat_component_removal import GENERATION
+        from .wechat_broadcast_review import descriptor as review_descriptor
+        from .wechat_daily_delivery import descriptor as daily_policy_descriptor
         rows = self.inner.list_tools()
         def describe(row):
+            if row['name'] == 'own.connections.list':
+                return row | {'annotations': {'readOnlyHint': True, 'destructiveHint': False,
+                                               'openWorldHint': False, 'idempotentHint': True}}
             if row['name'] != DISCONNECT:
                 return row
             spec = row['inputSchema']
             return row | {'inputSchema':spec | {'properties':spec['properties'] | {
                 GENERATION:{'type':'integer','minimum':1}}}}
-        return [describe(row) for row in rows] + [descriptor(), {
+        return [describe(row) for row in rows] + [descriptor(), managed_descriptor(), review_descriptor(), daily_policy_descriptor(), {
             'name': TOOL, 'title': '公众号管理员扫码绑定', 'inputSchema': SPEC,
             'description': 'Start, check or cancel the administrator QR authorization and its transfer challenge.',
             'annotations': {'openWorldHint': True}, '_meta': {'ui': {'visibility': ['app']}},
@@ -804,6 +810,7 @@ class ComponentBindingRouter:
 
     def call(self, name, args):
         from . import wechat_authorized_drafts as drafts
+        from . import wechat_managed_write as writes
         from .project_context_protocol import DISCONNECT
         if name == DISCONNECT and args.get('platform_id') == WECHAT:
             from .wechat_component_removal import disconnect
@@ -813,12 +820,74 @@ class ComponentBindingRouter:
             permissions=frozenset((7,)) if args['action'].endswith('published') else frozenset((11,100))
             linked=drafts.account(self.component_binding,self.inner,args['connection_id'],permissions)
             return drafts.read(self.component_binding,linked,args)
+        from . import wechat_broadcast_review as review
+        if name == review.TOOL:
+            strict_validate(args,review.descriptor()['inputSchema'])
+            linked=drafts.account(self.component_binding,self.inner,args['connection_id'],frozenset((7,)))
+            if args['action'] in ('preview','confirm'):
+                from .wechat_codex_scope import authorized_write
+                from .wechat_document_origin import Origins, _check_managed_draft
+                with authorized_write(self.component_binding.registry,args['connection_id']):
+                    origins=Origins(self.component_binding.registry,args['connection_id'])
+                    _check_managed_draft(origins,linked['generation'],args['draft_ref'])
+                    return review.call(self.component_binding,linked,args)
+            return review.call(self.component_binding,linked,args)
+        from . import wechat_daily_delivery as daily_delivery
+        if name == daily_delivery.TOOL:
+            strict_validate(args,daily_delivery.descriptor()['inputSchema'])
+            linked=drafts.account(self.component_binding,self.inner,args['connection_id'],frozenset((7,)))
+            return daily_delivery.call_policy(self.component_binding,linked,args)
+        if name == writes.TOOL:
+            strict_validate(args,writes.SPEC)
+            permissions={'readers_total':(2,100),'reader_summary':(2,),'reader_cumulative':(2,),'article_summary':(7,),'overview':(*range(1,31),100,101),
+                         'menu_current':(1,3,15),'menu_api':(15,),'reader_tags':(2,100),
+                         'reply_config':(1,3,15),'service_accounts':(1,6,19,100,101),
+                         'publication_status':(7,11,100),'publication_read':(7,11,100),'publish_broadcast':(7,)}
+            action=args['action']
+            if action=='upload' and args.get('kind')=='inline':
+                permissions[action]=(1,8,9)
+            elif action in ('media_status','media_read'):
+                permissions[action]=(1,8,9,11,100)
+            permissions.update(writes.statistics.PERMISSIONS)
+            if action=='message_statistics':
+                permissions[action]=(3,) if args['metric'].startswith('passive_reply_') else (1,)
+            permissions.update(writes.INVENTORY_PERMISSIONS)
+            permissions.update(writes.service_reads.PERMISSIONS)
+            if action in writes.readers.ROUTES or action in writes.tags.ROUTES:
+                permissions[action]=(2,100)
+            permissions.update(writes.operator.PERMISSIONS)
+            permissions.update({writes.default_push.STATUS:None,writes.default_push.SET:None,
+                                writes.saved_audience.STATUS:None,writes.saved_audience.SET:None})
+            if action=='template_library_snapshot':
+                templates=writes.operator.templates
+                permissions[action]=templates.ORDINARY if args['family']=='ordinary' else templates.SUBSCRIPTION
+            if action=='check_service_session_change':
+                permissions[action]=permissions[args['operation']]
+            # Discovery uses the active binding. The site reports this account’s actual entitlements.
+            required = permissions.get(action, (11, 100))
+            any_grant = action in permissions and required is None
+            scope = None if action == 'capabilities' or any_grant else frozenset(required)
+            linked=drafts.account(self.component_binding,self.inner,args['connection_id'],scope)
+            if any_grant and not linked['funcInfo']:
+                raise WCEError('WECHAT_AUTHORIZED_DRAFTS_NOT_GRANTED')
+            return writes.execute(self.component_binding,linked,args)
         if name == TOOL:
             strict_validate(args, SPEC)
             if 'connection_id' in args:
                 return self.component_binding.action(args['operation'], args['connection_id'])
             return self.component_binding.action(args['operation'])
         value = self.inner.call(name, args)
+        if name == 'own.connections.list':
+            from .own_settings_protocol import read_platform_overview
+            official, status = read_platform_overview(self.component_binding.overview)
+            direct = {row.get('account_id') for row in value['connections'] if row.get('state')!='DISCONNECTED'}
+            managed = [{'platform_id':WECHAT,'connection_id':row['connection_id'],
+                        'account_id':row['account_id'],'label':row['presentation']['display_name'],
+                        'provider_kind':'WECHAT_THIRD_PARTY','state':row['state'],
+                        'platform_business_capabilities':'NOT_VERIFIED'}
+                       for row in official or [] if row['account_id'] not in direct
+                       and row['state']=='BOUND_IDLE']
+            return {**value,'connections':[*value['connections'],*managed],'wechat_component_read':status}
         if name == OVERVIEW:
             from .own_settings_protocol import read_platform_overview
             official, status = read_platform_overview(self.component_binding.overview)

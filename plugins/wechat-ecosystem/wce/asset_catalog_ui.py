@@ -2,6 +2,7 @@
 
 from .source_library_ui import HTML as source_library_html
 from .writing_workflow_ui import HTML as writing_rules_html
+from .video_ark_management_ui import HTML as ark_assets_html
 
 KINDS = {
     'characters': ('形象', 'characterLibrary', 'M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z'),
@@ -35,8 +36,10 @@ HTML = (
  </div></div>
 """ + gallery_tile('articles', *KINDS['articles'][:2]) + """
  </div></div>
+ <a href="#view=ark" data-asset-kind="ark" aria-controls="arkAssets" class="ark-entry">方舟文件与视频任务</a>
 </section>
 """
+    + ark_assets_html
     + '''
 <section id="imageAssetLibrary" aria-label="图片资产" hidden>
  <div class="ja-image-tools">

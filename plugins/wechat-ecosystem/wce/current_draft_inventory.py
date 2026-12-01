@@ -76,6 +76,11 @@ class CurrentListPage:
 def parse_page(response, token, offset):
     from hashlib import sha256
     value = wire.response_value(response, token, list_response=True)
+    code = value.get('errcode')
+    if code == 48001:
+        fail('CURRENT_DRAFT_LIST_PERMISSION_DENIED')
+    if code == 45009:
+        fail('CURRENT_DRAFT_LIST_RATE_LIMITED')
     page = CurrentListPage(offset, wire.canonical(value), sha256(response.body).hexdigest())
     page.value()
     return page

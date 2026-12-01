@@ -44,7 +44,18 @@ function OAWechatAccountDesk(tool,openOfficial,go){
  const names={...Object.fromEntries(Object.entries(services).map(([key,value])=>[key,value[0]])),
   readers:'读者与标签',comments:'文章留言',profile:'资料与权限'};
  let account=null,view='',currentKey='',run=0,edit=null,mask=null,busy=false,selection=[0],observed=false,plan=null,request=null;
- const key=()=>account?'jiusera-wechat-menu-v1:'+account.connection_id+':'+account.binding_revision:'';
+ const managed=()=>account?.binding_provider==='WECHAT_THIRD_PARTY';
+ const key=()=>account?'jiusera-wechat-menu-v1:'+account.connection_id+':'+account.binding_revision+
+   (managed()?':grant-'+account.component_grant?.generation:''):'';
+ let shownCurrent=[],managedWrite=false;
+ async function operator(action,args={}){
+   const row=account;
+   const reply=await tool('own.wechat.authorized_write',{action,connection_id:row.connection_id,...args});
+   const result=reply?.structuredContent;
+   if(reply?.isError||result?.connection_id!==row.connection_id||result.grant_generation!==row.component_grant?.generation)
+     throw Error(result?.error||'OPERATOR_UNAVAILABLE');
+   return result;
+ }
  const same=token=>run===token&&account;
  function button(text,action){const b=make('button');b.type='button';ui.set(b,text);b.onclick=action;return b;}
  function caption(text){const p=make('p');ui.set(p,text);return p;}
@@ -53,7 +64,7 @@ function OAWechatAccountDesk(tool,openOfficial,go){
    if(choice)for(const [key,text] of choice){
      const option=make('option');option.value=key;ui.set(option,text);input.append(option);
    }
-   input.value=value;input.oninput=()=>onchange(input.value);
+   ui.attr(input,'aria-label',label);input.value=value;input.oninput=()=>onchange(input.value);
    node.append(ui.label(label),input);return node;
  }
  async function call(action,args={}){
@@ -72,7 +83,27 @@ function OAWechatAccountDesk(tool,openOfficial,go){
  function mark(){plan=null;}
  function menuGroups(rows){return JSON.stringify(rows.map(n=>n.sub_button?
    [n.name,menuGroups(n.sub_button)]:[n.name,n.type,n.url||n.key||'']));}
+ async function readManagedMenu(){
+   const token=run;
+   status('正在读取本号微信菜单…');
+   try{
+     const results=await Promise.allSettled([operator('menu_current'),operator('operator_capabilities')]);
+     if(!same(token))return;
+     const current=results[0].value;
+     const capabilities=results[1].value?.actions;
+     managedWrite=capabilities?.menu_preview?.enabled===true&&capabilities?.menu_replace?.enabled===true;
+     shownCurrent=current?.state==='OBSERVED'&&Array.isArray(current.buttons)?current.buttons:[];
+     observed=managedWrite;
+     mask=managedWrite?[]:null;
+     if(!edit)edit=[];
+     renderMenu();
+     status(current?.state!=='OBSERVED'?'本号菜单暂时无法读取，可打开微信后台查看。':
+       !managedWrite?'已读取本号微信菜单。当前扫码通路提供只读菜单。':
+       '可以设计本号普通菜单。替换前会从微信读取原菜单并展示实际差异。');
+   }catch(_){if(same(token))status('本号菜单暂时无法读取，可打开微信后台查看。');}
+ }
  async function readMenu(){
+   if(account?.binding_provider==='WECHAT_THIRD_PARTY')return readManagedMenu();
    const token=run;
    try{
      const current=await call('read_menu',{menu:'programmed'});
@@ -86,7 +117,46 @@ function OAWechatAccountDesk(tool,openOfficial,go){
        current.conditional_count?'已读取常规菜单。条件菜单仍在微信后台管理。':'已读取本号微信菜单。');
    }catch(_){if(same(token))status('本号菜单暂时无法读取，可打开微信后台查看。');}
  }
+ async function publishManagedMenu(){
+   const token=run;busy=true;renderMenu();
+   try{
+     if(request){
+       const value=await operator('operator_menu_status',{request_key:request.key});
+       if(same(token))managedResult(value);
+       return;
+     }
+     if(!managedWrite)return;
+     if(!plan){
+       const key='menu-'+crypto.randomUUID();
+       const value=await operator('operator_menu_preview',{request_key:key,buttons:edit});
+       if(!same(token))return;
+       if(value.state!=='PREVIEWED'||!value.preview_ref){
+         managedResult(value);return;
+       }
+       plan={key,ref:value.preview_ref,current:value.current_buttons,proposed:value.proposed_buttons};
+       status('请核对微信当前菜单和拟替换菜单，确认后才会提交。');return;
+     }
+     request={key:plan.key};stage();
+     const result=await operator('operator_menu_update',{request_key:plan.key,preview_ref:plan.ref,confirm_replace:true});
+     if(same(token))managedResult(result);
+   }catch(_){if(same(token))status(request?'原菜单任务待确认，请查原同步。':'暂时无法创建菜单预览，请检查名称、目标和实际授权。');}
+   finally{if(same(token)){busy=false;renderMenu();}}
+ }
+ function managedResult(result){
+   const messages={VERIFIED:'已同步并通过微信两个菜单接口读回。',
+     BASELINE_CHANGED:'微信菜单已有改动，本次未替换。请重新读取并对照。',
+     MENU_BASELINE_UNVERIFIED:'微信两处菜单未能对齐，或原菜单包含条件规则或暂不支持的菜单类型。',
+     ACCEPTED_UNVERIFIED:'微信已受理，两个菜单读回尚未一致。请继续查原同步。',
+     EXPIRED:'原预览已过期，请重新预览。',NOT_SENT:'微信明确拒绝本次替换。',
+     INVALID_OPERATOR_ARGUMENTS:'请核对菜单名称、网址、关键词及层数。'};
+   if(['VERIFIED','NOT_SENT','BASELINE_CHANGED','EXPIRED'].includes(result.state)){
+     if(result.state==='VERIFIED'&&plan)shownCurrent=plan.proposed.map(item=>({name:item.name,buttons:item.sub_button}));
+     request=null;plan=null;stage();
+   }
+   status(messages[result.state]||'原菜单任务待确认，请查原同步。');
+ }
  async function publishMenu(){
+   if(managed()){if(!busy)await publishManagedMenu();return;}
    if(!account||busy||!edit?.length||mask===null&&!request)return;
    const token=run;busy=true;
    try{
@@ -127,6 +197,13 @@ function OAWechatAccountDesk(tool,openOfficial,go){
    const grid=make('div'),phone=make('section'),controls=make('section'),actions=make('div'),nodes=make('ul');
    grid.className='wx-menu-designer';phone.className='wx-menu-preview';controls.className='wx-menu-fields';actions.className='actions';
    phone.append(caption(account?.label||'手机菜单预览'),nodes);
+   if(managed()&&shownCurrent.length){
+     const current=make('ul');
+     for(const item of shownCurrent){
+       const row=make('li');row.textContent=[item.name,...(item.buttons||[]).map(child=>child.name)].join(' · ');current.append(row);
+     }
+     phone.append(caption('当前微信菜单'),current);
+   }
    const items=edit||[];
    const names=rows=>menuGroups(rows||[]).replace(/[\[\]"]/g,'');
    items.forEach((node,i)=>{
@@ -162,7 +239,11 @@ function OAWechatAccountDesk(tool,openOfficial,go){
    const save=button('保存到本机',()=>{stage();status('已保存本号菜单草稿。');});save.disabled=!mutable||!edit?.length;
    const sync=button(request?'查询原同步':plan?'确认同步到微信':'对比并同步到微信',()=>void publishMenu());
    sync.disabled=busy||(!request&&(!mutable||!edit?.length));
-   controls.append(button('读取微信菜单',()=>void readMenu()),save,sync);
+   const reread=button('读取微信菜单',()=>void readMenu());reread.disabled=busy;
+   controls.append(reread);
+   if(!managed()||managedWrite){controls.append(save,sync);}
+   else if(request)controls.append(sync);
+   if(managed())controls.append(button('打开微信公众平台',()=>void openOfficial('https://mp.weixin.qq.com/')));
    if(plan)controls.append(caption(ui.format('微信当前：{0} · 本次设计：{1}',[names(plan.current),names(plan.proposed)])));
    grid.append(phone,controls);body.append(grid);
  }
@@ -187,14 +268,22 @@ function OAWechatAccountDesk(tool,openOfficial,go){
  return {
    nav,
    target(next,key){
-     const identity=next?.connection_id+'|'+next?.binding_revision+'|'+key;
+     const identity=next?.connection_id+'|'+next?.binding_revision+'|'+next?.component_grant?.generation+'|'+key;
      if(identity===currentKey)return;
      currentKey=identity;account=next;view=key;run++;busy=false;
      if(!key)return;
      status('');nav(key);ui.set(head,names[key]||'当前账号');
      if(key==='menu'){
        const saved=local();edit=saved?.buttons||null;request=saved?.request||null;observed=false;plan=null;selection=[0];
-       renderMenu();if(account)void readMenu();
+       shownCurrent=[];managedWrite=false;mask=null;
+       if(account?.binding_provider==='WECHAT_THIRD_PARTY'){
+         body.replaceChildren(button('打开微信公众平台',()=>void openOfficial('https://mp.weixin.qq.com/')));
+       }else renderMenu();
+       if(account)void readMenu();
+     }else if(account&&managed()&&['comments','messages'].includes(key)){
+       const token=run;
+       OAWechatOperators.open({view:key,account,body,valid:()=>same(token),call:operator,status,
+         official:()=>void openOfficial('https://mp.weixin.qq.com/')});
      }else renderCapability(key);
    },
  };

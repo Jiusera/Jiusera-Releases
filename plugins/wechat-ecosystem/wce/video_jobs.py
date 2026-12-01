@@ -26,9 +26,10 @@ from .video_relay_keychain import load_relay
 from . import video_sand as sand
 from . import video_vidmuse as vidmuse
 from .video_tokenhex import TOKENHEX_ORIGIN, TOKENHEX_PROVIDER, TokenHex, load_tokenhex
+from .video_ark_reference_file import resolve as resolve_ark_file
 from .video_seedance import (
     Ark, ArkSubmitRejected, BYTEPLUS_MODELS, BYTEPLUS_PROVIDER, BytePlusArk, MAX_REQUEST, MAX_RESULT,
-    MINI, MODEL, PRO, STANDARD, ark_error_code, request_body, result_url, validate_model,
+    MINI, MODEL, PRO, STANDARD, ark_error_code, request_body, result_url, validate_model, video_reference_uri,
 )
 
 ATTEMPT = re.compile(r'[A-Za-z0-9_-]{1,96}\Z')
@@ -376,6 +377,10 @@ class Jobs:
             value['duration'] = request['duration']
         if 'source_attempt_id' in request:
             value['source_attempt_id'] = request['source_attempt_id']
+        if request.get('draft'):
+            value['draft'] = True
+        if 'reference_video_sha256' in request:
+            value['has_reference_video'] = True
         is_minimax = request['model'] in MINIMAX_MODELS
         usage = (h3_usage(row.get('usage')) if is_minimax else
                  provider_usage({'total_tokens': row.get('total_tokens')}) | provider_usage(row.get('usage')))
@@ -391,14 +396,14 @@ class Jobs:
                                                 max(0, usage['input_image_count'] - 5) * 0.04, 2)
             tokens = usage.get('completion_tokens', usage.get('total_tokens'))
             resolution = request.get('resolution', '720p')
-            video_input = request.get('mode') in ('edit', 'extend')
+            video_input = value.get('has_reference_video', False) or request.get('mode') in ('edit', 'extend')
             # Public Ark China list rates in CNY per million tokens, before billing adjustments.
             rates = {
                 MODEL: {'480p': (70, 42), '720p': (70, 42), '1080p': (77, 46)},
                 STANDARD: {'720p': (46, 28)}, MINI: {'720p': (23, 14)}, PRO: {'720p': (15, 15)},
             }
             rate = rates.get(value['model'], {}).get(resolution)
-            if request.get('provider') != TOKENHEX_PROVIDER and rate and tokens is not None:
+            if request.get('provider') != TOKENHEX_PROVIDER and rate and tokens is not None and not request.get('draft'):
                 value['list_price_cny'] = (tokens * rate[video_input] + 5_000) // 10_000 / 100
         if recipe and 'recipe' in row:
             value['recipe'] = row['recipe']
@@ -608,14 +613,36 @@ class Jobs:
         if not prompt.strip():
             raise WCEError('VIDEO_FRAMES_OR_PROMPT_INVALID')
         recipe = None
+        reference_video = None
+        reference_file = None
+        reference_sha = None
         if workspace is not None:
-            recipe = dict({k: v for k, v in workspace.items() if k not in ('source_attempt_id', 'source_sha256')},
+            if 'draft' in workspace and (provider is not None or model != MODEL
+                    or (workspace['draft'] and (workspace['resolution'] != '480p'
+                                                or workspace['mode'] in ('edit', 'extend')))):
+                raise WCEError('VIDEO_DRAFT_UNSUPPORTED')
+            standalone_asset = workspace['mode'] == 'reference' and 'reference_asset' in workspace
+            reference_file = workspace.get('reference_file')
+            if 'reference_video' in workspace or standalone_asset or reference_file:
+                if (provider is not None or model != MODEL or workspace['mode'] != 'reference'
+                        or {'source_attempt_id', 'source_sha256'} & workspace.keys()
+                        or len({'reference_asset','reference_video','reference_file'} & workspace.keys())!=1):
+                    raise WCEError('VIDEO_MODE_PARAMETERS_INVALID')
+                if reference_file:
+                    reference_sha = sha256(('ark-file:'+reference_file).encode()).hexdigest()
+                else:
+                    reference_video = video_reference_uri(workspace['reference_asset' if standalone_asset else 'reference_video'])
+                    reference_sha = sha256(reference_video.encode()).hexdigest()
+            recipe = dict({k: v for k, v in workspace.items()
+                           if k not in ('source_attempt_id', 'source_sha256', 'reference_video')
+                           and not (standalone_asset and k == 'reference_asset')},
                           prompt=prompt)
             if os.path.lexists(receipt):
                 old = read_optional(receipt, RECEIPT_MAX)
                 if old:
                     if (old['request']['project_id'] != project_id or old['request']['model'] != model
                             or old['request'].get('provider') != provider or old.get('recipe') != recipe
+                            or old['request'].get('reference_video_sha256') != reference_sha
                             or any(old['request'].get(k) != workspace.get(k)
                                    for k in ('source_attempt_id', 'source_sha256'))):
                         raise WCEError('VIDEO_ATTEMPT_CONFLICT')
@@ -625,6 +652,8 @@ class Jobs:
             frame_specs = self.resolve_frames(project_id, workspace['paths'], h3=is_minimax)
         identity = {'project_id': project_id, 'model': model, 'frames': [frame['sha256'] for frame in frame_specs],
                     'prompt_sha256': sha256(prompt.encode()).hexdigest()}
+        if reference_sha is not None:
+            identity['reference_video_sha256'] = reference_sha
         if provider:
             identity['provider'] = provider
         params = {}
@@ -636,7 +665,7 @@ class Jobs:
             identity.update(params)
         if workspace is not None:
             params = {k: workspace[k] for k in ('mode', 'duration', 'resolution', 'audio', 'direction',
-                                               'provider_site', 'ratio')
+                                               'provider_site', 'ratio', 'draft')
                       if k in workspace}
             identity.update(params)
             has_source = {'source_attempt_id', 'source_sha256'} & workspace.keys()
@@ -645,7 +674,7 @@ class Jobs:
                 raise WCEError('VIDEO_MODE_PARAMETERS_INVALID')
             editing = params['mode'] in ('edit', 'extend')
             if ((editing and len(has_source) != 2)
-                    or (not editing and (has_source or 'reference_asset' in workspace))):
+                    or (not editing and (has_source or ('reference_asset' in workspace and not reference_video)))):
                 raise WCEError('VIDEO_MODE_PARAMETERS_INVALID')
             if 'source_attempt_id' in workspace:
                 identity['source_attempt_id'] = workspace['source_attempt_id']
@@ -686,7 +715,7 @@ class Jobs:
             else:
                 key = self._key(site)
                 api = self.api if site is None else self.minimax(site)
-            reference = None
+            reference = resolve_ark_file(self,key,project_id,reference_file) if reference_file else reference_video
             if 'source_attempt_id' in identity:
                 source_receipt, original = self._paths(identity['source_attempt_id'])
                 source = read_optional(source_receipt, RECEIPT_MAX)
@@ -955,6 +984,9 @@ class Jobs:
         return row
 
     def _save_result(self, artifact, receipt, row, api, value, site):
+        if row['request'].get('draft') and (value.get('draft', True) is not True
+                                             or value.get('resolution', '480p') != '480p'):
+            raise WCEError('VIDEO_RESULT_INVALID')
         request = row['request']
         relay = request['model'] == RELAY_MODEL
         started = time.monotonic()

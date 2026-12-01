@@ -60,15 +60,33 @@ HTML = HTML[:_start] + '<div id="rulesEditing">' + workspace('rules', '配置公
 JS = r'''
 (() => {
   'use strict';
-  const fields = ['audience_topics','author','voice','image_preferences','visual_layout','content_qa','delivery_publication','additional_notes'];
-  const labels = ['选题与受众','作者署名','文风与结构','图源与图片内容','视觉与版式','内容审核要求','交付与普通发表偏好','补充规则（Markdown）'];
+  const baseFields = ['audience_topics','author','voice','image_preferences','visual_layout','content_qa','delivery_publication','additional_notes'];
+  const operatingFields = ['columns','cadence','engagement_reply','goals_metrics','broadcast_grouping'];
+  const fields = [...baseFields,...operatingFields];
+  const labels = ['选题与受众','作者署名','文风与结构','图源与图片内容','视觉与版式','内容审核要求','交付与普通发表偏好','补充规则（Markdown）',
+    '运营栏目','更新节奏','互动和回复口径','经营目标和复盘指标','群推组稿策略'];
+  const operatingHelp = {
+    columns:'例如：每期保留「家庭录音案例」，不定期更新「设备排障」。',
+    cadence:'例如：每周准备两篇，周一梳理选题。节奏只用于规划。',
+    engagement_reply:'例如：先回答问题，再给一步建议。遇到售后转人工。',
+    goals_metrics:'例如：复盘收藏率和有效留言。缺数据时标未获取。',
+    broadcast_grouping:'仅设置本号的组稿偏好，不会开启群发推送。',
+  };
+  function ruleInput(field){
+    if(field!=='broadcast_grouping')return document.createElement('textarea');
+    const select=document.createElement('select'),ui=globalThis.OAUI||globalThis.OAPlainUI;
+    for(const [value,copy] of [['','不启用满八篇组稿'],['full_eight','满八篇时组稿']]){
+      const option=document.createElement('option');option.value=value;ui.set(option,copy);select.append(option);
+    }
+    return select;
+  }
   const encoder = new TextEncoder();
   const hash = async text => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',encoder.encode(text))),b=>b.toString(16).padStart(2,'0')).join('');
   const operation = () => 'rules-'+Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
   const split = text => {const points=Array.from(text), parts=[];for(let i=0;i<points.length;i+=8192)parts.push(points.slice(i,i+8192).join(''));return parts;};
   const templateReferences=text=>[...text.matchAll(/\[OpenAhoy template:([a-z0-9-]+)@([0-9]+\.[0-9]+\.[0-9]+)#([a-f0-9]{64})\]/g)]
     .map(([,id,version,manifest_sha256])=>({id,version,manifest_sha256}));
-  function configurationEnvelope(raw, accountName, {cid='',unique=true}={}) {
+  function configurationEnvelope(raw, accountName, {cid='',unique=true,workspace=''}={}) {
     const fail=(code='RULES_CONFIG_INVALID')=>{throw new Error(code);};
     let value;try{value=JSON.parse(raw);}catch(_){fail('RULES_CONFIG_JSON');}
     // JSON.parse validates syntax; this token walk only rejects ambiguous keys.
@@ -83,14 +101,16 @@ JS = r'''
     const exact=(obj,keys)=>obj&&typeof obj==='object'&&!Array.isArray(obj)&&Object.keys(obj).length===keys.length&&keys.every(key=>Object.hasOwn(obj,key));
     if(!value||typeof value!=='object')fail('RULES_CONFIG_KEYS');
     if(value.format!=='openahoy.production-preferences')fail('RULES_CONFIG_FORMAT');
-    if(![1,2].includes(value.schema_version))fail('RULES_CONFIG_VERSION');
-    const legacy=value.schema_version===1;
+    if(![1,2,3].includes(value.schema_version))fail('RULES_CONFIG_VERSION');
+    const legacy=value.schema_version===1,v3=value.schema_version===3;
     const keys=['format','schema_version','platform','account_name','fields'];
-    if(!exact(value,legacy?keys:[...keys,'account_ref','source','project','templates']))fail('RULES_CONFIG_KEYS');
+    if(!exact(value,legacy?keys:[...keys,'account_ref','source','project','templates',...(v3?['workspace_ref']:[])]))fail('RULES_CONFIG_KEYS');
     if(value.platform!=='wechat_official_account')fail('RULES_CONFIG_PLATFORM');
-    if(typeof value.account_name!=='string'||!exact(value.fields,fields))fail('RULES_CONFIG_FIELDS');
-    if(!accountName||(legacy?(value.account_name!==accountName||!unique):(!cid||value.account_ref!==cid)))fail('RULES_CONFIG_ACCOUNT_MISMATCH');
-    const result={legacy,fields:{},inherit:{}};
+    if(typeof value.account_name!=='string'||!exact(value.fields,v3?fields:baseFields))fail('RULES_CONFIG_FIELDS');
+    if(!accountName||(legacy?(value.account_name!==accountName||!unique):
+       (!cid||value.account_ref!==cid)))fail('RULES_CONFIG_ACCOUNT_MISMATCH');
+    if(v3&&(!workspace||value.workspace_ref!==workspace))fail('RULES_CONFIG_WORKSPACE_MISMATCH');
+    const result={legacy,v3,fields:{},inherit:{}};
     if(!legacy){
       if(!exact(value.source,['store_revision','scope_revision','global_revision'])||
          Object.values(value.source).some(v=>!Number.isSafeInteger(v)||v<0))fail();
@@ -102,11 +122,11 @@ JS = r'''
         new Set(project.skills.map(s=>s.id)).size!==project.skills.length))fail();
       result.project=project;result.source=value.source;
     }
-    for(const field of fields){
+    for(const field of v3?fields:baseFields){
       const item=value.fields[field];
       if(!legacy&&(!exact(item,['mode','text'])||!['inherit','override'].includes(item.mode)))fail('RULES_CONFIG_FIELDS');
       const text=legacy?item:item.text;
-      if(typeof text!=='string')fail('RULES_CONFIG_FIELDS');
+      if(typeof text!=='string'||field==='broadcast_grouping'&&!['','full_eight'].includes(text))fail('RULES_CONFIG_FIELDS');
       if(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/.test(text)||[...text].some(c=>{const n=c.codePointAt(0);return n>=0xd800&&n<=0xdfff;}))fail('RULES_CONFIG_TEXT');
       if(/(?:appsecret|access[_ -]?token|api[_ -]?key|password|密码|密钥)\s*[:=：]\s*\S+/i.test(text))throw new Error('RULES_SECRET_NOT_ALLOWED');
       result.fields[field]=text;
@@ -123,7 +143,7 @@ JS = r'''
     const ui=globalThis.OAUI||globalThis.OAPlainUI;
     let workspace=null, starter=null,position=null,positionStarter=null,positionActive=false;
     const fieldRows={},choiceEditors={};
-    const definitions=[['内容定位',['audience_topics']],['表达与署名',['author','voice']],['配图与版式',['image_preferences','visual_layout']],['制作与交付',['content_qa','delivery_publication']],['项目与 Skill',['additional_notes']]];
+    const definitions=[['内容定位',['audience_topics']],['表达与署名',['author','voice']],['配图与版式',['image_preferences','visual_layout']],['制作与交付',['content_qa','delivery_publication']],['项目与 Skill',['additional_notes']],['运营偏好',operatingFields]];
     const choiceGroups={audience_topics:['主题','读者','内容形式','目标'],voice:['表达'],image_preferences:['配图'],visual_layout:['版式']};
     const loaded=new Map(),verifications=new Map();let accountNames=new Map(),accountBindings=new Map(),configAccounts=new Set(),importRequest=null,selectionEpoch=0,cardAccount='';
     const creations=new Map(),creatorEditors={},creatorInherits={},creatorChoices=[];let creator=null,creatorEpoch=0,fillRequest=null,lastRead=null;
@@ -165,9 +185,12 @@ JS = r'''
       const field=fields[i], row=document.createElement('label'), title=document.createElement('span');ui.set(title,labels[i]);row.append(title);
       const source=document.createElement('span');source.className='rule-source';sources[field]=source;row.append(source);
       const toggle=document.createElement('input');toggle.type='checkbox';ui.attr(toggle,'aria-label','继承默认规则：{0}',ui.message(labels[i]));
-      const help=document.createElement('span');ui.set(help,' 继承现有账号偏好 / 全局默认');help.className='help';
-      const area=document.createElement('textarea');area.rows=field==='additional_notes'?8:3;area.className='rule-input';ui.attr(area,'aria-label',labels[i]);area.setAttribute('data-field',field);
+      const help=document.createElement('span');ui.set(help,operatingHelp[field]?'使用默认内容':' 继承现有账号偏好 / 全局默认');help.className='help';
+      const area=ruleInput(field);area.rows=field==='additional_notes'?8:3;area.className='rule-input';ui.attr(area,'aria-label',labels[i]);area.setAttribute('data-field',field);
       inherited[field]=toggle;editors[field]=area;row.append(toggle,help);
+      if(operatingHelp[field]){
+        const note=document.createElement('span');note.className='help';ui.set(note,operatingHelp[field]);row.append(note);
+      }
       let body=row;
       if(compact&&globalThis.OAAccountStarter&&choiceGroups[field]){
         const choices=OAAccountStarter.choices(area,choiceGroups[field],{
@@ -365,7 +388,7 @@ JS = r'''
         const verification=verifications.get(identity);
         if(verification){
           const complete=readbackMatches(lastRead,verification);
-          status(complete?(verification.verifyField?'内容定位已保存并读回。':'已为「{0}」加载配置，八项有效规则已完整读回。'):'原配置保存已提交，但八项有效规则读回不匹配；请查看原账号版本，不要重复导入。',verification.name);
+          status(complete?(verification.verifyField?'内容定位已保存并读回。':'已为「{0}」加载配置，全部有效规则已完整读回。'):'原配置保存已提交，但全部有效规则读回不匹配；请查看原账号版本，不要重复导入。',verification.name);
           if(complete){
             verifications.delete(identity);const draft=creations.get(identity);
             if(draft&&verification.creatorDraft===draft){
@@ -496,7 +519,7 @@ JS = r'''
       }
     }
     const dirty=cid=>{const identity=scopeKey(cid),value=cid===selected&&meta?inputs():buffers.get(identity);return !!value&&loaded.has(identity)&&JSON.stringify(value)!==JSON.stringify(loaded.get(identity));};
-    const configMessage=code=>({RULES_CONFIG_ACCOUNT_MISMATCH:'配置名称与所选账号不一致，请选择该账号自己的配置文件。',RULES_CONFIG_ACCOUNT_UNAVAILABLE:'账号名称当前无法唯一确认，请先核对账号显示资料。',RULES_SECRET_NOT_ALLOWED:'配置包含疑似秘密；只能填写非秘密生产偏好。',RULES_CONFIG_INVALID:'配置格式、版本、平台或字段不正确。',RULES_CONFIG_JSON:'文件不是有效 JSON，请修正语法后重试。',RULES_CONFIG_DUPLICATE:'JSON 含重复字段，请移除重复项后重试。',RULES_CONFIG_KEYS:'配置根字段不正确；只能包含 format、schema_version、platform、account_name 和 fields。',RULES_CONFIG_FORMAT:'文件不是 Jiusera 生产偏好配置。',RULES_CONFIG_VERSION:'配置版本不兼容，当前仅支持 schema_version 1。',RULES_CONFIG_PLATFORM:'配置不属于公众号平台。',RULES_CONFIG_FIELDS:'fields 必须包含标准的八个字段，并且每项都是字符串。',RULES_CONFIG_TEXT:'配置含无效 Unicode 或不支持的控制字符。',RULES_CONFIG_ENCODING:'文件无法读取或不是有效 UTF-8 编码。',RULES_CONFIG_TARGET_CHANGED:'选择或填写已变化，原规则与草稿已保留，请重新选择文件。',RULES_CONFIG_DIRTY:'本号有未保存编辑，请先保存后再加载；全部编辑已保留。',RULES_VERSION_CONFLICT:'规则版本已变化，当前填写已保留；可用最新规则重新填写。'}[code]||'配置未能完成，原规则与填写已保留。');
+    const configMessage=code=>({RULES_CONFIG_ACCOUNT_MISMATCH:'配置与所选公众号不一致，请选择本号的配置文件。',RULES_CONFIG_WORKSPACE_MISMATCH:'此文件属于其他工作区。请从当前工作区下载本号的配置。',RULES_CONFIG_ACCOUNT_UNAVAILABLE:'账号名称当前无法唯一确认，请先核对账号显示资料。',RULES_SECRET_NOT_ALLOWED:'配置包含疑似秘密；只能填写非秘密生产偏好。',RULES_CONFIG_INVALID:'配置格式、版本、平台或字段不正确。',RULES_CONFIG_JSON:'文件不是有效 JSON，请修正语法后重试。',RULES_CONFIG_DUPLICATE:'JSON 含重复字段，请移除重复项后重试。',RULES_CONFIG_KEYS:'配置文件字段与其版本不符，请用本页下载的原文件。',RULES_CONFIG_FORMAT:'文件不是 Jiusera 生产偏好配置。',RULES_CONFIG_VERSION:'配置版本不兼容，支持版本 1、2 和 3。',RULES_CONFIG_PLATFORM:'配置不属于公众号平台。',RULES_CONFIG_FIELDS:'配置项目缺少内容或格式不正确，请对照下载的配置文件。',RULES_CONFIG_TEXT:'配置含无效 Unicode 或不支持的控制字符。',RULES_CONFIG_ENCODING:'文件无法读取或不是有效 UTF-8 编码。',RULES_CONFIG_TARGET_CHANGED:'选择或填写已变化，原规则与草稿已保留，请重新选择文件。',RULES_CONFIG_DIRTY:'本号有未保存编辑，请先保存后再加载；全部编辑已保留。',RULES_VERSION_CONFLICT:'规则版本已变化，当前填写已保留；可用最新规则重新填写。'}[code]||'配置未能完成，原规则与填写已保留。');
     const copied=value=>JSON.parse(JSON.stringify(value));
     function readbackMatches(read,context){
       const own=read.own;
@@ -535,7 +558,7 @@ JS = r'''
       '交付及普通发表偏好；实际发表和日程仍按当前有效委托。',
       '其他文本或 Markdown 偏好；请勿填写秘密、脚本或工具命令。'];
     const choices=[['面向入门读者','面向专业读者'],[],['简洁直接','自然叙述','避免夸张宣传'],['优先真实素材','可使用原创生成配图','注明素材来源'],['留白舒展','清晰的小标题','移动端易读'],['核对关键事实与出处','检查图文一致性'],['交付完整含图 HTML','按本次委托处理发表'],[]];
-    for(const [title,indexes]of [['账号定位',[0,1]],['写作方式',[2]],['配图与排版',[3,4]],['创作复查与交付',[5,6]],['补充说明',[7]]]){
+    for(const [title,indexes]of [['账号定位',[0,1]],['写作方式',[2]],['配图与排版',[3,4]],['创作复查与交付',[5,6]],['补充说明',[7]],['运营偏好',operatingFields.map(field=>fields.indexOf(field))]]){
       const group=document.createElement('fieldset'),legend=document.createElement('legend'),tab=document.createElement('button');
       const groupIndex=$('creatorSteps').children.length;group.id='creator-group-'+groupIndex;group.className='configuration-group';group.dataset.fieldCount=String(indexes.length);group.hidden=groupIndex!==0;group.setAttribute('role','tabpanel');
       ui.set(legend,title);legend.id='creator-group-title-'+groupIndex;group.setAttribute('aria-labelledby',legend.id);group.append(legend);
@@ -543,8 +566,8 @@ JS = r'''
       const selectGroup=()=>{for(const item of $('creatorSteps').children){const active=item===tab;item.setAttribute('aria-selected',String(active));item.tabIndex=active?0:-1;$(item.getAttribute('aria-controls')).hidden=!active;}};
       tab.addEventListener('click',selectGroup);tab.addEventListener('keydown',event=>{const tabs=[...$('creatorSteps').children],index=tabs.indexOf(tab);let next;if(event.key==='ArrowRight')next=(index+1)%tabs.length;else if(event.key==='ArrowLeft')next=(index+tabs.length-1)%tabs.length;else if(event.key==='Home')next=0;else if(event.key==='End')next=tabs.length-1;else return;event.preventDefault();tabs[next].click();tabs[next].focus();});$('creatorSteps').append(tab);
       for(const index of indexes){
-        const field=fields[index],label=document.createElement('label'),caption=document.createElement('strong'),help=document.createElement('p'),area=document.createElement('textarea');
-        ui.set(caption,labels[index]);help.className='help';ui.set(help,guidance[index]);area.rows=index===1?2:4;ui.attr(area,'aria-label','创建配置：{0}',ui.message(labels[index]));area.dataset.creatorField=field;
+        const field=fields[index],label=document.createElement('label'),caption=document.createElement('strong'),help=document.createElement('p'),area=ruleInput(field);
+        ui.set(caption,labels[index]);help.className='help';ui.set(help,guidance[index]||operatingHelp[field]);area.rows=index===1?2:4;ui.attr(area,'aria-label','创建配置：{0}',ui.message(labels[index]));area.dataset.creatorField=field;
         const mode=document.createElement('input'),modeLabel=document.createElement('label');
         mode.type='checkbox';modeLabel.className='wx-file-inherit';
         modeLabel.append(mode,ui.label('使用默认内容'));
@@ -559,7 +582,7 @@ JS = r'''
           creator.inherit[field]=mode.checked;creator.editRevision++;
           creatorNote('当前填写尚未保存到公众号配置。');manual?.preview?.();
         }});
-        if(choices[index].length){
+        if(choices[index]?.length){
           const shortcuts=document.createElement('div');shortcuts.className='configuration-choices';shortcuts.setAttribute('aria-label',labels[index]+'快捷文字');
           for(const text of choices[index]){const button=document.createElement('button');button.type='button';ui.set(button,text);creatorChoices.push(button);shortcuts.append(button);
             button.addEventListener('click',()=>{if(!creatorCurrent()||busy||pendingSave||pendingRestore)return;const old=creator.fields[field];creator.fields[field]=old?old+'\n'+text:text;creator.inherit[field]=false;mode.checked=false;creator.editRevision++;area.value=creator.fields[field];creatorNote('已加入快捷文字，可继续自定义；尚未保存。');manual?.preview?.();});}
@@ -617,6 +640,7 @@ JS = r'''
     }
     const creatorValues=read=>({
       fields:copied(read.combined),inherit:Object.fromEntries(fields.map(f=>[f,!Object.hasOwn(read.own,f)])),
+      workspace:read.current.workspace_ref,
       revision:{store_revision:read.current.store_revision,scope_revision:read.current.scope_revision,
         global_revision:read.effective.global_revision},
     });
@@ -624,16 +648,16 @@ JS = r'''
     const creatorFingerprint=d=>JSON.stringify([d.fields,d.inherit]);
     async function configurationSnapshot(d,file=false){
       if(!creatorCurrent(d))throw new Error('RULES_CONFIG_TARGET_CHANGED');
-      const value={format:'openahoy.production-preferences',schema_version:2,platform:'wechat_official_account',
-        account_name:d.name,account_ref:d.cid,source:copied(d.revision),
+      const value={format:'openahoy.production-preferences',schema_version:3,platform:'wechat_official_account',
+        account_name:d.name,account_ref:d.cid,workspace_ref:d.workspace,source:copied(d.revision),
         fields:Object.fromEntries(fields.map(f=>[f,{mode:d.inherit[f]?'inherit':'override',text:d.fields[f]}])),
         project:null,templates:templateReferences(d.fields.additional_notes)};
-      const snapshot=configurationEnvelope(JSON.stringify(value),d.name,{cid:d.cid});
+      const snapshot=configurationEnvelope(JSON.stringify(value),d.name,{cid:d.cid,workspace:d.workspace});
       if(file){
         const sources=await configurationSources?.(d.cid,value.templates);
         if(!creatorCurrent(d))throw new Error('RULES_CONFIG_TARGET_CHANGED');
         value.project=sources?.project??null;
-        configurationEnvelope(JSON.stringify(value),d.name,{cid:d.cid});
+        configurationEnvelope(JSON.stringify(value),d.name,{cid:d.cid,workspace:d.workspace});
       }
       return {...snapshot,value};
     }
@@ -650,7 +674,7 @@ JS = r'''
             if(read&&readbackMatches(read,expected)){
               d.saved=creatorFingerprint({fields:expected.fields,inherit:expected.inherited});
               d.revision=creatorValues(read).revision;
-              creatorNote(d.saved===creatorFingerprint(d)?'原保存的八项有效规则已完整读回。':'原保存已完整读回；之后修改的填写尚未保存。');
+              creatorNote(d.saved===creatorFingerprint(d)?'原保存的全部有效规则已完整读回。':'原保存已完整读回；之后修改的填写尚未保存。');
             }else creatorNote('原保存已提交，但完整读回尚未确认；当前填写已保留，不会再次提交。');
           }
           return;
@@ -663,9 +687,9 @@ JS = r'''
         if(creator!==d||creatorEpoch!==epoch)return;
         if(result?.verified){
           Object.assign(d,creatorValues(lastRead),{review:[]});d.saved=creatorFingerprint(d);
-          renderCreator();creatorNote('已保存到「'+d.name+'」，八项有效规则已完整读回。'+(editorBuffer?'原规则页未保存编辑已保留。':''));
+          renderCreator();creatorNote('已保存到「'+d.name+'」，全部有效规则已完整读回。'+(editorBuffer?'原规则页未保存编辑已保留。':''));
         }
-        else if(result?.confirmed)creatorNote('保存已提交，八项完整读回尚未确认；再次点击只读取原结果。');
+        else if(result?.confirmed)creatorNote('保存已提交，完整读回尚未确认；再次点击只读取原结果。');
         else if(result?.pending)creatorNote('原保存结果待确认，填写与原操作已保留；请接续原保存，不会另建提交。');
         else{if(!editorBuffer){buffers.delete(d.identity);await load(false);}creatorNote(configMessage(result?.failure));}
       }catch(error){if(creator===d&&creatorEpoch===epoch)creatorNote(configMessage(error.message));}
@@ -711,18 +735,18 @@ JS = r'''
         if(!file)return;const raw=await readConfigurationFile(file);
         if(fillRequest!==req)return;
         if(busy||pendingSave||pendingRestore||creator!==req.draft||creatorEpoch!==req.epoch||creator.editRevision!==req.revision||!creatorCurrent())throw new Error('RULES_CONFIG_TARGET_CHANGED');
-        const draft=creator,value=configurationEnvelope(raw,draft.name,{cid:draft.cid,unique:uniqueName(draft.name)});
+        const draft=creator,value=configurationEnvelope(raw,draft.name,{cid:draft.cid,unique:uniqueName(draft.name),workspace:draft.workspace});
         const sources=await configurationSources?.(draft.cid,value.templates);
         if(fillRequest!==req||creator!==draft||creatorEpoch!==req.epoch||draft.editRevision!==req.revision||!creatorCurrent())
           throw new Error('RULES_CONFIG_TARGET_CHANGED');
-        draft.review=fields.flatMap((field,index)=>draft.inherit[field]===value.inherit[field]&&draft.fields[field]===value.fields[field]?[]:[
+        draft.review=fields.flatMap((field,index)=>!Object.hasOwn(value.fields,field)||draft.inherit[field]===value.inherit[field]&&draft.fields[field]===value.fields[field]?[]:[
           [value.inherit[field]?'{0}：使用当前默认内容':value.fields[field]?'{0}：使用文件中的值':'{0}：清空本号值',ui.message(labels[index])]]);
-        if(value.legacy)draft.review.push(['旧版文件无继承信息，八项会按本号值恢复。']);
+        if(!value.v3)draft.review.push(['旧版文件未包含运营偏好，已有运营偏好会保留。']);
         if(value.source?.global_revision!==undefined&&value.source.global_revision!==draft.revision.global_revision)
           draft.review.push(['默认规则已更新，使用默认内容的项目以当前规则为准。']);
         if(!value.legacy&&JSON.stringify(value.project)!==JSON.stringify(sources?.project??null))
           draft.review.push(['文件中的项目或 Skill 与现在不同。可在项目设置重新关联。']);
-        Object.assign(draft,{fields:value.fields,inherit:value.inherit});draft.editRevision++;
+        Object.assign(draft,{fields:{...draft.fields,...value.fields},inherit:{...draft.inherit,...value.inherit}});draft.editRevision++;
         renderCreator();creatorNote('已预览文件中的配置，点击保存才会应用到本号。');
       }catch(error){if(fillRequest===req&&creator===req.draft&&creatorEpoch===req.epoch)creatorNote(configMessage(error.message));}
       finally{if(fillRequest===req){fillRequest=null;$('creatorConfigFile').value='';}}
@@ -796,7 +820,7 @@ JS = r'''
       // Start the readonly snapshot, but open the picker synchronously while
       // this actual button click still owns browser user activation.
       req.snapshot=tool('own.production.rules.read',{connection_id:cid,scope:'account',view:'summary'}).then(value=>({value}),()=>({error:true}));
-      importRequest=req;status('选择文件后将替换本号八项规则，空白项会显式清空；其他账号与平台默认不变。');$('rulesConfigFile').value='';$('rulesConfigFile').click();return true;
+      importRequest=req;status('选择文件后将载入其中填写的规则，含明确清空的项目。');$('rulesConfigFile').value='';$('rulesConfigFile').click();return true;
     }
     $('rulesConfigFile').addEventListener('cancel',()=>{importRequest=null;$('rulesConfigFile').value='';status('已取消加载，没有修改规则。');});
     $('rulesConfigFile').addEventListener('change',async()=>{
@@ -809,7 +833,8 @@ JS = r'''
         if(!file){status('已取消加载，没有修改规则。');return;}
         const raw=await readConfigurationFile(file);
         if(!before())throw new Error('RULES_CONFIG_TARGET_CHANGED');
-        const values=configurationEnvelope(raw,req.name,{cid:req.cid,unique:uniqueName(req.name)}),snapshot=await req.snapshot;
+        const snapshot=await req.snapshot;
+        const values=configurationEnvelope(raw,req.name,{cid:req.cid,unique:uniqueName(req.name),workspace:snapshot.value?.workspace_ref});
         await configurationSources?.(req.cid,values.templates);
         if(!before())throw new Error('RULES_CONFIG_TARGET_CHANGED');
         if(snapshot.error||snapshot.value.connection_id!==req.cid)throw new Error('RULES_CONFIG_READ_FAILED');
@@ -820,9 +845,12 @@ JS = r'''
         if(dirty(req.cid))throw new Error('RULES_CONFIG_DIRTY');
         writeEpoch=selectionEpoch;
         const identity=scopeKey();
-        for(const field of fields){editors[field].value=values.fields[field];inherited[field].checked=values.inherit[field];summarize(field);}
+        for(const field of Object.keys(values.fields)){editors[field].value=values.fields[field];inherited[field].checked=values.inherit[field];summarize(field);}
+        const merged=inputs();
         remember();
-        const result=await save({kind:'configuration',name:req.name,fields:values.fields,inherited:values.inherit,
+        const result=await save({kind:'configuration',name:req.name,
+          fields:Object.fromEntries(fields.map(field=>[field,merged[field].text])),
+          inherited:Object.fromEntries(fields.map(field=>[field,merged[field].inherit])),
           valid:()=>req.isCurrent()&&configAccounts.has(req.cid)&&accountNames.get(req.cid)===req.name&&selected===req.cid&&selectionEpoch===writeEpoch});
         if(result&&!result.confirmed&&!result.pending&&current()&&
             selected===req.cid&&selectionEpoch===writeEpoch&&scopeKey()===identity){

@@ -12,7 +12,7 @@ import re
 import stat
 
 from .contracts import WCEError
-from .own_production_rules import CONTROL, SECRET, FIELDS
+from .own_production_rules import CONTROL, SECRET, BASE_FIELDS, FIELDS, BROADCAST_GROUPING
 from .own_bootstrap_security import unique
 from .tools import schema
 
@@ -23,9 +23,11 @@ SPEC = schema({'connection_id': {'type': 'string', 'minLength': 1, 'maxLength': 
 RECEIPT = 'com.openahoy.configuration-export'
 
 
-def _wechat_v2(value):
-    if set(value) != {'format', 'schema_version', 'platform', 'account_name', 'account_ref',
-                      'source', 'fields', 'project', 'templates'}:
+def _wechat_versioned(value):
+    v3 = value['schema_version']==3
+    keys = {'format', 'schema_version', 'platform', 'account_name', 'account_ref',
+            'source', 'fields', 'project', 'templates'}
+    if set(value) != (keys|{'workspace_ref'} if v3 else keys):
         raise ValueError()
     if not isinstance(value['account_ref'],str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,128}',value['account_ref']):
         raise ValueError()
@@ -34,11 +36,15 @@ def _wechat_v2(value):
             or any(type(revision) is not int or not 0<=revision<=2**53-1 for revision in source.values())):
         raise ValueError()
     rules=value['fields']
-    if type(rules) is not dict or set(rules)!=set(FIELDS):
+    if type(rules) is not dict or set(rules)!=set(FIELDS if v3 else BASE_FIELDS):
         raise ValueError()
     for item in rules.values():
         if type(item) is not dict or set(item)!={'mode','text'} or item['mode'] not in ('inherit','override'):
             raise ValueError()
+    if v3 and (type(value['workspace_ref']) is not str or not re.fullmatch(r'[a-f0-9]{64}',value['workspace_ref'])
+               or type(rules['broadcast_grouping']['text']) is not str
+               or rules['broadcast_grouping']['text'] not in BROADCAST_GROUPING):
+        raise ValueError()
     from .content_templates import MARKER, Templates
     note=rules['additional_notes']['text']
     if not isinstance(note,str):
@@ -97,10 +103,10 @@ def configuration(raw):
                 or type(value.get('schema_version')) is not int or value.get('platform') != 'wechat_official_account'
                 or type(value.get('account_name')) is not str or not value['account_name'].strip()):
             raise ValueError()
-        if value['schema_version']==2:
-            fields=_wechat_v2(value)
+        if value['schema_version'] in (2,3):
+            fields=_wechat_versioned(value)
         elif (value['schema_version']==1 and set(value)=={'format','schema_version','platform','account_name','fields'}
-              and type(value['fields']) is dict and set(value['fields'])==set(FIELDS)):
+              and type(value['fields']) is dict and set(value['fields'])==set(BASE_FIELDS)):
             fields=value['fields'].values()
         else:
             raise ValueError()
@@ -207,7 +213,8 @@ def _read(folder, filename, raw, binding, temporary=None):
         os.close(fd)
 
 
-def export(value, rows, *, downloads=None, platform_id='wechat_official_account', artifact='configuration'):
+def export(value, rows, *, downloads=None, platform_id='wechat_official_account', artifact='configuration',
+           workspace_scope=None):
     """downloads is trusted test injection, never a tool argument."""
     validate(value)
     config, raw = configuration(value['configuration'])
@@ -227,8 +234,10 @@ def export(value, rows, *, downloads=None, platform_id='wechat_official_account'
     if platform_id == 'x':
         if not selected or selected.get('platform_id') != 'x' or not name or name != config['account_name']:
             raise WCEError('CONFIG_EXPORT_ACCOUNT_MISMATCH')
-    elif config['schema_version']==2:
+    elif config['schema_version'] in (2,3):
         if not selected or config['account_ref']!=value['connection_id'] or not name or name!=config['account_name']:
+            raise WCEError('CONFIG_EXPORT_ACCOUNT_MISMATCH')
+        if config['schema_version']==3 and (workspace_scope is None or config['workspace_ref']!=workspace_scope()):
             raise WCEError('CONFIG_EXPORT_ACCOUNT_MISMATCH')
     elif (presented.get('state') not in {'SAVED', 'MISSING', 'LEGACY'}
             or presented.get('name_source') not in {'LOCAL_USER', 'REGISTRY_LABEL'}

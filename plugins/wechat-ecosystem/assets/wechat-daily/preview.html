@@ -1,0 +1,422 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>八篇组稿 · 群发核对</title>
+</head><body>
+<main class="chat-card" id="chat-card">
+ <header class="chat-heading">
+  <span class="chat-brand" role="img" aria-label="Jiusera"></span>
+  <div class="chat-context">
+   <p class="chat-account"><span aria-hidden="true" class="chat-account-mark"></span><span data-account-name>公众号</span></p>
+   <h1 id="draft-count">预稿篇数待核</h1>
+  </div>
+ </header>
+ <section id="review">
+  <div class="chat-overview">
+  <div class="chat-snapshot">
+   <section class="chat-state"><h2>本人预览</h2><p id="note" role="status" aria-live="polite">正在读取组稿…</p></section>
+   <section class="chat-state" id="audience-summary" hidden><h2>群发受众</h2><p id="saved-audience"></p></section>
+  </div>
+  <div class="chat-actions">
+   <button class="chat-primary" id="reload" type="button" disabled>刷新状态</button>
+   <button id="edit-audience" type="button" hidden>设置本号群发受众</button>
+   <button id="send" type="button" disabled>发送给已获准的本人微信</button>
+  </div>
+  <section id="daily-actions" class="chat-section chat-readback" aria-label="本组发送与预览" hidden>
+   <p id="daily-mode" class="chat-muted"></p>
+   <div class="chat-actions chat-send-choice">
+    <label for="daily-choice">本组是否群发</label>
+    <div class="chat-select-wrap"><select id="daily-choice"><option value="hold">不群发</option><option value="send">准备群发</option></select></div>
+    <div id="daily-destination-row" class="chat-select-wrap" hidden>
+     <select id="daily-destination" aria-label="仅本组群发受众"></select>
+    </div>
+    <button id="daily-confirm" class="chat-primary" type="button" hidden>群发这组图文</button>
+   </div>
+   <p id="daily-target-confirmation" aria-live="polite" hidden></p>
+   <p id="daily-send-state" role="status" aria-live="polite"></p>
+   <details id="daily-targeted" hidden><summary>指定一位接收微信预览</summary>
+    <label for="daily-recipient">接收人的微信号</label>
+    <div class="chat-actions">
+     <input id="daily-recipient" type="password" maxlength="64" autocomplete="new-password" spellcheck="false" aria-describedby="daily-preview-help">
+     <button id="daily-preview" type="button" disabled>发送微信预览</button>
+    </div>
+    <p class="chat-muted" id="daily-preview-help">接收人须已关注本公众号。仅发送给此人，是否受理由微信回执确认。</p>
+    <p id="daily-preview-state" role="status" aria-live="polite"></p>
+   </details>
+  </section>
+  <section id="group-status" class="chat-section chat-readback" aria-labelledby="group-status-heading" hidden>
+   <h2 id="group-status-heading" class="chat-section-title">本组群发状态</h2>
+   <p id="group-delivery"></p><p id="group-switch" class="chat-muted"></p>
+   <ul id="group-attempts" hidden></ul>
+   <div class="chat-actions" id="retraction-actions" hidden>
+    <button id="retract-group" type="button" hidden>撤下整组八篇</button>
+    <button id="verify-retraction" type="button" hidden>向微信核对撤下</button>
+    <p id="retraction-note" role="status"></p>
+   </div>
+   <details id="group-details"><summary>原稿与请求详情</summary><p id="group-draft"></p><p id="group-creation"></p></details>
+  </section>
+  </div>
+  <section class="chat-section" id="group-articles" aria-labelledby="group-articles-heading" hidden>
+   <h2 id="group-articles-heading" class="chat-section-title">组稿篇序</h2>
+   <ol id="titles" aria-label="本组文章顺序"></ol>
+  </section>
+ </section>
+ <section id="audience-editor" class="chat-section" hidden aria-label="本号群发受众">
+  <div class="chat-audience-field">
+   <label for="choice">群发受众</label>
+   <div class="chat-select-wrap"><select id="choice"></select></div>
+  </div>
+  <div id="reader-options" role="group" aria-label="选择本号关注者"></div>
+  <button id="more-readers" type="button" hidden>下一页关注者</button>
+  <p id="audience-note" role="status" aria-live="polite"></p>
+  <div class="chat-actions">
+   <button class="chat-primary" id="save-audience" type="button" disabled>保存受众并返回组稿</button>
+   <button id="back-audience" type="button">返回刚才的八篇组稿</button>
+  </div>
+ </section>
+</main>
+<script>
+const titles=document.getElementById('titles'), statusText=document.getElementById('note'), send=document.getElementById('send'), reload=document.getElementById('reload');
+let current,busy=false;
+const states={
+ GROUP_STATUS_AVAILABLE:'已读到原群发任务和本站回执状态。草稿详情当前不可读。',
+ WAITING_FOR_OFFICIAL_PREVIEW:'已读到这组八篇。请核对顺序；点击后，微信只向本号已登记的本人发送预览。',
+ ACCEPTED:'微信已受理这份预览，请到已登记的本人微信查看。',
+ UNKNOWN:'微信尚未确认预览结果，请用下方读取按钮查原请求。',
+ PREVIEW_STATUS_UNVERIFIED:'暂未取得原预览回执，请用下方读取按钮查原请求。',
+ WECHAT_REJECTED:'微信拒绝了这次预览。',
+ PREVIEW_UNAVAILABLE:'本号当前未开通本人微信预览，或所需权限尚未取得。',
+ RECIPIENT_UNVERIFIED:'尚未读到本号的本人微信登记。请在「本号本人预览收件人」的安全输入框完成登记，然后在这里读取结果。',
+ PREVIEW_CHANGED_OR_EXPIRED:'组稿版本或收件人已变化，请重新读取并核对。',
+ EIGHT_SAVED_ARTICLES_REQUIRED:'请选择已经保存为同一组的八篇图文。',
+ CAPABILITIES_UNAVAILABLE:'未能读取本号的预览权限，请稍后重新读取。'
+};
+const el=id=>document.getElementById(id);
+const review=el('review'), editor=el('audience-editor'), edit=el('edit-audience'), save=el('save-audience');
+const choice=el('choice'), back=el('back-audience'), audienceNote=el('audience-note'), savedAudience=el('saved-audience');
+const chooseDelivery=el('daily-choice'), confirmDelivery=el('daily-confirm');
+const recipient=el('daily-recipient'), previewButton=el('daily-preview'), destination=el('daily-destination');
+let groupSelection=null;
+const groupIdentity=row=>row?.draft_ref&&row?.document_version ? row.draft_ref+':'+row.document_version : null;
+const more=el('more-readers'), readerOptions=el('reader-options'), selections=new Map();
+let page=null, offset=0, pageNumber=0;
+const nameOf=a=>!a?'':a.kind==='ALL_FOLLOWERS'?'全部关注者':a.kind==='TAG'?('标签：'+(a.name||a.tag_id||'已保存的微信标签')):
+ a.kind==='RECIPIENTS'?(Number.isInteger(a.count)?'指定关注者（'+a.count+' 人）':'指定关注者'):'';
+function availability(){
+ const options=current?.audience_settings?.options;
+ return !!(options?.all||options?.tags?.length||options?.recipients);
+}
+function paint(){
+ send.disabled=busy||current?.state!=='WAITING_FOR_OFFICIAL_PREVIEW';reload.disabled=busy||!handle;
+ edit.hidden=!current?.document_version||!Array.isArray(current.article_titles);edit.disabled=busy||!availability();
+ choice.disabled=busy;back.disabled=busy;more.disabled=busy;
+ save.disabled=busy||!choice.value||(choice.value==='RECIPIENTS'&&selections.size<2);
+ for(const box of readerOptions.querySelectorAll('input'))box.disabled=busy;
+ const delivery=current?.daily_delivery, canSend=delivery?.manual?.state==='READY';
+ chooseDelivery.disabled=busy||!canSend;
+ const active=chooseDelivery.value==='send'&&canSend;
+ const selectingWhileOff=delivery?.manual?.state==='PUSH_DISABLED'&&destination.options.length>1;
+ el('daily-destination-row').hidden=!active&&!selectingWhileOff;
+ destination.disabled=busy||!active&&!selectingWhileOff;
+ confirmDelivery.hidden=!active;
+ confirmDelivery.disabled=busy||!active||!destination.value;
+ const chosen=destination.value;
+ const selectedTag=chosen.startsWith('TAG:')?
+   current?.audience_settings?.options?.tags.find(tag=>tag.id===Number(chosen.slice(4))):null;
+ const label=chosen==='ALL_FOLLOWERS'?'全部关注者':selectedTag?'标签：'+selectedTag.name:
+   chosen==='saved'?(delivery?.manual?.target_label||nameOf(current?.audience_settings?.audience)):'';
+ const targetNote=el('daily-target-confirmation');
+ targetNote.hidden=!(active||selectingWhileOff)||!label;
+ targetNote.textContent=label?(active?'本组将发给 '+label+'。':
+   selectingWhileOff?'仅本组选中 '+label+'。群发关闭。':''):'';
+ const canPreview=delivery?.targeted_preview?.enabled&&delivery.targeted_preview.state!=='UNKNOWN'&&globalThis.isSecureContext&&crypto?.subtle;
+ recipient.disabled=busy||!canPreview;
+ previewButton.disabled=busy||!canPreview||!recipient.value.trim();
+}
+const deliveryLabels={
+ NO_SITE_REGISTRATION:'受管记录未发现本组群发任务。',
+ INCONCLUSIVE:'本组的受管群发记录暂无法完整核实。',
+ UNVERIFIED:'暂无法核实本组是否有群发任务。请刷新状态。',
+ UNKNOWN:'群发原请求结果待查。',RESULT_UNKNOWN:'群发回执暂未确认。请刷新原任务。',
+ NOT_SENT:'原群发任务确认未提交。',PLATFORM_REJECTED:'微信拒绝了原群发。',
+ ACCEPTED:'微信已受理原群发。',AWAITING_ADMIN:'原群发等待微信管理员确认。',
+ PROCESSING:'微信正在处理原群发。',BROADCAST_PENDING:'微信正在处理原群发。',SENDING:'微信正在处理原群发。',
+ BROADCAST_SENT:'微信回执显示群发已完成。',BROADCAST_FAILED:'微信回执显示群发失败。',
+ PLATFORM_FAILED:'微信回执显示群发失败。',BROADCAST_DELETED:'微信回执显示原群发已撤下。',
+ SOURCE_CHANGED:'原群发稿件发生变化。'
+};
+const creationLabels={
+ UNKNOWN:'原建稿请求结果未知。已独立读到本组草稿，请保留原请求，刷新查回。',
+ ACCEPTED_UNVERIFIED:'微信受理了原建稿请求，创建结果待核。',CREATED:'原建稿回执与本组草稿已核对。',
+ NOT_SENT:'原建稿请求确认未提交。当前草稿由独立读取确认。',
+ DRAFT_READBACK_DIFFERENT:'原建稿响应与读回内容有差异，当前草稿已独立读到。'
+};
+function paintGroup(row){
+ const status=row.group_status;
+ el('group-status').hidden=!status;
+ if(!status)return;
+ const creation=status.creation||{}, delivery=status.broadcast||{};
+ const ledgerOnly=row.state==='GROUP_STATUS_AVAILABLE';
+ el('group-draft').textContent=(ledgerOnly?'本组八篇提交时版本 ':'草稿：已独立读取本组八篇 · 版本 ')+
+   (row.document_version?.slice(0,10)||'未返回')+' · 组 '+row.draft_ref.slice(-8);
+ el('group-creation').textContent=(ledgerOnly?'原建稿请求状态：'+(creation.state==='UNKNOWN'?'结果未知。':'见原检查记录。'):
+   creationLabels[creation.state]||'当前草稿已读到，暂未核实原建稿请求。')+
+   (creation.original_key_retained?' 原请求已保留。':'');
+ const enabled=row.daily_delivery?.push_enabled??status.push_enabled;
+ el('group-switch').textContent='本号群发开关：'+(enabled===true?'开启':enabled===false?'关闭':'未核验');
+ const list=el('group-attempts');list.replaceChildren();
+ el('group-delivery').textContent=delivery.state==='REGISTERED'?'本组的受管群发记录：':
+    (deliveryLabels[delivery.state]||deliveryLabels.UNVERIFIED);
+ if(delivery.unlinked_receipts)el('group-delivery').textContent+=' 另有未关联回执，无法认定属于本组。';
+ for(const task of delivery.attempts||[]){
+   const item=document.createElement('li');
+   const conflict=task.completion?.conflict===true;
+   item.textContent=(conflict?'微信回执冲突，送达数待核。':(deliveryLabels[task.state]||deliveryLabels.UNVERIFIED))+
+     (task.msg_id?' 微信消息编号 '+task.msg_id+'。':' 原任务已保留。');
+   if(task.msg_id&&!conflict){
+     const counts=task.completion?.counts||{};
+     const details=document.createElement('p');
+     details.textContent=Object.entries({TotalCount:'微信报告总数',FilterCount:'过滤后',SentCount:'成功发送',ErrorCount:'失败'})
+       .map(([key,label])=>label+' '+(Number.isSafeInteger(counts[key])?counts[key]:'未返回')).join(' · ');
+     item.append(details);
+   }
+   list.append(item);
+ }
+ list.hidden=!list.childElementCount;
+}
+function paintRetraction(data){
+ const state=data?.state;
+ el('retraction-actions').hidden=!state||state==='UNAVAILABLE';
+ el('retract-group').hidden=state!=='READY';
+ el('verify-retraction').hidden=!['ACCEPTED_UNVERIFIED','UNKNOWN'].includes(state);
+ el('retraction-note').textContent=({READY:'撤下针对这一条已发送群发。',OBSERVED:'微信已确认整组撤下。',
+  ACCEPTED_UNVERIFIED:'微信已受理，实际撤下待核对。',UNKNOWN:'撤下结果未知，请核对原请求。',
+  WECHAT_REJECTED:'微信拒绝撤下。',SOURCE_CHANGED:'原组已有变化，请刷新核对。'})[state]||'';
+}
+async function retractGroup(action){
+ if(busy||!handle)return;
+ if(action==='retract'&&!window.confirm('撤下这次群发的整组八篇？已经发出的微信通知仍可能可见。'))return;
+ busy=true;
+ try{
+   const result=await invoke(action,action==='retract'?{confirm:true,retraction_revision:current.retraction.revision}:{});
+   paintRetraction(result);
+ }catch(error){el('retraction-note').textContent=error.message+' 请刷新查回原请求。';}
+ finally{busy=false;}
+}
+el('retract-group').onclick=e=>{if(e.isTrusted)void retractGroup('retract');};
+el('verify-retraction').onclick=e=>{if(e.isTrusted)void retractGroup('verify');};
+function show(row){
+ if(groupIdentity(row)!==groupSelection?.identity)groupSelection=null;
+ current=row;
+ chooseDelivery.value='hold';recipient.value='';
+ paintDaily(row.daily_delivery);
+ el('chat-card').dataset.cardState=row.state;
+ statusText.dataset.tone=['WECHAT_REJECTED','PREVIEW_UNAVAILABLE','CAPABILITIES_UNAVAILABLE','PREVIEW_CHANGED_OR_EXPIRED'].includes(row.state)?'error':'normal';
+ titles.replaceChildren();
+ for(const title of row.article_titles||[]){const li=document.createElement('li');li.textContent=title;titles.append(li);}
+ el('draft-count').textContent=Array.isArray(row.article_titles)?titles.childElementCount+' 篇预稿':
+   row.state==='GROUP_STATUS_AVAILABLE'?row.article_count+' 篇已提交':'预稿篇数待核';
+ el('group-articles').hidden=!titles.childElementCount;
+ statusText.textContent=[states[row.state]||('读取结果 '+row.state),row.error_code!=null?'微信错误码 '+row.error_code:'',
+  row.document_version&&!row.group_status?'当前版本 '+row.document_version.slice(0,10):'',
+  row.preview_version&&row.preview_version!==row.document_version?'原预览版本 '+row.preview_version.slice(0,10):'',
+  row.prior_preview?'原预览 '+row.prior_preview.state:''].filter(Boolean).join(' · ');
+ el('audience-summary').hidden=!row.audience_settings;
+ if(row.audience_settings){
+   const state=row.audience_settings, stored=state?.audience_saved&&nameOf(state.audience);
+   savedAudience.textContent=(stored?'已保存的群发受众：'+stored+'。':state?.legacy_all?'本机此前选了全部关注者，尚未向受管服务保存。':'本号尚未保存群发受众。')+
+     (stored&&state.audience_availability==='INVALID'?'此前保存的受众已失效，请重新选择。':
+      stored&&state.audience_availability!=='AVAILABLE'?'暂时无法核对已保存的受众。':'')+
+     (!availability()?'本号暂未开放受众设置。':'');
+   if(row.audience_action==='SAVED')savedAudience.textContent='已保存并读回。'+savedAudience.textContent;
+ }
+ paintGroup(row);
+ paintRetraction(row.retraction);
+ if(!editor.hidden)closeEditor(false);
+ paint();
+}
+const sendLabels={
+ READY:'请核对本组受众后提交。',
+ PUSH_DISABLED:'本号群发推送已关闭，本组不会发送。',
+ AUTOMATIC_MODE:'本号使用全自动，本卡不提交人工群发。',
+ AUDIENCE_UNAVAILABLE:'请保存一个本号当前可用的群发受众。',
+ AUDIENCE_CHANGED:'本号群发受众已变化，请刷新后重新核对。',
+ POLICY_CHANGED:'本号群发设置已变化，请刷新后重新核对。',
+ OFFICIAL_PREVIEW_REQUIRED:'请先为当前版本发送一次微信预览，再确认群发。',
+ SOURCE_CHANGED:'原组版次已变化，请刷新后重新核对。',
+ ALREADY_REQUESTED:'本组已有原群发任务，请刷新查看。',
+ UNAVAILABLE:'本号当前没有可用的群发提交能力。'
+};
+const targetedLabels={ACCEPTED:'微信已受理指定人预览。',UNKNOWN:'微信预览结果未确认。请刷新原请求状态。',
+ WECHAT_REJECTED:'微信拒绝了这次指定人预览。',NOT_SENT:'这次微信预览未发送。',
+ PREVIEW_UNAVAILABLE:'本号暂时不能向指定微信发送预览。',
+ PREVIEW_CHALLENGE_CHANGED:'输入保护已过期。请重新填写后再试。'};
+function paintDaily(data){
+ const mode=data?.mode, manual=data?.manual, preview=data?.targeted_preview;
+ el('daily-actions').hidden=!data;
+ if(!data)return;
+ el('daily-mode').textContent='操作模式：'+(mode==='AUTOMATIC'?'全自动':'人工操作');
+ const savedAudience=current?.audience_settings;
+ const savedLabel=manual?.target_label||nameOf(savedAudience?.audience);
+ const canUseSaved=manual?.default_ready||(manual?.state==='PUSH_DISABLED'&&
+   savedAudience?.audience_availability==='AVAILABLE'&&savedLabel);
+ destination.replaceChildren(new Option(canUseSaved?'沿用本号受众：'+savedLabel:'请选择仅此组的受众',canUseSaved?'saved':''));
+ const options=current?.audience_settings?.options;
+ if(!manual?.one_time){
+   if(options?.all)destination.add(new Option('仅本组：全部关注者','ALL_FOLLOWERS'));
+   for(const tag of options?.tags||[])destination.add(new Option('仅本组：标签 '+tag.name,'TAG:'+tag.id));
+ }
+ if(groupSelection&&Array.from(destination.options).some(option=>option.value===groupSelection.value))
+   destination.value=groupSelection.value;
+ el('daily-send-state').textContent=manual?.result
+  ? (manual.target_label?'原群发受众：'+manual.target_label+'。':'')+(deliveryLabels[manual.result.state]||sendLabels[manual.result.state]||deliveryLabels.UNKNOWN)
+  : (manual?.one_time?'这组八篇可手动群发一次，受众为已保存的全部关注者。自动群发关闭。':sendLabels[manual?.state]||'');
+ el('daily-targeted').hidden=!preview?.enabled&&!targetedLabels[preview?.state];
+ el('daily-preview-state').textContent=targetedLabels[preview?.state]||'';
+}
+const decodeBase64Url=value=>{
+ const base=value.replace(/-/g,'+').replace(/_/g,'/');
+ return Uint8Array.from(atob(base.padEnd(Math.ceil(base.length/4)*4,'=')),c=>c.charCodeAt(0));
+};
+const encodeBase64Url=bytes=>btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/=+$/,'').replace(/\+/g,'-').replace(/\//g,'_');
+async function sendTargeted(){
+ if(previewButton.disabled)return;
+ let value=recipient.value.trim();
+ recipient.value='';
+ if(!/^[A-Za-z0-9_-]{1,64}$/.test(value)){
+   el('daily-preview-state').textContent='请检查接收人的微信号格式。';
+   return;
+ }
+ const plain=new TextEncoder().encode(value);value='';
+ const document_version=current.document_version;
+ busy=true;paint();el('daily-preview-state').textContent='正在向微信提交指定人预览…';
+ try{
+   const challenge=await invoke('preview_challenge',{document_version});
+   if(challenge.state!=='READY'){
+     el('daily-preview-state').textContent=targetedLabels[challenge.state]||targetedLabels.PREVIEW_UNAVAILABLE;
+     return;
+   }
+   const algorithm={name:'RSA-OAEP',hash:'SHA-256'};
+   const key=await crypto.subtle.importKey('spki',decodeBase64Url(challenge.public_spki),algorithm,false,['encrypt']);
+   const sealed=await crypto.subtle.encrypt(algorithm,key,plain);plain.fill(0);
+   const result=await invoke('targeted_preview',{document_version,challenge_id:challenge.challenge_id,recipient_envelope:encodeBase64Url(sealed)});
+   const row=await invoke('open');show(row);
+   if(targetedLabels[result.state])el('daily-preview-state').textContent=targetedLabels[result.state];
+ }catch{
+   el('daily-preview-state').textContent=targetedLabels.UNKNOWN;
+   if(current?.daily_delivery?.targeted_preview)current.daily_delivery.targeted_preview.state='UNKNOWN';
+ }finally{plain.fill(0);busy=false;paint();}
+}
+async function dispatchManual(){
+ if(confirmDelivery.disabled||confirmDelivery.hidden)return;
+ const document_version=current.document_version, delivery_revision=current.daily_delivery.manual.revision;
+ busy=true;paint();el('daily-send-state').textContent='正在提交本组群发…';
+ try{
+   const value=destination.value;
+   const audienceFields=value.startsWith('TAG:')?{manual_audience:'TAG',tag_id:Number(value.slice(4))}
+     :value==='ALL_FOLLOWERS'?{manual_audience:value}:{};
+   const result=await invoke('manual_dispatch',{document_version,delivery_revision,confirm:true,...audienceFields});
+   show(await invoke('open'));
+   if(!current.daily_delivery?.manual?.result)
+     el('daily-send-state').textContent=sendLabels[result.state]||deliveryLabels[result.state]||deliveryLabels.UNKNOWN;
+ }catch{
+   el('daily-send-state').textContent=deliveryLabels.UNKNOWN;
+   if(current?.daily_delivery?.manual)current.daily_delivery.manual.state='REQUESTED';
+ }finally{chooseDelivery.value='hold';busy=false;paint();}
+}
+async function invoke(action, extra={}){
+ const response=await rpc('tools/call',{name:'wce.ui.daily.preview',arguments:{action,handle,...extra}}, ['save_audience','manual_dispatch','targeted_preview'].includes(action)?55000:30000);
+ if(response.isError)throw new Error(response.content?.[0]?.text||'宿主未确认');
+ return response.structuredContent;
+}
+async function act(action){
+ if(busy||!handle)return;busy=true;paint();
+ statusText.textContent=action==='preview'?'正在向微信提交本人预览…':'正在读取…';
+ try{show(await invoke(action,action==='preview'?{review_revision:current.review_revision}:{}));}
+ catch(e){current=null;statusText.dataset.tone='error';statusText.textContent=e.message+' 请刷新状态。';
+  el('group-status').hidden=true;}
+ finally{busy=false;paint();}
+}
+function openEditor(){
+ if(edit.disabled)return;
+ const {audience_saved,audience,options}=current.audience_settings;
+ choice.replaceChildren(new Option('请选择本号受众',''));
+ if(options.all)choice.add(new Option('全部关注者','ALL_FOLLOWERS'));
+ for(const tag of options.tags)choice.add(new Option('标签：'+tag.name,'TAG:'+tag.id));
+ if(options.recipients)choice.add(new Option('指定关注者','RECIPIENTS'));
+ const previous=audience.kind==='TAG'?'TAG:'+audience.tag_id:audience.kind;
+ if(audience_saved&&previous!=='RECIPIENTS'&&Array.from(choice.options).some(item=>item.value===previous))choice.value=previous;
+ audienceNote.dataset.tone='normal';
+ audienceNote.textContent=audience_saved?'当前已保存：'+nameOf(audience):'选择本号受众后保存。';
+ recipient.value='';chooseDelivery.value='hold';
+ review.hidden=true;editor.hidden=false;paint();choice.focus();
+}
+function closeEditor(focus=true){
+ editor.hidden=true;review.hidden=false;resetReaders();
+ if(focus)edit.focus();
+}
+function resetReaders(){
+ selections.clear();readerOptions.replaceChildren();page=null;offset=0;pageNumber=0;more.hidden=true;
+}
+function choiceScope(){
+ return {document_version:current.document_version,expected_selection_revision:current.audience_settings.audience.selection_revision??null};
+}
+async function listReaders(){
+ if(busy||choice.value!=='RECIPIENTS')return;
+ busy=true;paint();
+ try{
+   if(!page||offset>=page.count){
+     const row=await invoke('audience_readers',{...choiceScope(),...(page?{continue_from_page:page.page_ref}:{})});
+     if(row.audience_action!=='READERS_OBSERVED')throw Error('暂时无法读取关注者，请重开本组再试。');
+     if(!Number.isInteger(row.count)||row.count<0||row.count>10000||row.count>0&&
+       (typeof row.page_ref!=='string'||!Number.isInteger(row.first_index)||row.last_index!==row.first_index+row.count-1))
+       throw Error('微信没有返回可选择的关注者页。');
+     page=row;offset=0;pageNumber++;
+   }
+   readerOptions.replaceChildren();
+   const end=Math.min(offset+40,page.count);
+   for(;offset<end;offset++){
+     const index=page.first_index+offset,pageRef=page.page_ref,key=pageRef+':'+index;
+     const label=document.createElement('label'),box=document.createElement('input');box.type='checkbox';
+     box.checked=selections.has(key);
+     box.onchange=()=>{
+       if(box.checked&&selections.size<10000)selections.set(key,{page_ref:pageRef,index});
+       else {selections.delete(key);box.checked=false;}
+       audienceNote.textContent='已选择 '+selections.size+' 位关注者，至少需要两位。';paint();
+     };
+     label.append(box,document.createTextNode('第 '+pageNumber+' 页第 '+(offset+1)+' 位'));readerOptions.append(label);
+   }
+   more.hidden=offset>=page.count&&page.next_page!=='AVAILABLE';
+   audienceNote.textContent=page.count?'按微信当前关注者列表顺序选择，至少需要两位。':'微信当前未返回关注者。';
+ }catch(e){audienceNote.dataset.tone='error';audienceNote.textContent=e.message;}
+ finally{busy=false;paint();}
+}
+async function storeAudience(){
+ if(save.disabled||!handle)return;
+ const fields=choice.value.startsWith('TAG:')?{audience:'TAG',tag_id:Number(choice.value.slice(4))}:
+   choice.value==='RECIPIENTS'?{audience:'RECIPIENTS',selections:[...selections.values()]}:{audience:'ALL_FOLLOWERS'};
+ busy=true;paint();audienceNote.dataset.tone='normal';audienceNote.textContent='正在保存并核对本号受众…';
+ try{
+   const row=await invoke('save_audience',{...choiceScope(),...fields});
+   show(row);
+   if(row.audience_action!=='SAVED')savedAudience.textContent=({
+      AUDIENCE_CHANGED:'本号受众已由另一处更改，请重新选择。',
+      ORIGINAL_GROUP_CHANGED:'原组版本已变化，请核对这次打开的组稿。',
+      AUDIENCE_UNAVAILABLE:'本号当前无此受众资格。'
+   }[row.audience_action]||'本次保存未确认，请读取本号已保存的受众。')+' '+savedAudience.textContent;
+ }catch(e){audienceNote.dataset.tone='error';audienceNote.textContent=e.message+' 请返回原组重新读取后再操作。';}
+ finally{busy=false;paint();if(editor.hidden)edit.focus();}
+}
+chooseDelivery.onchange=()=>{if(chooseDelivery.value==='hold')destination.selectedIndex=0;paint();};
+destination.onchange=()=>{
+ groupSelection={identity:groupIdentity(current),value:destination.value};
+ paint();
+};
+confirmDelivery.onclick=event=>{if(event.isTrusted)void dispatchManual();};
+recipient.oninput=paint;
+previewButton.onclick=event=>{if(event.isTrusted)void sendTargeted();};
+edit.onclick=openEditor;back.onclick=()=>closeEditor();
+choice.onchange=()=>{resetReaders();paint();if(choice.value==='RECIPIENTS')void listReaders();};
+more.onclick=()=>void listReaders();
+save.onclick=e=>{if(e.isTrusted)void storeAudience();};
+send.onclick=e=>{if(e.isTrusted&&!send.disabled)void act('preview');};reload.onclick=()=>act('open');
+/* host bridge */
+</script></body></html>

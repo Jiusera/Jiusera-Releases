@@ -73,9 +73,11 @@ def submit(router, args, *, vidmuse_plan=None, vidmuse_previous=None):
     elif mode == 'workflow':
         row = jobs.submit_relay(attempt, project, autodl.director_inputs(config, prompt), director_bind=bind)
     else:
-        fields = ('duration', 'resolution', 'ratio', 'audio', 'direction')
+        fields = ('duration', 'resolution', 'ratio', 'audio', 'direction', 'draft')
         workspace = {'mode': mode, 'paths': [item['file']['path'] for item in inputs],
                      **{k: config[k] for k in fields if k in config}}
+        if 'ark_reference_video' in config:
+            workspace['reference_video'] = config['ark_reference_video']
         if route in ('cn', 'global'):
             workspace['provider_site'] = route
             workspace.pop('audio', None)

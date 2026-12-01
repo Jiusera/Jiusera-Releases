@@ -1,4 +1,5 @@
 """Read-only drafts for the account reached through WeChat admin authorization."""
+from hashlib import sha256
 import json
 import re
 from urllib.error import HTTPError
@@ -16,7 +17,7 @@ MAX_BYTES = 4 * 1024 * 1024
 REF = re.compile(r'[0-9a-f]{48}')
 SHA = re.compile(r'[0-9a-f]{64}')
 CONNECTION = {'type':'string','pattern':r'^[A-Za-z0-9_-]{1,128}$'}
-PUBLISHED_ID = re.compile(r'[A-Za-z0-9_-]{1,256}')
+PUBLISHED_ID = re.compile(r'[A-Za-z0-9_+./=-]{1,512}')
 SPEC={'oneOf':[
     schema({'action':{'type':'string','const':'list'},'connection_id':CONNECTION},
            {'offset':{'type':'integer','minimum':0,'maximum':999999999}}),
@@ -25,7 +26,7 @@ SPEC={'oneOf':[
     schema({'action':{'type':'string','const':'list_published'},'connection_id':CONNECTION},
            {'offset':{'type':'integer','minimum':0,'maximum':999999999}}),
     schema({'action':{'type':'string','const':'read_published'},'connection_id':CONNECTION,
-            'article_id':{'type':'string','pattern':'^[A-Za-z0-9_-]{1,256}$'}}),
+            'article_id':{'type':'string','pattern':'^'+PUBLISHED_ID.pattern+'$'}}),
 ]}
 CODES={401:'WORKSPACE_AUTH_REQUIRED',403:'WORKSPACE_ACCESS_DENIED',
        404:'READ_UNAVAILABLE',409:'GRANT_CHANGED',429:'RATE_LIMITED',503:'WECHAT_READ_UNAVAILABLE'}
@@ -49,16 +50,18 @@ def account(binding, inner, cid, permissions=frozenset((11,100))):
         if owned:
             appid=owned.get('account_id') or owned.get('appid') or owned.get('resource_id')
             linked=next((row for row in cached['rows'] if row['appid']==appid),None)
-    if not linked or linked['state']!='ACTIVE' or not permissions.intersection(linked['funcInfo']):
+    if (not linked or linked['state']!='ACTIVE'
+            or (permissions is not None and not permissions.intersection(linked['funcInfo']))):
         raise WCEError('WECHAT_AUTHORIZED_DRAFTS_NOT_GRANTED')
     return linked
 
 
-def _draft(value, titles):
+def _draft(value, titles, *, include_cover=False):
     ref,sha,count=value.get('draft_ref'),value.get('expected_projection_sha256'),value.get('article_count')
     if (type(ref) is not str or not REF.fullmatch(ref) or type(sha) is not str or not SHA.fullmatch(sha)
             or type(count) is not int or not 1<=count<=8):
         raise WCEError('WECHAT_AUTHORIZED_DRAFTS_UNVERIFIED')
+    from .wechat_article_safety import image_url
     key='titles' if titles else 'articles'
     rows=value.get(key)
     if type(rows) is not list or len(rows)!=count:
@@ -69,10 +72,22 @@ def _draft(value, titles):
     else:
         if any(type(article) is not dict or type(article.get('title')) is not str for article in rows):
             raise WCEError('WECHAT_AUTHORIZED_DRAFTS_UNVERIFIED')
-        rows=[{k:a[k] for k in ('title','author','digest','content','article_type')
-               if type(a.get(k)) is str} for a in rows]
-    from .wechat_article_safety import image_url
+        projected=[]
+        for article in rows:
+            item={k:article[k] for k in ('title','author','digest','content','article_type')
+                  if type(article.get(k)) is str}
+            thumb=article.get('thumb_media_id')
+            if isinstance(thumb,str) and re.fullmatch(r'[A-Za-z0-9_+./=@-]{1,512}',thumb):
+                item['cover_reference_sha256']=sha256(thumb.encode('ascii')).hexdigest()
+            projected.append(item)
+        rows=projected
     extra={}
+    cover=value.get('cover')
+    if include_cover and not titles and count==1 and isinstance(cover,dict) and cover.get('state')=='VERIFIED':
+        media_ref=cover.get('media_ref')
+        url=image_url(cover.get('inline_url'))
+        if isinstance(media_ref,str) and REF.fullmatch(media_ref) and url:
+            extra['cover']={'state':'VERIFIED','media_ref':media_ref,'inline_url':url}
     if type(value.get('update_time')) is int and value['update_time']>0:
         extra['update_time']=value['update_time']
     if titles and type(value.get('covers')) is list and len(value['covers'])==count:
@@ -92,7 +107,10 @@ def _published_articles(values, *, detail):
     for index,row in enumerate(values):
         if type(row) is not dict or (detail and (type(row.get('index')) is not int or row['index']!=index)):
             raise WCEError('WECHAT_AUTHORIZED_PUBLISHED_UNVERIFIED')
-        deleted=row.get('deleted') is True
+        flags=[row[name] for name in ('is_deleted','deleted') if name in row]
+        if any(type(flag) is not bool for flag in flags) or len(set(flags))>1:
+            raise WCEError('WECHAT_AUTHORIZED_PUBLISHED_UNVERIFIED')
+        deleted=any(flags)
         fields=('title',) if deleted else ('title','author','digest','url','content_source_url','content') if detail else ('title','url')
         article={key:row[key] for key in fields if type(row.get(key)) is str}
         if detail and not deleted and 'content' not in article:
@@ -103,7 +121,7 @@ def _published_articles(values, *, detail):
     return result
 
 
-def read(binding, linked, args, opener=None):
+def read(binding, linked, args, opener=None, *, include_cover=False):
     proof=binding.proof.read()
     if proof is None:
         return {'state':'WORKSPACE_AUTH_REQUIRED'}
@@ -143,7 +161,7 @@ def read(binding, linked, args, opener=None):
             raise WCEError('WECHAT_AUTHORIZED_PUBLISHED_UNVERIFIED')
         return base|{'article_id':args['article_id'],'articles':_published_articles(value.get('articles'),detail=True)}
     if action=='read':
-        result=_draft(value,False)
+        result=_draft(value,False,include_cover=include_cover)
         if result['draft_ref']!=args['draft_ref']:
             raise WCEError('WECHAT_AUTHORIZED_DRAFTS_UNVERIFIED')
         return base|result

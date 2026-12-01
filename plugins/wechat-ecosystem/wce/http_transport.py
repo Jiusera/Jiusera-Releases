@@ -17,7 +17,16 @@ from .storage import Database
 from .token_provider import TokenKey
 
 DATACUBE_PATHS = {name: '/datacube/'+name for name in
-                  ('getusersummary', 'getusercumulate', 'getbizsummary', 'getarticletotaldetail')}
+                  ('getusersummary', 'getusercumulate', 'getbizsummary', 'getarticletotaldetail',
+                   'getarticleread','getarticleshare','getinterfacesummary','getinterfacesummaryhour','getupstreammsg','getupstreammsghour',
+                   'getupstreammsgweek','getupstreammsgmonth','getupstreammsgdist',
+                   'getupstreammsgdistweek','getupstreammsgdistmonth')}
+OPERATING_GET_PATHS = frozenset((
+    '/wxa/get_district', '/customservice/kfsession/getsession', '/wxa/get_merchant_audit_info', '/wxa/get_merchant_category',
+    '/customservice/kfsession/getwaitcase', '/customservice/kfsession/getsessionlist',
+    '/wxaapi/newtmpl/getcategory', '/wxaapi/newtmpl/getpubtemplatetitles',
+    '/wxaapi/newtmpl/getpubtemplatekeywords', '/wxaapi/newtmpl/gettemplate',
+))
 MAX_BODY = 2 * 1024 * 1024
 MAX_WECHAT_MEDIA_BODY = 10 * 1024 * 1024
 STATES = {"SUBMITTED", "PROCESSING", "SUCCEEDED", "FAILED", "RESULT_UNKNOWN"}
@@ -133,8 +142,23 @@ class HTTPSender:
         if not self.enabled:
             raise WCEError("HTTP_DISABLED")
         parts = urlsplit(request.path)
-        allowed_post = parts.path in DATACUBE_PATHS.values() or parts.path == "/channels/ec/service/product/getcardinfo"
-        if request.method not in {"GET", "POST"} or parts.scheme or parts.netloc or parts.fragment or (not parts.path.startswith("/cgi-bin/") and not (request.method == "POST" and allowed_post)) or "\\" in request.path or any(ord(c) < 32 for c in request.path):
+        service_post = {'/customservice/kfsession/create', '/customservice/kfsession/close',
+                        '/customservice/msgrecord/getmsglist', '/customservice/kfaccount/update',
+                        '/customservice/kfaccount/add', '/customservice/kfaccount/del', '/customservice/kfaccount/uploadheadimg','/customservice/kfaccount/inviteworker'}
+        from .wechat_media_recognition import VISION
+        template_post = {'/wxaapi/newtmpl/addtemplate', '/wxaapi/newtmpl/deltemplate','/wxa/sec/queryblocktmplmsg'}
+        allowed_post = parts.path in template_post or parts.path in VISION.values() or parts.path in service_post or parts.path in DATACUBE_PATHS.values() or parts.path in {"/channels/ec/service/product/getcardinfo", "/wxa/del_store", "/wxa/get_store_list", "/wxa/get_store_info", "/wxa/search_map_poi"}
+        from .wechat_industry_reads import PATHS as industry_paths, SETTINGS, SETTINGS_PATH
+        if parts.path == SETTINGS_PATH:
+            query = parse_qs(parts.query, keep_blank_values=True)
+            allowed_post = (set(query) == {'action', 'access_token'} and len(query['access_token']) == 1
+                            and len(query['action']) == 1 and query['action'][0] in SETTINGS
+                            and request.body == b'{}')
+        elif parts.path in industry_paths.values():
+            allowed_post = True
+        allowed_fixed = ((request.method == "GET" and parts.path in OPERATING_GET_PATHS)
+                         or (request.method == "POST" and allowed_post))
+        if request.method not in {"GET", "POST"} or parts.scheme or parts.netloc or parts.fragment or (not parts.path.startswith("/cgi-bin/") and not allowed_fixed) or "\\" in request.path or any(ord(c) < 32 for c in request.path):
             raise WCEError("INVALID_HTTP_REQUEST")
         request_limit = MAX_BODY
         if (request.method == 'POST' and parts.path in {'/cgi-bin/material/add_material','/cgi-bin/media/upload'}

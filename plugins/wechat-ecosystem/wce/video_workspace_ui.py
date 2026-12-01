@@ -358,7 +358,7 @@ const OAVideoWorkspace = (call, credential, openBilling) => {
    const counts=new Map();
    const names={frames:'首尾帧',first:'单首帧',last:'单尾帧',text:'文字生成',reference:'多图参考',subject:'主体参考',edit:'修改画面',extend:'延长镜头',workflow:'AutoDL · MiniMax H3'};
    for(const row of [...ready].reverse()){
-     const kind=row.provider==='tokenhex'?'tokenhex':row.mode||'frames';
+     const kind=row.draft?'draft':row.has_reference_video?'video-reference':row.provider==='tokenhex'?'tokenhex':row.mode||'frames';
      counts.set(kind,(counts.get(kind)||0)+1);
      row.displayVersion=counts.get(kind);
    }
@@ -366,7 +366,7 @@ const OAVideoWorkspace = (call, credential, openBilling) => {
      for(const select of [primary,compare]){
        const option=document.createElement('option');
        option.value=row.generation_attempt_id;
-       const modelName=row.provider==='tokenhex'?'Token Hex · 方舟视频':row.model==='MiniMax-H3-Relay'?'AutoDL · MiniMax H3':names[row.mode]||'首尾帧';
+       const modelName=row.draft?'Draft 样片':row.has_reference_video?'视频参考':row.provider==='tokenhex'?'Token Hex · 方舟视频':row.model==='MiniMax-H3-Relay'?'AutoDL · MiniMax H3':names[row.mode]||'首尾帧';
        OAUI.set(option,'{0} · 第 {1} 版',OAUI.message(modelName),row.displayVersion);
        select.append(option);
      }

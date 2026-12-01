@@ -45,7 +45,7 @@ SPECS.update({
         'expected_revision': {'type': 'integer', 'minimum': 0, 'maximum': MAX_REVISION - 1},
         'preferences': EDITOR_VALUES}),
     'own.connections.list': schema({}),
-    ANALYTICS: schema({'connection_id': ID, 'days': {'type': 'integer', 'enum': [7, 30]}},
+    ANALYTICS: schema({'connection_id': ID, 'days': {'type': 'integer', 'enum': [7, 14, 30]}},
                       {'refresh': {'type': 'boolean'},
                        'binding_revision': {'type': 'string', 'pattern': '^[a-f0-9]{64}$'}}),
     'own.connections.status': schema({'connection_id': ID}),
@@ -144,6 +144,11 @@ class ConnectionRouter:
 
     def call(self, name, arguments):
         validate(name, arguments)
+        from .wechat_document_origin import direct
+        return direct(self.registry,name,arguments,self._call)
+
+
+    def _call(self,name,arguments):
         if name == 'own.connections.list':
             # Global owner/resource conflicts remain fatal. A bad local policy
             # or broker only affects its own item; listing never starts tokens.

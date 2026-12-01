@@ -8,8 +8,10 @@ from .prepared_contracts import strict_validate
 from .service import digest
 from .tools import schema
 from .writing_workflow import METHODS, WritingStore, pin, require, verify_text
+from . import ark_creative
 
 MODEL = 'own.writing.polish'
+ARK = 'own.writing.ark'
 UI = 'wce.ui.writing.rules'
 S = {'type': 'string'}
 ID = S | {'pattern': '^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$'}
@@ -37,7 +39,29 @@ GENRES = {
 }
 GENRE = S | {'enum': list(GENRES)}
 BODY = S | {'maxLength': 262_144, 'minLength': 1}
+ARK_ATTEMPT = {'project_id': S|{'pattern':'^[a-f0-9]{32}$'}, 'attempt_id':ID}
+ARK_INPUT = {
+    'region': S|{'enum':list(ark_creative.ORIGINS)}, 'model':ID,
+    'messages': {'type':'array','minItems':1,'maxItems':12,'items':schema({
+        'role':S|{'enum':['system','user','assistant']},'content':S|{'minLength':1,'maxLength':24000}})},
+}
+ARK_FORMAT = {'oneOf': [
+    schema({'type': S|{'const':'json_object'}}),
+    schema({'type': S|{'const':'json_schema'}, 'name':S|{'pattern':'^[A-Za-z0-9_-]{1,64}$'},
+            'schema_json':S|{'minLength':2,'maxLength':16384}}),
+]}
+ARK_CURSOR = S|{'pattern':'^[A-Za-z0-9_-]{1,160}$'}
 SPECS = {
+    ARK: choices('action', (
+        ('catalog', {}, {}),
+        ('submit', ARK_ATTEMPT | ARK_INPUT | {'channel':S|{'enum':['chat','responses','messages']},
+            'confirm':{'type':'boolean','const':True}}, {'stream':{'type':'boolean'},'output':ARK_FORMAT}),
+        ('count_tokens', {'project_id':ARK_ATTEMPT['project_id']} | ARK_INPUT, {}),
+        ('status', ARK_ATTEMPT, {'recover':{'type':'boolean'}}),
+        ('input_items', ARK_ATTEMPT, {'after':ARK_CURSOR,'before':ARK_CURSOR,
+            'limit':{'type':'integer','minimum':1,'maximum':100},'order':S|{'enum':['asc','desc']}}),
+        ('delete_response', ARK_ATTEMPT | {'confirm':{'type':'boolean','const':True}}, {}),
+    )),
     MODEL: choices('action', (
         ('context', SCOPE | {'genre': GENRE}, {}),
         ('reopen', SCOPE | {'draft_id': ID}, {}),
@@ -56,6 +80,7 @@ SPECS = {
 
 def descriptors():
     descriptions = {
+        ARK: ('方舟文字创作', 'Use the chosen regional connection for expressly authorized Chat, Responses or Messages text and structured JSON. Read catalog first. Count Messages input tokens with count_tokens. Streamed text uses MCP progress when requested. In the original project and attempt, status can recover Responses, input_items pages through its original inputs and delete_response explicitly removes its cloud record. Delete only when the user explicitly requests removal. Status is the recovery path after interruption. Repeat never starts a second inference.'),
         MODEL: ('公众号和普通文字的写作编辑',
                 'Polish existing article, paper or copy. Load the method and scoped preference/template pins, '
                 'save the original and finished revision, or reopen a saved local draft by ID. '
@@ -64,9 +89,9 @@ def descriptors():
     }
     return [{'name': name, 'title': descriptions[name][0], 'description': descriptions[name][1],
              'inputSchema': deepcopy(spec), 'outputSchema': {'type': 'object'},
-             'annotations': {'readOnlyHint': False, 'destructiveHint': False,
-                             'idempotentHint': True, 'openWorldHint': False},
-             '_meta': {'ui': {'visibility': ['model'] if name == MODEL else ['app']}}}
+             'annotations': {'readOnlyHint': False, 'destructiveHint': name == ARK,
+                             'idempotentHint': True, 'openWorldHint': name == ARK},
+             '_meta': {'ui': {'visibility': ['model'] if name in (MODEL,ARK) else ['app']}}}
             for name, spec in SPECS.items()]
 
 
@@ -74,6 +99,7 @@ class WritingRouter:
     def __init__(self, inner, registry=None):
         self.inner = inner
         self.writing = WritingStore(registry if registry is not None else registry_path())
+        self.ark_creative = ark_creative.Creative(registry if registry is not None else registry_path())
 
     def __getattr__(self, name):
         return getattr(self.inner, name)
@@ -117,6 +143,12 @@ class WritingRouter:
             return self.inner.call(name, args)
         strict_validate(args, SPECS[name])
         action = args['action']
+        if name == ARK:
+            if action=='catalog':
+                return {'state':'CATALOG','models':ark_creative.TEXT_MODELS,
+                        'messages_models':ark_creative.MESSAGES_MODELS,
+                        'structured_models':ark_creative.STRUCTURED_MODELS,'account_access':'UNVERIFIED'}
+            return self.ark_creative.text(args)
         if name == UI:
             if action == 'state':
                 return self.writing.state()

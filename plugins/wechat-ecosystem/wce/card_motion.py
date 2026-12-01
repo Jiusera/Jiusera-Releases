@@ -63,6 +63,8 @@ FAMILIES = [
          focus=[":self .ob-state"]),
     dict(selector=":is(#accountPanel,#wechatAccountPicker) .account-select", parts=[(".avatar", 13), (".oa-account-copy", 16)], clipped=True,
          focus=[":self .oa-account-copy"]),
+    dict(selector="#wxRecommendations .wx-recommendation-card", parts=[(":scope>img", 9), (":scope>span", 13)],
+         clipped=True, focus=[":self strong"]),
     dict(selector="#creativeTemplates .template-card", parts=[(":scope>img", 14), ("h3", 14), ("p", 7)], clipped=True),
     dict(selector="#settingsPanel .wx-setup-feature", parts=[(".wx-setup-art", 14), ("h3", 14), (".wx-setup-type", 8)], clipped=True),
     dict(selector="#wechatArticlesPage .wx-article-card", parts=[(":scope>img", 10), (":scope>span", 13)],

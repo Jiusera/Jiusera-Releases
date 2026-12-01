@@ -295,8 +295,9 @@ class AnalyticsTest(TestCase):
         tool=next(r for r in SettingsRouter(ConnectionRouter()).list_tools() if r['name']==analytics.TOOL)
         self.assertEqual(tool['_meta']['ui']['visibility'],['app'])
         validate(analytics.TOOL,{'connection_id':'account-one','days':7})
+        validate(analytics.TOOL,{'connection_id':'account-one','days':14})
         with self.assertRaises(WCEError):
-            validate(analytics.TOOL,{'connection_id':'account-one','days':14})
+            validate(analytics.TOOL,{'connection_id':'account-one','days':15})
         http='http://mp.weixin.qq.com/s?__biz=Example%3D&mid=123&idx=1&sn='+'a'*32+'#rd'
         self.assertEqual(analytics.readable_link(http),'https'+http[4:])
         self.assertIsNone(analytics.readable_link('https://mp.weixin.qq.com/s/fixture?access_token=invalid'))

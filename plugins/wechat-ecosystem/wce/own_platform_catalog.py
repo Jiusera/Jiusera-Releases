@@ -50,13 +50,15 @@ def perform(value, settings):
     operation, arguments = value['operation'], value['arguments']
     if operation == 'EXPORT_CONFIG':
         from .own_configuration_export import export
+        from .own_production_rules import RulesStore
         from .own_settings_protocol import overview
         from .wechat_component_binding import configuration_account
         rows = overview(settings.original)['connections']
         authorized = configuration_account(settings.original.registry, arguments.get('connection_id') or '')
         if authorized:
             rows.append(authorized)
-        return export(arguments, rows)
+        return export(arguments, rows, workspace_scope=lambda: RulesStore(settings.original.registry).summary(
+            arguments['connection_id'],'account')['workspace_ref'])
     if operation in OPERATIONS:
         from .own_production_rules_protocol import call
         return call(OPERATIONS[operation], arguments, settings.original.registry)
