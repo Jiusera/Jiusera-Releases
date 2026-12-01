@@ -599,9 +599,10 @@ class ComponentBinding:
             return self._pending_conflict(saved.get('expected_authorizer_appid'))
         if operation == 'TRANSFER_BEGIN':
             return self._confirm_transfer(proof, saved if same else None)
-        # Reopening a transfer dialog never starts a fresh QR. BEGIN remains
-        # the explicit new authorization action after a terminal outcome.
-        if operation in ('OPEN', 'STATUS') and same and saved.get('transfer_appid') and saved.get('transaction'):
+        # Resume the original transfer while it is actionable. A completed
+        # transfer is history and must not intercept a new rebind from the card.
+        if (operation in ('OPEN', 'STATUS') and same and saved.get('transfer_appid') and saved.get('transaction')
+                and (operation == 'STATUS' or saved['state'] != 'BOUND')):
             return self._flow_status(proof, saved, 'status')
         if operation == 'TARGET_STATUS':
             if active:

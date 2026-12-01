@@ -86,6 +86,11 @@ STYLE += """
 .oa-x-recovery{display:grid;grid-template-columns:minmax(66px,auto) minmax(0,1fr) auto;gap:6px;margin-top:7px}
 .oa-x-recovery input,.oa-x-recovery select{width:100%;min-width:0}
 .oa-x-recovery output{grid-column:1/-1;overflow-wrap:anywhere}
+@media(max-width:610px){
+ .oa-x-collection-receipt{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .oa-x-collection-receipt>input{grid-column:1/-1}
+ .oa-x-collection-receipt>button{min-width:0;white-space:normal}
+}
 """
 
 STYLE += "\n.oa-management #safeAccountPicker{position:relative;display:inline-block;margin:0 0 12px;z-index:45}.oa-management #safeAccountPicker>summary{padding:8px 12px;min-height:49px;min-width:170px}.oa-management #safeAccountCurrent{font-size:14px;font-weight:600}.oa-management:not(.oa-native) #productionRules{height:calc(100dvh - 220px);min-height:520px}.oa-management:not(.oa-native) #rulesCreator{height:100%}@media(max-width:799px){.oa-management:not(.oa-native) #productionRules{min-height:500px}}"

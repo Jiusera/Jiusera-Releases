@@ -275,13 +275,13 @@ body.oa-management.oa-native[data-color-scheme=dark][data-workbench]{
 }
 .oa-management.oa-native.oa-platform-view .oa-shell{padding-top:var(--wb-top)}
 /* Generic platform navigation and its adjacent workspace share the shell inset. */
-body.oa-management.oa-native.oa-platform-view:not(.oa-wechat-view,.oa-x-workspace) .oa-shell>:is(.oa-sidebar,.oa-content){padding-block-start:0}
+body.oa-management.oa-native.oa-platform-view:not(.oa-wechat-view,.oa-account-workspace) .oa-shell>:is(.oa-sidebar,.oa-content){padding-block-start:0}
 .oa-management.oa-native.oa-platform-view .oa-sidebar .oa-brand{display:none}
 .oa-native.oa-platform-view .oa-content{padding-block-end:var(--wb-dock)}
 .oa-management.oa-native.oa-x-developer-open.oa-platform-view .oa-content{padding-bottom:var(--wb-dock)}
 .oa-native.oa-platform-view .oa-sidebar :is(#jiuseraNav,#openWorkflowGuide,#wechatCompactUpdates){display:none!important}
 @media(max-width:560px){
- body.oa-management.oa-native.oa-platform-view:not(.oa-wechat-view,.oa-x-workspace) .oa-sidebar>div:has(#platformNavigation){grid-row:1}
+ body.oa-management.oa-native.oa-platform-view:not(.oa-wechat-view,.oa-account-workspace) .oa-sidebar>div:has(#platformNavigation){grid-row:1}
  .oa-management.oa-native.oa-platform-view:not(.oa-x-developer-open):has([data-platform-id="x"][aria-current="page"]) .oa-shell{
   display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);height:100dvh;min-height:0;overflow:hidden
  }

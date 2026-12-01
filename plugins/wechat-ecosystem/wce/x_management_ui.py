@@ -5,7 +5,119 @@ from .x_publish_ui import HTML as PUBLISH_HTML, SCRIPT as PUBLISH_SCRIPT
 
 from .management_locale import FALLBACK
 
+HOME_HTML = """<style>
+.oa-x-workspace:has(#xHome:not([hidden])) #xAccountEvidence{display:none}
+.oa-x-home{min-width:0;display:grid;gap:clamp(13px,2vw,24px);padding-block:6px}
+.oa-x-home-top{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:14px 23px;
+ padding:clamp(16px,3vw,31px);border-block-start:2px solid var(--wb-active);border-radius:0 0 17px 17px;
+ background:color-mix(in srgb,var(--wb-active) 7%,var(--oh-surface))}
+#accountCurrent:has(#xAccountHeaderAvatar:not([hidden])){display:flex;gap:11px;align-items:center;min-width:0}
+#xAccountHeaderAvatar:not([hidden]){display:flex;flex:none}
+#accountCurrent:has(#xAccountHeaderAvatar:not([hidden]))>div{min-width:0}
+#xAccountHeaderAvatar .avatar{--x-profile-size:clamp(33px,4vw,48px);width:var(--x-profile-size);height:var(--x-profile-size);
+ min-width:var(--x-profile-size);flex:0 0 var(--x-profile-size);box-sizing:border-box;border-radius:50%;overflow:hidden}
+#xAccountHeaderAvatar .avatar img{display:block;object-fit:cover;width:100%;height:100%}
+#xAccountHeaderAvatar[hidden]{display:none}
+#xHomeAuthorization{margin:3px 0 0;color:var(--muted);font-size:12px}
+.oa-x-home-followers{display:grid;gap:2px;justify-items:start}
+#xHomeFollowerNumber{font-size:clamp(32px,6vw,64px);font-weight:750;line-height:.94;letter-spacing:-.055em;font-variant-numeric:tabular-nums}
+.oa-x-home-followers span,#xHomeFollowerStatus{font-size:12px;color:var(--muted)}
+.oa-x-home-nav{display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:flex-end}
+.oa-x-home-nav button,.oa-x-home-posts header button{min-height:44px;padding-inline:13px}
+.oa-x-home-posts{min-width:0;display:grid;gap:10px}
+.oa-x-home-posts header{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between}
+.oa-x-home-posts h2,.oa-x-home-posts p,.oa-x-home-work p,.oa-x-home-work h2{margin:0}
+#xHomePostsState{font-size:12px;color:var(--muted)}
+#xHomePostRows{list-style:none;display:grid;grid-template-columns:repeat(12,minmax(0,1fr));grid-auto-flow:dense;
+ gap:clamp(9px,1.6vw,16px);margin:0;padding:0}
+#xHomePostRows li{grid-column:span 6;min-width:0;border:1px solid var(--line);border-radius:13px;
+ overflow:hidden;background:var(--surface);display:flex;flex-direction:column}
+#xHomePostRows li:first-child{grid-column:span 8;border-color:color-mix(in srgb,var(--wb-active) 42%,var(--line))}
+#xHomePostRows li:nth-child(2){grid-column:span 4}
+#xHomePostRows li:only-child{grid-column:1/-1}
+#xHomePostRows .x-post-image{width:100%;display:block;max-height:205px;object-fit:cover;aspect-ratio:16/9}
+#xHomePostRows .x-post-featured .x-post-image{max-height:365px}
+#xHomePostRows .x-post-body{min-width:0;display:flex;flex-direction:column;gap:8px;flex:1;padding:clamp(12px,2vw,20px)}
+#xHomePostRows .x-post-body p{white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;line-height:1.55}
+#xHomePostRows .x-post-featured .x-post-body p{font-size:clamp(17px,2vw,24px);line-height:1.4;font-weight:650}
+#xHomePostRows small,.x-post-rank{color:var(--muted);font-size:12px}
+#xHomePostRows button{align-self:flex-start;min-height:42px;margin-top:auto}
+.oa-x-home-work{display:grid;gap:9px;grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr))}
+.oa-x-home-work>.panel{min-width:0;padding:10px 14px}
+.oa-x-home-work ol{padding-inline-start:18px;margin:0;overflow-wrap:anywhere}
+.oa-x-home-work button{min-height:44px}
+@media(max-width:610px){
+ .oa-x-home-top{gap:12px;padding:13px;grid-template-columns:minmax(0,1fr)}
+ .oa-x-home-nav{justify-content:flex-start}
+ #xHomePostRows{grid-template-columns:minmax(0,1fr)}
+ #xHomePostRows li,#xHomePostRows li:first-child,#xHomePostRows li:nth-child(2){grid-column:auto}
+ #xHomePostRows .x-post-featured .x-post-image{max-height:235px}
+}
+</style>
+<section id="xOverview" aria-labelledby="xOverviewTitle" hidden>
+ <header class="wx-issue-heading"><h2 id="xOverviewTitle">X 平台总览</h2><p id="xOverviewAccountCount"></p><button id="xOverviewCapabilities" type="button">能力检测</button></header>
+ <section aria-labelledby="xOverviewRecentTitle">
+  <h3 id="xOverviewRecentTitle">各号近期帖子</h3>
+  <p id="xOverviewStatus" role="status"></p>
+  <ol id="xOverviewPostRows"></ol>
+ </section>
+ <section class="wx-overview-stats" aria-label="X 帖子汇总">
+  <div><h3>本机近期发布回执</h3><strong id="xOverviewReceiptCount">—</strong>
+   <p>只含本机可查的近期发布记录。</p></div>
+  <div><h3>所绑定账号的 X 帖子总数</h3><strong>—</strong>
+   <p>本页未查询平台总数。</p></div>
+ </section>
+</section>
+<section id="xHome" class="oa-x-home" aria-label="X 本号首页" hidden>
+ <header class="oa-x-home-top">
+  <div class="oa-x-home-followers"><strong id="xHomeFollowerNumber">—</strong>
+   <span>粉丝</span><small id="xHomeFollowerStatus"></small><p id="xHomeAuthorization" class="help"></p></div>
+  <nav class="oa-x-home-nav" aria-label="X 本号操作">
+   <button type="button" id="xHomeTools" class="primary">继续原稿 / 发帖</button>
+   <button type="button" id="xHomeDraft">写草稿</button>
+   <button type="button" id="xHomeSchedule">定时发布</button>
+   <button type="button" id="xHomeSettings">设置</button>
+  </nav>
+ </header>
+ <section class="oa-x-home-posts" aria-labelledby="xHomePostsTitle">
+  <header><h2 id="xHomePostsTitle">最近帖子</h2>
+    <button type="button" id="xHomeLoad">更新关注者与帖子</button></header>
+  <p id="xHomePostsState" role="status"></p>
+  <ol id="xHomePostRows" aria-label="本号最近帖子"></ol>
+ </section>
+ <div class="oa-x-home-work">
+  <section id="xHomeScheduleNotice" class="panel" aria-labelledby="xHomeScheduleTitle" hidden><h2 id="xHomeScheduleTitle">定时</h2>
+    <p id="xHomeScheduleState" class="help"></p></section>
+  <section id="xHomePendingNotice" class="panel" aria-labelledby="xHomePendingTitle" hidden><h2 id="xHomePendingTitle">待发与待核</h2>
+    <p id="xHomePendingState" class="help"></p><ol id="xHomePendingRows"></ol></section>
+ </div>
+</section>"""
+
 HTML = '''<style>
+#xOverview{--wx-summary-rule:color-mix(in srgb,var(--ink) 14%,transparent);
+ min-width:0;width:min(100%,1100px);margin-inline:auto;box-sizing:border-box;padding:4px 4px 21px}
+#xOverview:not([hidden]){display:grid;gap:17px}
+#xOverview h2,#xOverview h3,#xOverview p,#xOverview ol{margin:0}
+#xOverview h3{font-size:14px}#xOverview p{font-size:12px;color:var(--muted)}
+#xOverviewStatus{padding-block:4px 9px}
+#xOverviewPostRows{padding:0;list-style:none;display:grid;gap:9px 15px;
+ grid-template-columns:repeat(auto-fit,minmax(min(100%,215px),1fr))}
+#xOverviewPostRows li{min-width:0;padding:10px 12px;border-block-start:2px solid var(--wb-active);
+ border-radius:0 0 10px 10px;background:color-mix(in srgb,var(--wb-active) 6%,var(--oh-surface));overflow-wrap:anywhere}
+#xOverviewPostRows li>p:nth-child(2){color:var(--ink);font-size:14px;font-weight:650;white-space:pre-wrap}
+.oa-native #xOverviewPostRows button{margin-block-start:5px;background:none!important;box-shadow:none!important;
+ border:0;padding:0;text-align:start;min-height:28px;white-space:normal;font-size:12px}
+#xOverview .wx-overview-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+#xOverview .wx-overview-stats strong{display:block;font-size:clamp(23px,4vw,41px);font-variant-numeric:tabular-nums}
+#xPlatformOverviewBack:not([hidden]){display:flex;align-items:center;justify-content:center;width:100%;min-height:42px;padding:0}
+.oa-x-workspace:has(#xOverview:not([hidden])) #accountCurrent{display:none}
+#xPlatformOverviewBack[aria-current="page"]{color:var(--wb-active);font-weight:700}
+#xPlatformOverviewBack .oa-platform-label{justify-content:center}
+@media(max-width:699px){
+ #xPlatformOverviewBack:not([hidden]){flex-direction:column;gap:0}
+ #xPlatformOverviewBack .oa-x-overview-return{font-size:10px}
+}
+.oa-x-binding-open #settingsPanel>.oa-context-tabs{display:none!important}
 .oa-x-capabilities{flex:none;padding:12px 14px;margin-bottom:12px;border:1px solid var(--line,#dce4e1);border-radius:12px;background:var(--surface,#fff);font-size:12px;line-height:1.5}
 .oa-x-capabilities h2{font-size:14px;margin:0 0 8px}.oa-x-features{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:0;padding:0;list-style:none}.oa-x-features li{min-width:0;padding:7px 9px;border-radius:7px;background:var(--bg,#f6f8fa)}.oa-x-features strong,.oa-x-features span{display:block}.oa-x-features span,.oa-x-capabilities p{color:var(--muted,#61746c)}.oa-x-capabilities p{margin:8px 0 0}.oa-native #settingsPanel:has(#xSettings:not([hidden])){overflow:auto}
 @media(max-width:560px){.oa-x-features{grid-template-columns:repeat(2,minmax(0,1fr))}}
@@ -44,7 +156,15 @@ HTML = '''<style>
 <p id="xDeveloperIdentity"></p><p id="xDeveloperState" class="help"></p>
 <div class="actions"><button id="xDeveloperConnect" type="button">连接自己的 X 开发者应用</button>
 <button id="xDeveloperConsole" type="button">打开 X Developer Console</button></div>
-<p id="xDeveloperNotice" class="help" role="status"></p></section>
+<p id="xDeveloperNotice" class="help" role="status"></p>
+<form id="xAppBearer" class="oa-x-binding-step" autocomplete="off" hidden>
+<h4>应用级 X API 读取</h4>
+<p class="help">使用这个开发者应用的 Bearer Token，可使用应用级运营读取，包括全历史计数、项目帖子用量和流诊断。读取可能计费。</p>
+<label for="xAppBearerInput">Bearer Token</label>
+<input id="xAppBearerInput" type="password" autocomplete="new-password" spellcheck="false" maxlength="4096" required>
+<div class="actions"><button id="xAppBearerSave" type="submit">保存到本机钥匙串</button></div>
+<p id="xAppBearerState" class="help" role="status"></p>
+</form></section>
 <section aria-label="X 内容生产与发布" class="oa-x-production"><h3>内容生产与发布</h3>
 <p id="xProductionAccount" class="help">选择已绑定的 X 账号。</p>
 <div id="xProductionPreferences" class="oa-x-production-preferences"></div>
@@ -369,11 +489,13 @@ window.OAXManagement = {
     }
   }
   $('xSetupAssist').onclick=startSetup;
-  async function authorize(reuseCurrent=false){await run(async()=>{
-   if(!target||!sameSetup(target)||waiting||(reuseCurrent?!target.cid:!matchesSaved()))return;
+  async function authorize(reuseCurrent=false,readScope='',expectedConnection=''){await run(async()=>{
+   if(!target||!sameSetup(target)||waiting||(reuseCurrent?!target.cid:!matchesSaved())||
+      (expectedConnection&&target.cid!==expectedConnection))return;
    const request=target;
    const current=generation;
-   const value=reuseCurrent?await action('AUTHORIZE',{expected_connection_id:request.cid})
+   const value=readScope?await action('OPERATIONS_AUTHORIZE',{connection_id:request.cid,scope:readScope})
+     :reuseCurrent?await action('AUTHORIZE',{expected_connection_id:request.cid})
      :await action('APP_DRAFT_AUTHORIZE',{...accountArgs(request),revision:saved.revision});
    bindingSelection=request.selection;lastBound='';authorizationHandle=value.authorization_handle;
    authorizationTarget=request.cid;authorizationForm=request;waiting=true;onStatusChange();

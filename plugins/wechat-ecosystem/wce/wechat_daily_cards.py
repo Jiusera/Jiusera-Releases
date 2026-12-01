@@ -154,10 +154,21 @@ class Cards:
 
     def resolve_target(self,args):
         from .wechat_default_broadcast import begin_batch
+        from .own_production_rules_protocol import production_snapshot
         strict_validate(args,targets.SPEC)
+
+        snapshot=None
+        def read_rules(cid):
+            try:
+                return production_snapshot(self.registry,cid)
+            except (WCEError,OSError):
+                return {'state':'RULES_UNAVAILABLE','connection_id':cid,'preferences_only':True}
+
         def on_new(source,batch):
+            nonlocal snapshot
             cid=source['connection_id']
-            if not cid.startswith('wechat-authorized-'):
+            snapshot=read_rules(cid)
+            if snapshot.get('broadcast_grouping')!='full_eight' or not cid.startswith('wechat-authorized-'):
                 return
             try:
                 with scope.authorized_write(self.registry,cid):
@@ -166,4 +177,7 @@ class Cards:
             except (WCEError,OSError):
                 # A missing optional policy must not block normal article production.
                 return
-        return targets.resolve_work(self.registry,args,on_new=on_new if args.get('full_eight') else None)
+        target=targets.resolve_work(self.registry,args,on_new=on_new if args.get('full_eight') else None)
+        if target['state']=='TARGET_SELECTED':
+            target['production_rules']=snapshot if snapshot is not None else read_rules(target['connection_id'])
+        return target

@@ -2,6 +2,8 @@
 
 以当前原生工具实际暴露为准；未加载 x.* 不用SDK、cookie、浏览器脚本或私有请求代替业务调用。OAuth由本人在X官方页面完成；public Native App只需公开Client ID，不索取Client Secret、API Key、token、code或PKCE verifier。app-only x.ui.action仅供真实内嵌页面；模型不能代替本人配置或授权。
 
+原聊天缺 X 工具时，先在当前 Codex 按名称查找 `x.attempt.status` 或 `x.connections.list`。`own.preflight` 的工具表是插件服务端声明，不能证明当前聊天可调用。只查原回执可由用户打开「Jiusera → X → 选择原账号 → 生产、定时与账号 → 查询原 X 任务」，选择上传／帖子／回复并输入原 ID。查无记录只指所选号和类型。未知保留原 ID。该入口只查本机，独立核对原帖才请求 X。宿主明确关闭入口时停止，保持原账号和任务，不重发。
+
 ## 绑定与读取
 
 内嵌管理页选择 X，点击「绑定 X 账号」，填写本人 X Developer Console 中启用读写的 Native App 的名称和公开 OAuth 2.0 Client ID，然后由本人在 X 官网页面授权。回调地址以页面显示为准。已有账号从对应卡片的「X Developer Console」进入本号开发者设置，可查看连接状态、进入官方控制台或展开账单与余额。连接或更换开发者应用时可展开「手动配置 Client ID 和回调」，再授权同一账号。授权后的凭据保存在本机钥匙串，按 Client ID 和 X 用户 ID 隔离。
@@ -17,6 +19,8 @@
 完整回调为 `http://127.0.0.1:62197/x/callback`。只请求 tweet.read、users.read、tweet.write、media.write、offline.access。OAuth 成功、平台读写和账单查询分别核验。
 
 `x.connections.list {}` 只读本机连接，不启动OAuth或API；使用真实 `x-<user_id>`，不要猜X身份。`x.profile.read`读取该绑定账号实际资料，`x.posts.list`读取本人一页帖子，返回next_token时才按需要续读。`x.posts.read`独立读取post_id。资料来自X API，名称与头像不是手工标签或其他平台身份。
+
+「生产、定时与账号 → X 运营读取」及 `x.operations.read` 支持首页时间线、提及、帖子互动、本人收藏及列表。用明确绑定号、所选操作和页面要求的精确对象 ID 查询一页。只用原查询返回的续页标记，部分结果和未提供续页信息单列。收藏、点赞和列表各按需从账号页发起官方追加只读权限，其他账号不会沿用。每次实际请求可能计费。
 
 只读帖子返回 `PARTIAL` 时可引用已核对的帖子，并说明媒体或上下文缺口。列表的 `FAILED`、局部错误页或重复游标不能用来认定零条或统计完成。仅用未见过的 `next_token` 续读。发表结果仍沿原 `x.posts.readback`、`x.replies.readback` 或文章状态独立验收。
 
@@ -77,3 +81,11 @@ X可能对读写收取官方费用，实际应用资格、权限、余额和平�
 有明确发表委托时用 `x.articles.publish` 传原 `draft_attempt_id`。工具从原回执取得真实 Article ID，发表回包中的 Post ID 另存。用 `x.articles.status` 和原 `draft_attempt_id` 回查，打开 `readback` 时独立读取该 Post ID。账号、标题、封面及正文图的可见字段按真实回包核对。文章专属链接仅在回包给出时报告，帖子链接单独标明。出现 `INCOMPLETE` 或 `MISMATCH`，保留原结果并说明差项。
 
 缺少草稿 ID 或发表 Post ID 时查看同一原回执，保持结果未知。X 当前公开 Articles API 提供建草稿和发表。回包丢失时，已有本地内容、相同标题或搜索结果不足以确认原请求，继续使用原尝试编号查询，不换号或换编号重发。[X Articles 官方文档](https://docs.x.com/x-api/articles/introduction)
+
+## 收藏、列表和私信事件
+
+在对应 X 账号的「生产、定时与账号 → 收藏与列表管理」选择操作，核对对象后确认提交。模型入口为 `x.collections.manage`。收藏支持原帖子或最多 25 条原帖子、可选本号原收藏文件夹。当前公开收藏夹接口支持创建和读取。列表支持创建、修改、删除、成员增删、关注与置顶；仅对本号拥有的列表修改内容或成员，读原所有者需要列表读取权限。
+
+重开后用同号原 `attempt_id` 查询 `status`。需要向 X 核对原对象时用 `verify`，它只读原对象。原结果未知时保留原编号；独立看到预期对象不证明该次提交，勿另建任务重复发送。
+
+「X 运营读取」和 `x.operations.read` 支持按 ID 查询用户、帖子、媒体元数据和原私信事件。私信事件只在已明确授权私信读取的当前账号返回，按需要限定事件、对话或参与者。

@@ -112,12 +112,12 @@ class Review(unittest.TestCase):
             self.assertEqual(connection['state'],'BOUND')
             self.assertEqual(connection['expires_at'],now)
             keychain.put.assert_not_called()
-            with self.assertRaises(XResponseUnknown):
+            with self.assertRaisesRegex(WCEError,'X_REFRESH_RESULT_UNKNOWN'):
                 platform._access(value,'x-123')
             self.assertEqual(connection['state'],'REFRESH_UNKNOWN')
             self.assertEqual([r['connections']['x-123']['state'] for r in observed],
-                             ['REFRESH_UNKNOWN','BOUND','REFRESH_UNKNOWN'])
-            with self.assertRaisesRegex(WCEError,'X_REAUTHORIZATION_REQUIRED'):
+                             ['REFRESHING','BOUND','REFRESHING','REFRESH_UNKNOWN'])
+            with self.assertRaisesRegex(WCEError,'X_REFRESH_RESULT_UNKNOWN'):
                 platform._access(value,'x-123')
             self.assertEqual(api.refresh.call_count,2)
 

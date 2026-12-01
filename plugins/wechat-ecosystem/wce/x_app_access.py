@@ -1,0 +1,90 @@
+"""App-only X credentials for the selected account's own developer app."""
+import re
+from threading import RLock
+
+from .contracts import WCEError
+from .own_connection_policy import locked
+from .own_inline_crypto import NativeCrypto
+from .x_keychain import XKeychain
+from .x_platform import fingerprint
+
+
+class AppBearerKeychain(XKeychain):
+    service = 'com.readysteadyscience.openahoy.x.application-bearer.v1'
+    label = 'Jiusera X application Bearer Token'
+
+
+class AppAccess:
+    def __init__(self, platform, *, crypto=NativeCrypto, keychain=AppBearerKeychain):
+        self.platform = platform
+        self.crypto_factory = crypto
+        self.keychain_factory = keychain
+        self.pending = None
+        self.lock = RLock()
+
+    @staticmethod
+    def scope(account):
+        if 'client_id' not in account:
+            raise WCEError('X_APP_OWN_APPLICATION_REQUIRED')
+        return fingerprint(['x-application-bearer', account['client_id']])
+
+    def token(self, account):
+        scope = self.scope(account)
+        store = self.keychain_factory()
+        with store.without_user_interaction():
+            value = store.load(scope)
+        if value is None:
+            raise WCEError('X_APP_BEARER_REQUIRED')
+        return value
+
+    def close(self):
+        with self.lock:
+            if self.pending is not None:
+                _, _, _, _, crypto, _ = self.pending
+                self.pending = None
+                crypto.close()
+
+    def panel(self, operation, connection_id, binding_revision, *, intent=None, envelope=None):
+        with locked(self.platform.root / 'connection.lock'), self.lock:
+            account = self.platform._connection(connection_id)
+            if self.platform._binding_revision(account) != binding_revision:
+                raise WCEError('X_APP_BINDING_CHANGED')
+            scope = self.scope(account)
+            owner = (connection_id, binding_revision)
+            if operation == 'APP_BEARER_STATUS':
+                try:
+                    self.token(account)
+                except WCEError as exc:
+                    if exc.code != 'X_APP_BEARER_REQUIRED':
+                        raise
+                    return {'state': 'NOT_CONFIGURED'}
+                return {'state': 'CONFIGURED_UNVERIFIED'}
+            if operation == 'APP_BEARER_BEGIN':
+                self.close()
+                crypto = self.crypto_factory()
+                purpose = 'openahoy:x:application-bearer:v1:' + scope
+                try:
+                    challenge = crypto.begin(purpose)
+                except Exception:
+                    crypto.close()
+                    raise
+                self.pending = (owner, scope, challenge['intent'], self.platform.clock() + 90, crypto, purpose)
+                return {'state': 'READY', 'purpose': purpose, 'challenge': challenge}
+            pending = self.pending
+            if pending is None or pending[:3] != (owner, scope, intent):
+                raise WCEError('X_APP_BEARER_CHALLENGE_MISMATCH')
+            if operation == 'APP_BEARER_CANCEL':
+                self.close()
+                return {'state': 'CANCELLED'}
+            _, _, _, expires, crypto, purpose = pending
+            try:
+                if self.platform.clock() >= expires:
+                    raise WCEError('X_APP_BEARER_CHALLENGE_EXPIRED')
+                actual_purpose, secret = crypto.decrypt({'intent': intent}, envelope)
+                if actual_purpose != purpose or not re.fullmatch(
+                        r'[A-Za-z0-9._~+%/=-]{1,4096}', secret.reveal_for_adapter()):
+                    raise WCEError('X_APP_BEARER_INVALID')
+                self.keychain_factory().put(scope, secret)
+                return {'state': 'CONFIGURED_UNVERIFIED'}
+            finally:
+                self.close()

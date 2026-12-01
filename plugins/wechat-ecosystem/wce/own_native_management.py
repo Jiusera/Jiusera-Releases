@@ -52,24 +52,11 @@ SCRIPT = r'''
  const accountHeader=wechatActions.parentElement;
  const wechatTabs=$('wechatWorkspaceNavigation'),wechatMain=$('wechatWorkspaceMain');
  const wechatPicker=$('wechatAccountPicker'),wechatRailToggle=$('wechatRailToggle');
- const narrowWechat=matchMedia('(max-width:699px)'),reduceWechatMotion=matchMedia('(prefers-reduced-motion: reduce)');
+ const platformAccountRail=$('platformAccountRail');
+ const platformRail=OAAccountRail(platformAccountRail,$('platformAccountRailToggle'),OAUI);
+ const wechatRail=OAAccountRail(wechatPicker,wechatRailToggle,OAUI,['展开公众号列表','收起公众号列表']);
+ const reduceWechatMotion=matchMedia('(prefers-reduced-motion: reduce)');
  let wechatFade=null,wechatSwitchIntent=0;
- function setWechatRail(expanded){
-   wechatPicker.toggleAttribute('data-expanded',expanded);
-   wechatRailToggle.setAttribute('aria-expanded',String(expanded));
-   const label=expanded?'收起公众号列表':'展开公众号列表';
-   OAUI.attr(wechatRailToggle,'aria-label',label);OAUI.attr(wechatRailToggle,'title',label);
- }
- wechatRailToggle.onclick=()=>setWechatRail(!wechatPicker.hasAttribute('data-expanded'));
- narrowWechat.addEventListener('change',()=>{setWechatRail(false);wechatRailToggle.hidden=!isWechat()||!narrowWechat.matches;});
- document.addEventListener('click',event=>{
-   if(narrowWechat.matches&&!wechatPicker.contains(event.target))setWechatRail(false);
- });
- wechatPicker.addEventListener('keydown',event=>{
-   if(event.key==='Escape'&&wechatPicker.hasAttribute('data-expanded')){
-     event.preventDefault();setWechatRail(false);wechatRailToggle.focus();
-   }
- });
  const wechatDock=OAWorkbenchDockDisclosure(document.querySelector('.wb-dock [data-wb-route=openahoy]'),wechatTabs,
    ()=>wechatTabs.querySelector('[aria-pressed=true]')||$('wechatAllAccountsTab'));
  let wasWechat=false;
@@ -106,21 +93,27 @@ SCRIPT = r'''
  const wechatPlatform='wechat_official_account';
  const xPlatform='x';
  const douyinPlatform='douyin';
- const accountRoutes=new Set([wechatPlatform,xPlatform,douyinPlatform]);
+ const xhsPlatform='xiaohongshu';
+ const accountRoutes=new Set([wechatPlatform,xPlatform,xhsPlatform,douyinPlatform]);
  let profileReadIntent=0,profileReadOwner='';
- let wechatPage='all',wechatConnection='',wechatMissing=false,xConnection='',boardEntry=null;
+ let xPage='overview',xBindingOpen=false;
+ const xPageFor=(page,connection)=>page==='capabilities'?page:!connection?'overview':page==='tools'||page==='drafts'?page:
+   ['settings','config','platform-settings','preferences'].includes(page)?'settings':'home';
+ let wechatPage='all',wechatConnection='',wechatMissing=false,platformConnection='',boardEntry=null;
  const wechatPages=['home','monitor','settings','profile','articles','article-data','media','readers','messages','comments',
    'menu','shop','coupons','stores','channels','web','operations','publish'];
  const wechatContentRoutes=['media','readers','comments','channels','operations','publish','article-data'];
  const wechatDeskRoutes=['messages','menu','shop','coupons','stores','web'];
  const isWechat=()=>view==='platform'&&activePlatform===wechatPlatform;
- const wechatAccountPage=(connection,page)=>connection?(wechatPages.includes(page)?page:'home'):'all';
+ const wechatAccountPage=(connection,page)=>page==='capabilities'?page:connection?(wechatPages.includes(page)?page:'home'):'all';
  const scopedWechat=()=>{
    if(!isWechat()||!wechatConnection)return null;
    const row=current();
    return row?.connection_id===wechatConnection?row:null;
  };
  const isXWorkspace=()=>view==='platform'&&activePlatform===xPlatform;
+ const checkingPlatform=()=>isXWorkspace()?xPage==='capabilities':isWechat()&&wechatPage==='capabilities';
+ const isAccountWorkspace=()=>view==='platform'&&(activePlatform===xPlatform||activePlatform===xhsPlatform);
  const notice=(text,error=false,...values)=>{OAUI.set($('notice'),text,...values);$('notice').className='notice'+(error?' error':'');};
  const key=row=>JSON.stringify([row.platform_id,row.connection_id]);
  const platform=id=>directory.find(p=>p.id===id);
@@ -234,7 +227,11 @@ SCRIPT = r'''
      if(target)fragment.set('view',target);
      if(accountRoutes.has(target)){
        if(connection)fragment.set('connection_id',connection);
-       if(target===wechatPlatform&&connection&&wechatPages.includes(tab)&&tab!=='home')fragment.set('tab',tab);
+       if(tab==='capabilities'&&(target===wechatPlatform||target===xPlatform))fragment.set('tab',tab);
+       else{
+         if(target===wechatPlatform&&connection&&wechatPages.includes(tab)&&tab!=='home')fragment.set('tab',tab);
+         if(target===xPlatform&&connection&&xPageFor(tab,connection)!=='home')fragment.set('tab',xPageFor(tab,connection));
+       }
      }
      url.hash=fragment.toString();
      if(url.href!==location.href)history[push?'pushState':'replaceState'](history.state,'',url);
@@ -278,7 +275,7 @@ SCRIPT = r'''
   templateConnections(){return view==='platform'&&activePlatform===id?
     rows.filter(r=>r.platform_id===id&&['BOUND','BOUND_IDLE','CONNECTED','BUSY'].includes(r.state))
       .map(r=>({connection_id:r.connection_id,name:name(r)})):[];},
-  templateTarget(){const row=current(),capture=navigationEpoch;return row&&row.platform_id===id&&(!componentOnly(row)||row.state==='BOUND_IDLE')?{connection_id:row.connection_id,name:name(row),official_profile:row.official_profile,component_grant:row.component_grant,component_only:componentOnly(row),isCurrent:()=>{const live=current();return !closed&&ready&&navigationEpoch===capture&&live&&key(live)===key(row)&&live.account_id===row.account_id&&live.binding_revision===row.binding_revision&&live.component_grant?.generation===row.component_grant?.generation;}}:null;},
+  templateTarget(){const row=current(),capture=navigationEpoch;return row&&row.platform_id===id&&(!componentOnly(row)||row.state==='BOUND_IDLE')?{connection_id:row.connection_id,binding_revision:row.binding_revision,name:name(row),official_profile:row.official_profile,component_grant:row.component_grant,component_only:componentOnly(row),isCurrent:()=>{const live=current();return !closed&&ready&&navigationEpoch===capture&&live&&key(live)===key(row)&&live.account_id===row.account_id&&live.binding_revision===row.binding_revision&&live.component_grant?.generation===row.component_grant?.generation;}}:null;},
   accountStatus(){setWechatPage('profile');},
   async templateDownload(m,getBytes,{queryOnly=false,onDispatch=()=>{}}={}){
    if(hostCapabilities.downloadFile){
@@ -324,7 +321,7 @@ SCRIPT = r'''
    }
   }
  })]));
- function dispose(){OAWorkspaceTheme.dispose();disableIMW();OAStudio.dispose();homeIntro?.close();showMedia('');studioSound.close();video.dispose();if(audioMode)audioWorkspace.close();xManagement?.dispose();xhsManagement?.dispose();projectContext?.dispose();closed=true;ready=false;for(const editor of editors.values())editor.setReady(false);
+ function dispose(){xRelations.close();OAWorkspaceTheme.dispose();disableIMW();OAStudio.dispose();homeIntro?.close();showMedia('');studioSound.close();video.dispose();if(audioMode)audioWorkspace.close();xManagement?.dispose();xhsManagement?.dispose();projectContext?.dispose();closed=true;ready=false;for(const editor of editors.values())editor.setReady(false);
    for(const p of pending.values()){clearTimeout(p.timer);p.reject(new Error('VIEW_CLOSED'));}pending.clear();
    for(const el of document.querySelectorAll('button,input,select,textarea'))el.disabled=true;
  }
@@ -414,24 +411,46 @@ SCRIPT = r'''
    $('xhsSettings').hidden=id!=='xiaohongshu';if(id==='xiaohongshu')$('unsupportedSettings').hidden=true;
    $('contextSettingsTab').setAttribute('aria-selected',String(contextOpen));$('platformSettingsTab').setAttribute('aria-selected',String(!contextOpen));
    $('projectContextPanel').hidden=!contextOpen;
+   const x=isXWorkspace(),row=x?current():null,home=Boolean(row&&xPage==='home'&&!xBindingOpen);
+   $('xHome').hidden=!home;
+   $('xOverview').hidden=!x||Boolean(platformConnection)||xBindingOpen||checkingPlatform();
+   $('xWorkspaceHome').hidden=!row||xPage==='home'||xBindingOpen||checkingPlatform();
+   $('xPlatformOverviewBack').setAttribute('aria-current',x&&!platformConnection&&!checkingPlatform()?'page':'false');
+   if(x){
+     $('settingsPanel').hidden=checkingPlatform()||!xBindingOpen&&(!row||xPage==='home');
+     syncXHome();syncXOverview();
+   } else if (isWechat()&&checkingPlatform()) {
+     $('settingsPanel').hidden=true;
+   }
+
+   syncCapabilities();
    if(contextOpen){$('wechatSettings').hidden=true;$('xSettings').hidden=true;$('xhsSettings').hidden=true;$('unsupportedSettings').hidden=true;}
    return supported;
  }
  async function selectPlatform(id,{focus,user,connection,page}){
    showMedia('');const intent=++platformEpoch;selectEpoch++;selectionIntent++;navigationEpoch++;
+   const wasWechatCheck=isWechat()&&checkingPlatform();
    closeXTools();activePlatform=id;
+   if(id===xPlatform){xPage=xPageFor(page,connection);contextOpen=false;projectContext.deactivate();}
+   else $('xHome').hidden=$('xOverview').hidden=$('xWorkspaceHome').hidden=true;
+
    accountsExpanded=user||!compactAccounts.matches;
    if(isWechat()){
      wechatPage=wechatAccountPage(connection,page);
      wechatConnection=connection;wechatMissing=false;selected='';
      contextOpen=false;projectContext.deactivate();projectContext.target(id,'',rows);
    }
-   if(isXWorkspace()){xConnection=connection;selected='';}
+   if(isAccountWorkspace()){platformRail.collapse();platformConnection=connection;selected='';}
+   if(id===wechatPlatform&&wasWechatCheck!==checkingPlatform())renderedAccounts=[];
    paintAccountHeader();renderView();renderPlatforms();await renderAccounts();if(closed||intent!==platformEpoch||view!=='platform'||activePlatform!==id)return;showSettings(id);
-   if(id==='x'&&ready&&!contextOpen)xManagement.activate();else xManagement.deactivate();
+   if(id==='x'&&ready&&current()&&xPage!=='home'&&!contextOpen&&!checkingPlatform()){
+     await xManagement.activate();
+     if(xPage==='tools'||xPage==='drafts')openXWorkspaceTools(xPage);
+   }else xManagement.deactivate();
    if(id==='xiaohongshu'&&ready&&!contextOpen)xhsManagement.activate();else xhsManagement.deactivate();
    $('xCapabilities').hidden=id!=='x';
-   if(focus)(isWechat()?$('wechatAllAccountsBack'):isXWorkspace()?$('xPlatformBack'):platformButton())?.focus({preventScroll:true});
+   if(focus&&checkingPlatform())capabilityCheck.focus();
+   else if(focus)(isWechat()?$('wechatAllAccountsBack'):isXWorkspace()&&!platformConnection?$('xPlatformOverviewBack'):isAccountWorkspace()?$('xPlatformBack'):platformButton())?.focus({preventScroll:true});
  }
  function profileImage(a,label){
    if(a?.width!==96||a.height!==96||typeof a.rgba!=='string'||a.rgba.length!==49152)return null;
@@ -572,7 +591,7 @@ SCRIPT = r'''
    };
    rebind.type='button';OAUI.set(rebind,'重新绑定');
    rebind.onclick=async event=>{
-     if(!event.isTrusted||!ready||closed||removing||refreshing||activePlatform!==row.platform_id)return;
+     if(!event.isTrusted||!ready||closed||removing||(!wechat&&refreshing)||activePlatform!==row.platform_id)return;
      menu.open=false;
      if(wechat){
        const live=rows.find(item=>key(item)===key(row)&&item.account_id===row.account_id&&item.binding_revision===row.binding_revision);
@@ -615,10 +634,19 @@ SCRIPT = r'''
    if(!wechat)bindWorkspacePopover(menu);
    return menu;
  }
- function placeWorkspacePopover(anchor,popup,{size=224,start=false,limit=Infinity,inward=false}={}){
+ function placeWorkspacePopover(anchor,popup,{size=224,start=false,limit=Infinity,inward=false,outward=false}={}){
    const box=anchor.getBoundingClientRect(),root=document.documentElement;
    const width=Math.min(size,root.clientWidth-16);
    const left=Math.max(8,Math.min(root.clientWidth-width-8,start?box.left:box.right-width));
+   if(outward){
+     const side=Math.round(box.right)+6, width=Math.min(size,root.clientWidth-side-8);
+     if(width>=92){
+       const height=Math.min(root.clientHeight-16,popup.scrollHeight+2);
+       const top=Math.min(root.clientHeight-height-8,Math.max(8,box.top));
+       Object.assign(popup.style,{width:width+'px',left:side+'px',maxHeight:height+'px',top:top+'px',bottom:'auto'});
+       return;
+     }
+   }
    if(inward){
      const height=Math.min(root.clientHeight-16,popup.scrollHeight+2);
      const top=Math.min(root.clientHeight-height-8,Math.max(8,box.top+(box.height-height)/2));
@@ -644,7 +672,7 @@ SCRIPT = r'''
        popup.setAttribute('popover','manual');
        popup.classList.add('oa-workspace-popover');
        if(!popup.matches(':popover-open'))popup.showPopover();
-       placeWorkspacePopover(anchor,popup,{inward:wechatSide.contains(anchor)});
+       placeWorkspacePopover(anchor,popup,{inward:wechatSide.contains(anchor),outward:isXWorkspace()&&platformAccountRail.contains(anchor)});
      }else unmountWorkspacePopover(popup);
    });
  }
@@ -662,6 +690,10 @@ SCRIPT = r'''
    if(!removing&&account&&isWechat())
      Array.from(accountList.children).find(el=>el.dataset.accountKey===key(account))?.querySelector('summary')?.focus();
  });
+ const confirmedWechatRemovals=new Map();
+ const sameBinding=(first,second)=>first&&second&&key(first)===key(second)&&
+   first.account_id===second.account_id&&first.binding_revision===second.binding_revision&&
+   first.component_grant?.generation===second.component_grant?.generation;
  $('accountRemoveConfirm').onclick=async event=>{
    const row=removalTarget;
    if(!event.isTrusted||!row||removing||closed||!ready||refreshing)return;
@@ -678,6 +710,10 @@ SCRIPT = r'''
      });
      const value=content(result);
      disconnected=!result.isError&&value.connection_id===row.connection_id&&value.state==='DISCONNECTED';
+     if(disconnected&&row.platform_id===wechatPlatform&&!closed){
+       confirmedWechatRemovals.set(key(row),row);
+       applyAccountRows(rows.filter(item=>!sameBinding(item,row)),lastPlatformReads);
+     }
    }catch(_){}
    finally{
      removing=false;
@@ -749,7 +785,7 @@ SCRIPT = r'''
    el.className='account';el.dataset.accountKey=id;
    if(wechatCard)el.classList.add('oa-wechat-account-card');
    pick.type='button';pick.className='account-select';
-   if(row.platform_id===wechatPlatform)OAUI.attr(pick,'aria-label',display||row.account_id||'公众号');
+   pick.setAttribute('aria-label',display||row.account_id||OAUI.format('账号资料暂不可用'));
    pick.setAttribute('aria-controls','nativeWorkspace');
    title.dataset.oaOverflow='';
    if(display)OAUI.raw(title,display);else OAUI.set(title,'账号资料暂不可用');
@@ -774,22 +810,26 @@ SCRIPT = r'''
      const requiresAction=['ACTION_REQUIRED','DISCONNECTED'].includes(row.state)||Boolean(row.error)||
        row.component_grant?.reason==='WORKSPACE_TRANSFERRED';
      if(requiresAction){state.classList.add('oa-wechat-account-warning');label.append(state);}
-     void readWechatAudience(row).then(value=>showAudience(total,value));
+     if(!checkingPlatform())void readWechatAudience(row).then(value=>showAudience(total,value));
    }else label.append(state);
    const photo=avatar(row);photo.setAttribute('aria-hidden','true');
    if(wechatCard)photo.classList.add('oa-wechat-account-avatar');
    pick.append(photo,label);
    pick.onclick=async()=>{
      if(isWechat()){
-       setWechatRail(false);
-       return openView(wechatPlatform,{user:true,connection:row.connection_id});
+       wechatRail.collapse();
+       return openView(wechatPlatform,{user:true,connection:row.connection_id,page:checkingPlatform()?'capabilities':undefined});
      }
+     if(isAccountWorkspace())platformRail.collapse();
+     if(isXWorkspace()&&checkingPlatform())return openView(xPlatform,{user:true,connection:row.connection_id,page:'capabilities'});
      const intent=++selectionIntent;
      await select(id);
      if(intent!==selectionIntent||id!==selected)return;
-     if(isXWorkspace()){
-       xConnection=row.connection_id;
-       updateAccountURL(xPlatform,xConnection);
+     if(isAccountWorkspace()){
+       const changed=platformConnection!==row.connection_id;
+       platformConnection=row.connection_id;
+       if(isXWorkspace())openXWorkspacePage('home',{push:changed,focus:true});
+       else updateAccountURL(activePlatform,platformConnection);
        paintXConnection();
      }else closeAccountNavigation({compactOnly:true,focus:true});
    };
@@ -828,12 +868,12 @@ SCRIPT = r'''
    id=target?key(target):'';
    if(id!==selected)navigationEpoch++;
    for(const editor of editors.values())editor.closeCreator();
-   selected=rows.some(row=>key(row)===id)?id:'';if(selected)selectedByPlatform.set(activePlatform,selected);
+   selected=rows.some(row=>key(row)===id)?id:'';if(selected&&activePlatform!==xPlatform)selectedByPlatform.set(activePlatform,selected);
    paintSelection();
    revealSelectedAccount();
    const row=current();
    projectContext?.target(activePlatform,row?.connection_id||'',rows);for(const editor of editors.values())editor.targetChanged?.();
-   if(staged&&accepted&&(!componentOnly(row)||row.state==='BOUND_IDLE'))void editor.loadAccountScope(row?.connection_id||'');
+   if(staged&&accepted&&!isWechat()&&!checkingPlatform()&&(!isXWorkspace()||row&&xPage!=='home'))void editor.loadAccountScope(row?.connection_id||'');
    xManagement?.setupTargetChanged();xNativePublish?.sync();
    if(activePlatform==='x')xManagement?.updateBilling();
    updateXDeveloper();
@@ -859,7 +899,7 @@ SCRIPT = r'''
      else {accountHeader.prepend(wechatBack);accountHeader.append(wechatActions);}
    }
    wechatSide.hidden=!shown;
-   const row=scopedWechat(),overview=shown&&!wechatConnection;
+   const row=scopedWechat(),overview=shown&&!wechatConnection&&!checkingPlatform();
    const accounts=rows.filter(item=>item.platform_id===wechatPlatform);
    const state=openAhoyBoard.readState(wechatPlatform);
    const allReadable=accountRead&&state!=='FAILED';
@@ -871,12 +911,12 @@ SCRIPT = r'''
    const contentRoute=row&&wechatContentRoutes.includes(wechatPage)&&!managedComments;
    const deskRoute=row&&(wechatDeskRoutes.includes(wechatPage)||managedComments);
    const componentConfigured=component&&row.state==='BOUND_IDLE';
-   $('wechatComponentAccessNotice').hidden=!component||profile||articles||home||deskRoute||wechatPage==='article-data'&&componentConfigured||
+   $('wechatComponentAccessNotice').hidden=checkingPlatform()||!component||profile||articles||home||deskRoute||wechatPage==='article-data'&&componentConfigured||
      ((configs||wechatPage==='media')&&componentConfigured);
    document.body.classList.toggle('oa-wechat-view',shown);
    document.body.classList.toggle('oa-wechat-overview',overview);
    $('wechatWorkspaceBack').hidden=!shown;
-   wechatPicker.hidden=!shown;wechatRailToggle.hidden=!shown||!narrowWechat.matches;
+   wechatPicker.hidden=!shown;wechatRail.show(shown);
    $('wechatAllAccountsBack').setAttribute('aria-current',overview?'page':'false');
    $('wechatAllAccountsTab').setAttribute('aria-pressed',String(overview));
    syncWechatDockAccount();
@@ -902,6 +942,8 @@ SCRIPT = r'''
    accountDesk.target(deskRoute?row:null,deskRoute?wechatPage:'');
    const activeEditor=editors.get(wechatPlatform);
    if(shown)activeEditor.showDesk(contentRoute?wechatPage:'');
+   if(configs&&ready&&initializedEditors.has(wechatPlatform)&&(!component||componentConfigured))
+     void activeEditor.loadAccountScope(row.connection_id);
    if(contentRoute)accountDesk.nav(wechatPage,$('wechatInlineDeskNavigation'));
    articleReader.target(articles?row:null);
    if(profile)paintOfficialProfile();
@@ -913,7 +955,7 @@ SCRIPT = r'''
      if(owner)void refreshWechatProfile();
    }
    syncAuthorizedDrafts(profile?row:null);
-   targetAnalytics();
+   targetAnalytics();syncCapabilities();
  }
  function setWechatPage(page,{rules=false,push=false}={}){
    if(!scopedWechat()||!wechatPages.includes(page))return;
@@ -928,7 +970,7 @@ SCRIPT = r'''
    setWechatPage('articles');void articleReader.openPublished(id,index,managed);
  });
  const accountDesk=OAWechatAccountDesk(tool,openXLink,setWechatPage);
- const openWechatOverview=()=>{setWechatRail(false);return openView(wechatPlatform,{user:true,focus:true});};
+ const openWechatOverview=()=>{wechatRail.collapse();return openView(wechatPlatform,{user:true,focus:true});};
  const wechatOverview=OAWechatOverview(tool,readAnalytics,readWechatAudience,name,async(row,page,article)=>{
    if(!isWechat()||wechatConnection||!rows.some(item=>key(item)===key(row)&&item.binding_revision===row.binding_revision&&
       item.component_grant?.generation===row.component_grant?.generation&&item.component_grant?.state===row.component_grant?.state))return;
@@ -1084,6 +1126,7 @@ SCRIPT = r'''
    paintAccountHeader();
    const row=current();
    openAhoyBoard.paintAccountEvidence($('xAccountEvidence'),isXWorkspace()?row:null);
+   if(isXWorkspace()){syncXHome();syncXOverview();}
    $('selectedAccount').replaceChildren();
    if(row){const line=document.createElement('p');line.className='account-id';line.textContent=typeof row.account_id==='string'?(platform(row.platform_id)?.account_id_label||'账号标识')+' '+row.account_id:'账号资料暂不可用';$('selectedAccount').append(line);}
    else{const p=document.createElement('p');OAUI.set(p,'选择一个账号，查看所属平台与设置。');$('selectedAccount').append(p);}
@@ -1093,20 +1136,29 @@ SCRIPT = r'''
    $('wechatAccountMissing').hidden=!(isWechat()&&wechatMissing);
  }
  function paintXConnection(){
-   $('xAccountMissing').hidden=!(isXWorkspace()&&accountRead&&xConnection&&
-      openAhoyBoard.readState(xPlatform)!=='FAILED'&&
-      !rows.some(row=>row.platform_id===xPlatform&&row.connection_id===xConnection));
+   xRelations.sync();
+   const missing=isAccountWorkspace()&&accountRead&&platformConnection&&
+      openAhoyBoard.readState(activePlatform)!=='FAILED'&&
+      !rows.some(item=>item.platform_id===activePlatform&&item.connection_id===platformConnection);
+   $('xAccountMissing').hidden=!missing;
+   if(missing)OAUI.set($('xAccountMissing'),activePlatform===xPlatform?
+      '此 X 连接当前不可用。请选择其他账号，或刷新连接状态。':
+      '此小红书连接当前不可用。请选择其他账号，或刷新连接状态。');
  }
  function paintAccountHeader(){
    const row=current(),p=platform(activePlatform),label=platformName(activePlatform);
-   const title=$('pageTitle'),caption=$('accountCaption');
+   const title=$('pageTitle'),caption=$('accountCaption'),identity=$('xAccountHeaderAvatar');
+   identity.hidden=row?.platform_id!==xPlatform;
+   if(identity.hidden)identity.replaceChildren();
+   else identity.replaceChildren(avatar(row));
    caption.hidden=!row;
-   $('accountTools').hidden=!row||activePlatform!=='wechat_official_account';
+   $('accountTools').hidden=!row||activePlatform!=='wechat_official_account'||checkingPlatform();
    if(row){
      const display=row.recovery?row.label:name(row);
      if(display)OAUI.raw(title,display);else OAUI.set(title,'账号资料暂不可用');
      const state=row.platform_id===xPlatform?openAhoyBoard.connectionState(row)[0]:accountState(row);
-     const parts=[label?OAUI.message(label):p?.name||'',OAUI.message(state)];
+     const parts=[label?OAUI.message(label):p?.name||''];
+     if(row.platform_id!==xPlatform||xPage!=='home')parts.push(OAUI.message(state));
      if(row.platform_id==='x'&&row.username)parts.push('@'+row.username);
      OAUI.set(caption,'{0}',parts);
    }else if(label)OAUI.set(title,label);
@@ -1131,12 +1183,17 @@ SCRIPT = r'''
      if(addWechatAccount.parentElement!==accountList)accountList.append(addWechatAccount);
      if(addWasFocused) addWechatAccount.focus({preventScroll:true});
    }else addWechatAccount.remove();
-   if((isWechat()||isXWorkspace())&&!visible.length){
+   const emptyNotice=$('platformAccountEmpty');
+   emptyNotice.hidden=!(isAccountWorkspace()&&!visible.length);
+   if((isWechat()||isAccountWorkspace())&&!visible.length){
      const empty=accountList.querySelector('.empty');
      const state=openAhoyBoard.readState(activePlatform);
-     OAUI.set(empty,state==='FAILED'?'账号读取失败':accountRead?'尚未绑定账号':'正在读取账号…');
+     const label=state==='FAILED'?'账号读取失败':accountRead?'尚未绑定账号':'正在读取账号…';
+     OAUI.set(empty,label);
+     if(!emptyNotice.hidden)OAUI.set(emptyNotice,label);
    }
    $('accountCount').textContent=String(visible.length);
+   syncCapabilities();
    if(preserveSelection&&pendingSelection?.platform===activePlatform){
      paintSelection();buttons();return;
    }
@@ -1144,13 +1201,9 @@ SCRIPT = r'''
      const requested=wechatConnection&&visible.find(row=>row.connection_id===wechatConnection);
      if(requested){
        if(selected!==key(requested))await select(key(requested));
-       else {
-         paintSelection();
-         if(initializedEditors.has(wechatPlatform)&&(!componentOnly(requested)||requested.state==='BOUND_IDLE'))
-           void editors.get(wechatPlatform)?.loadAccountScope(requested.connection_id);
-       }
+       else paintSelection();
      }else{
-       if(wechatConnection&&accountRead&&openAhoyBoard.readState(wechatPlatform)!=='FAILED'){
+       if(wechatConnection&&accountRead&&openAhoyBoard.readState(wechatPlatform)!=='FAILED'&&!checkingPlatform()){
          wechatMissing=true;wechatConnection='';wechatPage='all';
          if(routeFromURL()===wechatPlatform)updateAccountURL(wechatPlatform);
        }
@@ -1162,19 +1215,23 @@ SCRIPT = r'''
      }
      buttons();return;
    }
-   const requestedConnection=isXWorkspace()?xConnection:'';
+   if(isXWorkspace()&&!platformConnection){
+     paintSelection();updateXDeveloper();buttons();return;
+   }
+   const requestedConnection=isAccountWorkspace()?platformConnection:'';
    if(requestedConnection){
      const requested=visible.find(row=>row.connection_id===requestedConnection);
      const requestedKey=requested?key(requested):'';
      if(!preserveSelection||selected!==requestedKey||!requested){
        await select(requestedKey);
+       if(isXWorkspace())showSettings(xPlatform);
        return;
      }
    }
    if(preserveSelection&&visible.some(row=>key(row)===selected)){
      paintSelection();
      const row=current();
-     if(initializedEditors.has(activePlatform)&&(!componentOnly(row)||row.state==='BOUND_IDLE'))void editors.get(activePlatform)?.loadAccountScope(row.connection_id);
+     if(!checkingPlatform()&&initializedEditors.has(activePlatform)&&(!componentOnly(row)||row.state==='BOUND_IDLE'))void editors.get(activePlatform)?.loadAccountScope(row.connection_id);
      updateXDeveloper();buttons();return;
    }
    const prior=selectedByPlatform.get(activePlatform);
@@ -1199,7 +1256,7 @@ SCRIPT = r'''
    if(focus)platformButton()?.focus();
  }
  function syncAccountNavigation(){
-   if(isWechat()||isXWorkspace()){
+   if(isWechat()||isAccountWorkspace()){
      unmountWorkspacePopover(accountPanel);
      accountPanel.hidden=$('nativeWorkspace').hidden;
      return;
@@ -1229,8 +1286,13 @@ SCRIPT = r'''
  }
  function renderPlatforms(){
    unmountWorkspacePopover(accountPanel);
-   if(isWechat()||isXWorkspace()){
-     const picker=$(isWechat()?'wechatAccountPicker':'xAccountPicker');
+   if(isWechat()||isAccountWorkspace()){
+     const picker=isWechat()?wechatPicker:platformAccountRail;
+     if(!isWechat()){
+       $('xPlatformOverviewBack').hidden=!isXWorkspace();
+       $('platformAccountRailName').hidden=isXWorkspace();
+       if(!isXWorkspace())OAPlatformBranding.decorate($('platformAccountRailName'),activePlatform,platformName(activePlatform),OAUI);
+     }
      if(accountPanel.parentElement!==picker)picker.append(accountPanel);
      platformNavigation.replaceChildren();
      syncAccountNavigation();
@@ -1267,6 +1329,24 @@ SCRIPT = r'''
    syncAccountNavigation();
  }
  let refreshTask=null;
+ let lastPlatformReads;
+ function applyAccountRows(next,platformReads,directoryChanged=false){
+   const previous=new Map(rows.map(row=>[key(row),row]));
+   rows=next.filter(row=>row.state!=='DISCONNECTED'&&!sameBinding(row,confirmedWechatRemovals.get(key(row)))).map(row=>{
+     const old=previous.get(key(row));
+     return JSON.stringify(old)===JSON.stringify(row)?old:row;
+   });
+   accountRead=true;newsSources.accountsChanged();
+   workbench.paintAccounts(rows,directory,platformReads);
+   openAhoyBoard.update(directory,rows,platformReads);
+   if(directoryChanged){renderPlatforms();if(view==='platform')showSettings(activePlatform);}
+   for(const [id,editor]of editors){
+     const own=rows.filter(row=>row.platform_id===id);
+     editor.accounts(own,new Map(own.map(row=>[row.connection_id,name(row)])));
+   }
+   prepareEditors();
+   if(view==='platform')void renderAccounts({preserveSelection:true});
+ }
  function refresh({afterWrite=false}={}){
    if(!ready||closed||launching)return Promise.resolve();
    if(refreshTask)return afterWrite?refreshTask.then(()=>refresh()):refreshTask;
@@ -1292,21 +1372,8 @@ SCRIPT = r'''
      if(!Array.isArray(value.connections)||value.connections.some(row=>!row||typeof row.platform_id!=='string'||typeof row.connection_id!=='string'||(row.account_id!==undefined&&typeof row.account_id!=='string')||typeof row.state!=='string')||new Set(value.connections.map(key)).size!==value.connections.length)throw new Error('MANAGEMENT_INVALID_SNAPSHOT');
      const directoryChanged=JSON.stringify(directory)!==JSON.stringify(value.platforms);
      directory=value.platforms;
-     const previous=new Map(rows.map(row=>[key(row),row]));
-     rows=value.connections.filter(row=>row.state!=='DISCONNECTED').map(row=>{
-       const old=previous.get(key(row));
-       return JSON.stringify(old)===JSON.stringify(row)?old:row;
-     });
-     accountRead=true;newsSources.accountsChanged();
-     workbench.paintAccounts(rows,directory,value.platform_reads);
-     openAhoyBoard.update(directory,rows,value.platform_reads);
-     if(directoryChanged){renderPlatforms();if(view==='platform')showSettings(activePlatform);}
-     for(const [id,editor]of editors){
-       const own=rows.filter(row=>row.platform_id===id);
-       editor.accounts(own,new Map(own.map(row=>[row.connection_id,name(row)])));
-     }
-     prepareEditors();
-     if(view==='platform')void renderAccounts({preserveSelection:true});
+     lastPlatformReads=value.platform_reads;
+     applyAccountRows(value.connections,lastPlatformReads,directoryChanged);
      OAUI.set($('homeStatus'),'');
      if(sameView()){
        const visible=visibleRows(rows),attention=visible.filter(row=>row.state==='ACTION_REQUIRED').length;
@@ -1338,7 +1405,7 @@ SCRIPT = r'''
   if(!hostCapabilities.openLinks)throw new Error('HOST_OPEN_LINK_UNAVAILABLE');const result=await rpc('ui/open-link',{url});if(!result||result.isError)throw new Error('HOST_OPEN_LINK_FAILED');return result;
  }
  const xNativePublish=OAXNativePublish(tool,current,openXLink,OAUI);
- xManagement=OAXManagement.mount((operation,args)=>tool('x.ui.action',{operation,arguments:args}),openXLink,async(cid,original)=>{await refresh({afterWrite:true});if(!closed&&original?.platform==='x'&&activePlatform==='x'&&original.epoch===platformEpoch&&original.intent===selectionIntent){const row=rows.find(r=>r.platform_id==='x'&&r.connection_id===cid);if(row)await select(key(row));}},{captureSelection:()=>({platform:activePlatform,epoch:platformEpoch,intent:selectionIntent}),selectedAccount:()=>current()?.platform_id==='x'?current().connection_id:null,sendChatRequest,canSendChatRequest:()=>!!hostCapabilities.message?.text,onStatusChange:updateXDeveloper});
+ xManagement=OAXManagement.mount((operation,args)=>tool('x.ui.action',{operation,arguments:args}),openXLink,async(cid,original)=>{await refresh({afterWrite:true});if(!closed&&original?.platform==='x'&&activePlatform==='x'&&original.epoch===platformEpoch&&original.intent===selectionIntent){const row=rows.find(r=>r.platform_id==='x'&&r.connection_id===cid);if(row&&platformConnection===cid)await select(key(row));}},{captureSelection:()=>({platform:activePlatform,epoch:platformEpoch,intent:selectionIntent}),selectedAccount:()=>current()?.platform_id==='x'?current().connection_id:null,sendChatRequest,canSendChatRequest:()=>!!hostCapabilities.message?.text,onStatusChange:updateXDeveloper});
  xhsManagement=OAXHSManagement.mount((operation,args)=>tool('xhs.ui.action',{operation,...args}),()=>refresh({afterWrite:true}),()=>current()?.platform_id==='xiaohongshu'?current().connection_id:null,buttons);
  projectContext=OAProjectContext.mount(async(operation,args)=>{
    if(args?.platform_id&&args.connection_id&&!rows.some(row=>
@@ -1380,17 +1447,384 @@ SCRIPT = r'''
   }});
  document.querySelectorAll('[data-workspace-project]').forEach(button=>button.addEventListener('click',()=>$('contextSettingsTab').click()));
  let xToolsOrigin=null;
- $('xWorkspaceTools').onclick=()=>{
-   closeXTools();xToolsOrigin=$('xWorkspaceTools');document.body.classList.add('oa-x-tools');$('xWorkspaceBack').focus();
+ let xOverviewScope=null,xOverviewRun=0;
+ function syncXOverview(){
+   const overview=$('xOverview');
+   if(overview.hidden||!isXWorkspace()){
+     if(xOverviewScope!==null){xOverviewScope=null;xOverviewRun++;}
+     return;
+   }
+   const read=openAhoyBoard.readState(xPlatform);
+   const local=rows.filter(row=>row.platform_id===xPlatform&&row.connection_id!=='x-unavailable');
+   const available=new Map(local.filter(row=>row.state==='BOUND_IDLE').map(row=>[row.connection_id,row]));
+   const scope=JSON.stringify([read,accountRead,local.map(row=>[row.connection_id,row.binding_revision,row.state])]);
+   if(scope===xOverviewScope)return;
+   xOverviewScope=scope;const run=++xOverviewRun;
+   const items=$('xOverviewPostRows'),count=$('xOverviewReceiptCount'),status=$('xOverviewStatus');
+   items.replaceChildren();count.textContent='—';
+   if(!accountRead||read==='FAILED'){
+     OAUI.set($('xOverviewAccountCount'),read==='FAILED'?'账号数暂缺':'正在读取账号…');
+     OAUI.set(status,read==='FAILED'?'账号读取失败，暂无法汇总。':'');
+     return;
+   }
+   OAUI.set($('xOverviewAccountCount'),'{0} 个 X 账号',local.length);
+   if(!available.size){
+     OAUI.set(status,local.length?'当前没有可读取本机回执的 X 账号。':'绑定 X 账号后可在这里查看本机发布回执。');
+     return;
+   }
+   OAUI.set(status,'正在读取本机发布回执…');
+   const valid=()=>run===xOverviewRun&&isXWorkspace()&&!overview.hidden;
+   void xPanelRead('HOME_LOCAL_OVERVIEW',{}).then(result=>{
+     if(!valid())return;
+     if(result.state!=='OBSERVED'||!Array.isArray(result.items))throw new Error('X_OVERVIEW_RESPONSE_INVALID');
+     const lines=[];
+     for(const post of result.items){
+       const row=available.get(post.connection_id);
+       if(!row||row.binding_revision!==post.binding_revision||!/^\d{1,19}$/.test(post.id||''))continue;
+       const item=document.createElement('li'),owner=document.createElement('p'),excerpt=document.createElement('p');
+       const link=document.createElement('button');
+       OAUI.raw(owner,[name(row),row.username?'@'+row.username:''].filter(Boolean).join(' · '));
+       OAUI.raw(excerpt,post.text||'');if(!post.text)OAUI.set(excerpt,'帖子正文暂无本机记录。');
+       link.type='button';OAUI.set(link,'打开原帖');
+       link.onclick=event=>{
+         if(!event.isTrusted||!valid())return;
+         const handle=/^[A-Za-z0-9_]{1,15}$/.test(row.username||'')?row.username:null;
+         void openXLink('https://x.com/'+(handle?handle+'/status/':'i/web/status/')+post.id)
+           .catch(()=>{if(valid())OAUI.set(status,'当前宿主无法打开原帖。');});
+       };
+       item.append(owner,excerpt,link);lines.push(item);
+     }
+     items.replaceChildren(...lines);count.textContent=String(lines.length);
+     OAUI.set(status,lines.length?'来源为本机发布回执。':'本机暂无可显示的发布回执。');
+   }).catch(()=>{if(valid())OAUI.set(status,'本机发布回执暂时不可读。');});
+ }
+
+ let xHomeScope='',xHomeRun=0,xHomeRemote=0;
+ const xHomePostRows=$('xHomePostRows'),xHomePostsState=$('xHomePostsState'),xHomeLoad=$('xHomeLoad');
+ const xHomeAuthText={REFRESH_DUE:'已绑定，下次使用时自动续期',REFRESHING:'已绑定，正在续期',
+   REFRESH_UNKNOWN:'续期结果待核，原任务仍可查询。',ACTION_REQUIRED:'原授权不可用，需要重新授权。',
+   RECORDED:''};
+ function xHomeAccount(){
+   const row=isXWorkspace()&&!$('xHome').hidden?current():null;
+   return row&&['BOUND_IDLE','ACTION_REQUIRED'].includes(row.state)&&/^[a-f0-9]{64}$/.test(row.binding_revision||'')?row:null;
+ }
+ const xHomeKey=row=>row?JSON.stringify([row.connection_id,row.binding_revision]):'';
+ const xHomeCanRead=row=>row?.state==='BOUND_IDLE'&&row.authorization?.state!=='REFRESH_UNKNOWN';
+ function xHomeTime(value){
+   const stamp=Number.isFinite(value)?new Date(value*1000):typeof value==='string'?new Date(value):null;
+   return stamp&&Number.isFinite(stamp.getTime())?new Intl.DateTimeFormat(undefined,
+     {dateStyle:'medium',timeStyle:'short'}).format(stamp):'';
+ }
+ function xHomeOpenOriginal(row,original){
+   if(xHomeKey(xHomeAccount())!==xHomeKey(row))return;
+   openXWorkspacePage('tools');
+   xNativePublish.openOriginal(original);
+ }
+ function xHomeIdentity(row,profile=row){
+   const holder=$('xAccountHeaderAvatar');
+   holder.replaceChildren(avatar({...row,profile_image_url:profile.profile_image_url||row.profile_image_url}));
+   if(typeof profile.name==='string'&&profile.name)OAUI.raw($('pageTitle'),profile.name);
+   if(profile.username)OAUI.raw($('accountCaption'),'X · @'+profile.username);
+   const count=profile.followers_count;
+   const eligible=Number.isSafeInteger(count)&&count>=0;
+   OAUI.raw($('xHomeFollowerNumber'),eligible?new Intl.NumberFormat().format(count):'—');
+   OAUI.set($('xHomeFollowerStatus'),eligible?'':Number.isFinite(profile.read_at)?'X 未返回数量':'未读取');
+ }
+ function xHomePending(attempts,row){
+   const list=$('xHomePendingRows');
+   list.replaceChildren();
+   const states={REJECTED:'X 已明确拒绝',RESULT_UNKNOWN:'结果未知，只查原任务',RUNNING:'正在制作',
+     UNKNOWN:'定时结果未知，只查原任务',FAILED:'定时未完成'};
+   for(const attempt of attempts){
+     const title=states[attempt.state];
+     if(!title||!/^[A-Za-z0-9_-]{1,128}$/.test(attempt.attempt_id||''))continue;
+     const item=document.createElement('li'),button=document.createElement('button');
+     button.type='button';button.className='quiet';
+     OAUI.set(button,title);
+     button.title=attempt.attempt_id;
+     button.disabled=row.state!=='BOUND_IDLE';
+     button.onclick=event=>{if(event.isTrusted)xHomeOpenOriginal(row,{connection_id:row.connection_id,
+       post_attempt_id:attempt.attempt_id,upload_attempt_id:attempt.upload_attempt_id});};
+     item.append(button);
+     const detail=document.createElement('small');
+     OAUI.raw(detail,xHomeTime(attempt.recorded_at));
+     if(detail.textContent)item.append(detail);
+     list.append(item);
+   }
+   $('xHomePendingNotice').hidden=!list.children.length;
+   OAUI.set($('xHomePendingState'),list.children.length?'本机任务及发帖回执':'');
+ }
+ function xHomeMediaURL(value){
+   if(typeof value!=='string'||value.length>1024)return '';
+   try{
+     const url=new URL(value),keys=[...url.searchParams.keys()];
+     if(url.origin==='https://pbs.twimg.com'&&!url.username&&!url.password&&!url.hash&&
+        /^\/(?:media|ext_tw_video_thumb|amplify_video_thumb|tweet_video_thumb)\/[A-Za-z0-9_./-]+$/.test(url.pathname)&&
+        keys.every(key=>['format','name'].includes(key)&&/^[A-Za-z0-9_]+$/.test(url.searchParams.get(key))))return url.href;
+   }catch(_){}
+   return '';
+ }
+ function xHomePosts(items,row,local,media=[]){
+   const fragment=document.createDocumentFragment();
+   const entries=items.slice(0,6).filter(post=>/^[0-9]{1,19}$/.test(post?.id||''));
+   const metrics=post=>{
+     const m=post.public_metrics||{};
+     return [[m.like_count,'赞 {0}'],[m.repost_count??m.retweet_count,'转发 {0}'],
+       [m.reply_count,'回复 {0}'],[m.quote_count,'引用 {0}']]
+       .filter(([count])=>Number.isSafeInteger(count)&&count>=0);
+   };
+   const scored=local?[]:entries.filter(post=>post.post_kind==='original'&&
+     Number.isSafeInteger(post.public_metrics?.like_count)&&post.public_metrics.like_count>=0);
+   const featured=scored.reduce((best,post)=>!best||post.public_metrics.like_count>best.public_metrics.like_count?post:best,null)||entries[0];
+   const sorted=entries.length?[featured,...entries.filter(post=>post!==featured)]:[];
+   const images=new Map();
+   for(const item of media){
+     if(typeof item?.media_key!=='string'||images.has(item.media_key))continue;
+     const image=xHomeMediaURL(item.type==='photo'?item.url:item.preview_image_url);
+     if(image)images.set(item.media_key,image);
+   }
+   for(const post of sorted){
+     const li=document.createElement('li'),body=document.createElement('div'),text=document.createElement('p'),meta=document.createElement('small');
+     body.className='x-post-body';
+     if(post===featured)li.classList.add('x-post-featured');
+     const image=(Array.isArray(post.attachments?.media_keys)?post.attachments.media_keys:[]).map(key=>images.get(key)).find(Boolean);
+     if(image){
+       const img=document.createElement('img');img.className='x-post-image';img.alt=OAUI.format('原帖配图');
+       img.referrerPolicy='no-referrer';img.loading=post===featured?'eager':'lazy';
+       img.addEventListener('error',()=>img.remove(),{once:true});img.src=image;li.append(img);
+     }
+     if(post===featured&&!local&&scored.length){
+       const rank=document.createElement('span');rank.className='x-post-rank';
+       OAUI.set(rank,'近期点赞最多');body.append(rank);
+     }
+     const relation={retweeted:'转发',quoted:'引用',replied_to:'回复'}[post.post_kind];
+     if(relation){
+       const label=document.createElement('small');OAUI.set(label,relation);body.append(label);
+     }
+     if(typeof post.text==='string'&&post.text)OAUI.raw(text,post.text);
+     else OAUI.set(text,local?'此回执没有保存帖文。':'X 未返回帖文。');
+     const date=xHomeTime(local?post.recorded_at:post.created_at),counts=local?[]:metrics(post);
+     OAUI.raw(meta,[date,local?OAUI.format(post.readback_matched?'本机回执 · 已独立读回':'本机发布回执'):'',
+       ...counts.map(([count,label])=>OAUI.format(label,[count]))].filter(Boolean).join(' · '));
+     const link=document.createElement('button');link.type='button';link.className='quiet';
+     OAUI.set(link,'打开原帖');link.onclick=event=>{
+       if(event.isTrusted&&xHomeKey(xHomeAccount())===xHomeKey(row)){
+         const target=/^[A-Za-z0-9_]{1,15}$/.test(row.username||'')?row.username:'i/web';
+         void openXLink('https://x.com/'+target+'/status/'+post.id).catch(()=>OAUI.set(xHomePostsState,'当前宿主无法打开原帖。'));
+       }
+     };
+     body.append(text,meta,link);li.append(body);fragment.append(li);
+   }
+   xHomePostRows.replaceChildren(fragment);
+   return {sample:entries.length,compared:scored.length};
+ }
+ function xHomeShowFeed(feed,row,cached){
+   const count=xHomePosts(feed.items,row,false,Array.isArray(feed.media)?feed.media:[]);
+   OAUI.raw(xHomePostsState,[
+     count.sample?OAUI.format('最近取回 {0} 条',[count.sample]):OAUI.format('X 确认当前列表为空。'),
+     feed.page_state==='PARTIAL'?OAUI.format('部分结果'):'',
+     count.compared?OAUI.format('按 {0} 条本号原创的实测点赞数比较',[count.compared]):'',
+     xHomeTime(feed.observed_at)?OAUI.format(cached?'X 上次读取 {0}':'X 最近读取 {0}',[xHomeTime(feed.observed_at)]):''
+   ].filter(Boolean).join(' · '));
+ }
+ function syncXHome(){
+   const row=xHomeAccount(),id=xHomeKey(row);
+   OAUI.set($('xHomeAuthorization'),row?xHomeAuthText[row.authorization?.state]??'OAuth 状态待核验':'');
+   for(const key of ['xHomeTools','xHomeSchedule','xHomeSettings'])$(key).disabled=!row;
+   $('xHomeDraft').disabled=!xHomeCanRead(row);
+   if(id===xHomeScope)return;
+   xHomeScope=id;
+   if(row)xHomeIdentity(row);
+   else OAUI.raw($('xHomeFollowerNumber'),'—');
+   $('xHomeScheduleNotice').hidden=true;$('xHomePendingNotice').hidden=true;
+   const run=++xHomeRun,remote=xHomeRemote;
+   xHomeLoad.disabled=!xHomeCanRead(row);xHomePostRows.replaceChildren();$('xHomePendingRows').replaceChildren();
+   OAUI.set($('xHomeScheduleState'),row?'正在读取本号定时记录…':'');
+   OAUI.set($('xHomePendingState'),row?'正在读取本机任务回执…':'');
+   if(!row){OAUI.set(xHomePostsState,'绑定或选择一个已连接的 X 账号后查看。');return;}
+   OAUI.set(xHomePostsState,'正在读取本机发布回执…');
+   const current=()=>run===xHomeRun&&xHomeKey(xHomeAccount())===id;
+   let attempts=[],scheduled=null,hasAttempts=false;
+   const updatePending=()=>{
+     if(!current()||!hasAttempts&&!scheduled)return;
+     const found=scheduled&&['RUNNING','UNKNOWN','FAILED'].includes(scheduled.state)
+       &&!attempts.some(row=>row.attempt_id===scheduled.post_attempt_id)?[{
+       state:scheduled.state,attempt_id:scheduled.post_attempt_id,upload_attempt_id:scheduled.upload_attempt_id,
+       recorded_at:scheduled.started_at}]:[];
+     xHomePending([...found,...attempts],row);
+   };
+   void xPanelRead('HOME_LOCAL_POSTS',{connection_id:row.connection_id,binding_revision:row.binding_revision}).then(result=>{
+     if(!current())return;
+     if(result.connection_id!==row.connection_id||result.binding_revision!==row.binding_revision||!Array.isArray(result.items))
+       throw Error('X_HOME_BINDING_CHANGED');
+     attempts=Array.isArray(result.attempts)?result.attempts:[];
+     hasAttempts=true;updatePending();
+     if(remote!==xHomeRemote)return;
+     if(result.profile?.id===row.account_id)xHomeIdentity(row,result.profile);
+     if(Array.isArray(result.home_feed?.items))xHomeShowFeed(result.home_feed,row,true);
+     else {
+       xHomePosts(result.items,row,true);
+       OAUI.set(xHomePostsState,result.items.length?'本机发布回执':'本机暂无本号发帖回执。');
+     }
+   }).catch(()=>{if(current()){
+     if(remote===xHomeRemote)OAUI.set(xHomePostsState,'本机回执暂时不可读，可以从 X 查询本号帖子。');
+     OAUI.set($('xHomePendingState'),'本机发帖回执暂不可读。');
+   }});
+   void tool('wce.ui.projects.action',{operation:'SCHEDULE_READ',arguments:{connection_id:row.connection_id}}).then(value=>{
+     if(!current())return;
+     const result=content(value);
+     if(result?.connection_id!==row.connection_id||!Array.isArray(result.tasks))throw Error('X_SCHEDULE_READ_UNAVAILABLE');
+     scheduled=result.last_run;updatePending();
+     const states={ACTIVE:'已观察到启用',PAUSED:'已观察到暂停',UNKNOWN:'宿主状态待核',FAILED:'最近核对失败',PENDING:'等待宿主确认'};
+     const observed=result.observed,summary=result.pending?'有原定时请求待查'
+       :states[observed?.status]||(result.config?'时段已保存，启用状态待核':'');
+     $('xHomeScheduleNotice').hidden=!summary;
+     const next=result.tasks.filter(task=>task.status==='ACTIVE'&&xHomeTime(task.next_run_at))
+       .map(task=>Date.parse(task.next_run_at)).sort((a,b)=>a-b)[0];
+     OAUI.raw($('xHomeScheduleState'),[OAUI.format(summary),
+       Number.isFinite(next)?OAUI.format('已记录的下次运行 {0}',[xHomeTime(next/1000)]):'',
+       observed?.checked_at&&xHomeTime(observed.checked_at)?OAUI.format('Codex 宿主记录 · 最近核对 {0}',[xHomeTime(observed.checked_at)]):'']
+       .filter(Boolean).join(' · '));
+   }).catch(()=>{if(current())OAUI.set($('xHomeScheduleState'),'本号定时记录暂不可读。');});
+ }
+ xHomeLoad.onclick=async event=>{
+   const row=xHomeAccount(),scope=xHomeKey(row);
+   if(!event.isTrusted||!xHomeCanRead(row)||xHomeLoad.disabled)return;
+   const run=++xHomeRemote,nav=xHomeRun;
+   let authBlocked=false;
+   const current=()=>run===xHomeRemote&&nav===xHomeRun&&xHomeKey(xHomeAccount())===scope;
+   xHomeLoad.disabled=true;
+   OAUI.set(xHomePostsState,'正在从 X 查询本号帖子…');
+   try{
+     const [profile,feed]=await Promise.allSettled(['x.profile.read','x.posts.list'].map(tool=>
+       xPanelRead('RECOVERY',{tool,arguments:{connection_id:row.connection_id}})));
+     if(!current())return;
+     if(profile.status==='fulfilled'&&profile.value.connection_id===row.connection_id&&
+       profile.value.result?.id===row.account_id)xHomeIdentity(row,profile.value.result);
+     else OAUI.set($('xHomeFollowerStatus'),'本次未读到关注者');
+     if(feed.status==='rejected')throw feed.reason;
+     const result=feed.value;
+     if(result.connection_id!==row.connection_id||!Array.isArray(result.home_feed?.items)||result.state==='FAILED')
+       throw Error('X_HOME_READ_INCOMPLETE');
+     OAUI.set($('xHomeAuthorization'),'');
+     xHomeShowFeed(result.home_feed,row,false);
+   }catch(error){
+     if(!current())return;
+     const labels={X_READ_RATE_LIMITED:'X 限制了查询频率，请稍后再试。',X_READ_QUOTA_EXCEEDED:'X 应用额度不足，请查看账单。',
+       X_READ_PERMISSION_DENIED:'X 拒绝读取本号帖子，请检查授权。',X_REAUTHORIZATION_REQUIRED:'需重新授权本号才能读取 X。',
+       X_REFRESH_RESULT_UNKNOWN:'本号续期结果待核，已保留本机回执。',X_REFRESH_NOT_SENT:'本号续期请求未送达，可重新读取。',
+       X_HTTP_429:'X 限流，稍后可重新读取本号。'};
+     OAUI.set(xHomePostsState,labels[error.message]||'X 未确认最新帖子，已保留现有列表。');
+     const blocked={X_REFRESH_RESULT_UNKNOWN:'REFRESH_UNKNOWN',X_REAUTHORIZATION_REQUIRED:'ACTION_REQUIRED'}[error.message];
+     if(blocked){
+       authBlocked=true;
+       OAUI.set($('xHomeAuthorization'),xHomeAuthText[blocked]);
+       $('xHomeDraft').disabled=true;
+       void refresh();
+     }
+   }finally{if(current())xHomeLoad.disabled=authBlocked||!xHomeCanRead(xHomeAccount());}
  };
+ function openXWorkspaceTools(page='tools'){
+   closeXTools();
+   xToolsOrigin=$('xWorkspaceTools');
+   document.body.classList.add('oa-x-tools');
+   $('xWorkspaceBack').focus();
+   if(page==='drafts'){
+     xCollections.choose('create_post_draft');
+     xCollections.section.scrollIntoView({block:'nearest'});
+   }
+ }
+ function openXWorkspacePage(page,{focus=false,push=false}={}){
+   if(!isXWorkspace()||!current())return;
+   const changed=xPage!==page;
+   xPage=page;
+   closeXTools();
+   contextOpen=false;projectContext.deactivate();
+   const row=current();
+   platformConnection=row.connection_id;
+   updateAccountURL(xPlatform,platformConnection,page,{push:changed||push});
+   showSettings(xPlatform);
+   if(page==='home'){
+     xManagement.deactivate();
+     if(focus)$('xHomeSettings').focus({preventScroll:true});
+   }else{
+     void editors.get(xPlatform)?.loadAccountScope(row.connection_id);
+     void xManagement.activate();
+     if(page==='tools'||page==='drafts')openXWorkspaceTools(page);
+     else if(focus)$('xWorkspaceHome').focus({preventScroll:true});
+   }
+ }
+ $('xPlatformOverviewBack').onclick=()=>{
+   if(xBindingOpen){closeXTools();showSettings(xPlatform);xManagement.deactivate();}
+   platformRail.collapse();
+   void openView(xPlatform,{user:true,focus:true});
+ };
+ $('xWorkspaceTools').onclick=()=>openXWorkspacePage('tools');
+ $('xWorkspaceHome').onclick=()=>openXWorkspacePage('home',{focus:true});
+ $('xHomeSettings').onclick=()=>openXWorkspacePage('settings',{focus:true});
+ $('xHomeTools').onclick=()=>{openXWorkspacePage('tools');const panel=$('xNativePublish');panel.open=true;panel.querySelector('summary').focus({preventScroll:true});};
+ $('xHomeSchedule').onclick=()=>{openXWorkspacePage('tools');const title=$('xScheduleTitle');title.scrollIntoView({block:'nearest'});title.focus({preventScroll:true});};
+ $('xHomeDraft').onclick=()=>openXWorkspacePage('drafts');
+
  $('xWorkspaceBilling').onclick=()=>{
    closeXTools();xToolsOrigin=$('xWorkspaceBilling');document.body.classList.add('oa-x-tools','oa-x-billing-view');xManagement.openBilling();
  };
  $('xConnectOwnApplication').onclick=()=>openXDeveloper(current());
  let xDeveloperKey='';
+ const xBearerForm=$('xAppBearer'),xBearerInput=$('xAppBearerInput'),xBearerSave=$('xAppBearerSave');
+ const xBearerNote=message=>OAUI.set($('xAppBearerState'),message);
+ let xBearerTarget=null,xBearerRun=0,xBearerBusy=false;
+ function resetXBearer(){
+   xBearerRun++;xBearerTarget=null;xBearerBusy=false;
+   xBearerInput.value='';xBearerForm.hidden=true;xBearerSave.disabled=true;xBearerNote('');
+ }
+ function xBearerState(result){
+   xBearerNote(result.state==='CONFIGURED_UNVERIFIED'?
+     '已保存在本机。X 尚未验证这枚 Token，请使用本应用的 Token。':'尚未保存应用级 Token。');
+ }
+ function showXBearer(row){
+   const valid=row.own_application==='CONNECTED'&&row.binding_revision&&globalThis.isSecureContext&&crypto.subtle;
+   if(!valid){resetXBearer();return;}
+   const target={connection_id:row.connection_id,binding_revision:row.binding_revision};
+   if(xBearerTarget?.connection_id===target.connection_id&&xBearerTarget.binding_revision===target.binding_revision)return;
+   resetXBearer();xBearerTarget=target;xBearerForm.hidden=false;xBearerSave.disabled=false;
+   xBearerNote('正在读取本机配置…');
+   const run=xBearerRun;
+   void xPanelRead('APP_BEARER_STATUS',target).then(result=>{
+     if(run===xBearerRun&&!xBearerBusy)xBearerState(result);
+   }).catch(()=>{if(run===xBearerRun&&!xBearerBusy)xBearerNote('无法读取本机钥匙串，请检查该应用的访问权限。');});
+ }
+ xBearerForm.addEventListener('submit',async event=>{
+   event.preventDefault();
+   if(!event.isTrusted||!xBearerTarget||xBearerBusy)return;
+   let value=xBearerInput.value.trim();
+   xBearerInput.value='';
+   if(!/^[A-Za-z0-9._~+%/=-]{1,4096}$/.test(value)){xBearerNote('请复制 X Developer Console 提供的 Bearer Token。');return;}
+   const target=xBearerTarget,run=++xBearerRun;
+   let intent='';
+   xBearerBusy=true;xBearerSave.disabled=true;xBearerNote('正在通过本机加密保存…');
+   try{
+     const {challenge,purpose}=await xPanelRead('APP_BEARER_BEGIN',target);
+     intent=challenge.intent;
+     if(run!==xBearerRun)return;
+     const envelope=await OASealCredential(challenge,purpose,value);
+     value='';
+     if(run!==xBearerRun)return;
+     const result=await xPanelRead('APP_BEARER_SAVE',{...target,intent,envelope});
+     if(run===xBearerRun)xBearerState(result);
+   }catch(error){
+     if(run===xBearerRun)xBearerNote(error.message==='X_APP_BINDING_CHANGED'?
+       '原应用绑定已变化，请重新打开该账号的开发者设置。':'无法确认保存结果，请重新打开设置检查本机状态。');
+   }finally{
+     value='';
+     if(intent)void xPanelRead('APP_BEARER_CANCEL',{...target,intent}).catch(()=>{});
+     if(run===xBearerRun){xBearerBusy=false;xBearerSave.disabled=false;}
+   }
+ });
  function closeXTools(){
-   xDeveloperKey='';$('xDeveloperSettings').hidden=true;$('xBilling').hidden=true;
-   xManagement.closeAuthorization();xToolsOrigin=null;document.body.classList.remove('oa-x-tools','oa-x-developer-open','oa-x-billing-view');
+   xBindingOpen=false;document.body.classList.remove('oa-x-binding-open');
+   xDeveloperKey='';resetXBearer();$('xDeveloperSettings').hidden=true;$('xBilling').hidden=true;
+   xManagement.closeAuthorization();xOperations.reset();xCollections.reset();xToolsOrigin=null;document.body.classList.remove('oa-x-tools','oa-x-developer-open','oa-x-billing-view');
  }
  function updateXDeveloper(){
    if(!xDeveloperKey)return;
@@ -1399,6 +1833,7 @@ SCRIPT = r'''
    OAUI.raw($('xDeveloperIdentity'),[name(row),row.username?'@'+row.username:''].filter(Boolean).join(' · '));
    OAUI.set($('xDeveloperState'),xDeveloperState(row));
    OAUI.set($('xDeveloperConnect'),row.own_application==='CONNECTED'?'更换开发者应用':'连接自己的 X 开发者应用');
+   showXBearer(row);
  }
  async function openXDeveloper(row){
    if(!ready||closed||row?.platform_id!=='x')return;
@@ -1406,7 +1841,7 @@ SCRIPT = r'''
    if(selected!==key(row))await select(key(row));
    if(closed||intent!==selectionIntent||activePlatform!=='x'||selected!==key(row))return;
    closeAccountNavigation({compactOnly:true});
-   closeXTools();contextOpen=false;projectContext.deactivate();showSettings('x');
+   openXWorkspacePage('settings');
    xDeveloperKey=key(row);document.body.classList.add('oa-x-tools','oa-x-developer-open');$('xBilling').hidden=false;
    $('xDeveloperSettings').hidden=false;OAUI.set($('xDeveloperNotice'),'');updateXDeveloper();
    $('xDeveloperHeading').focus();$('xDeveloperSettings').scrollIntoView({block:'nearest'});
@@ -1428,7 +1863,10 @@ SCRIPT = r'''
    catch(_){if(target===xDeveloperKey)OAUI.set($('xDeveloperNotice'),'当前宿主无法打开 X Developer Console。');}
  };
  $('xProductionEdit').addEventListener('click',closeXTools);
- const xBack=document.createElement('button');xBack.id='xWorkspaceBack';OAUI.set(xBack,'返回内容配置');xBack.className='oa-x-tools-back';xBack.onclick=()=>{const origin=xToolsOrigin;closeXTools();(origin||$('xWorkspaceTools')).focus();};$('xSettings').prepend(xBack);
+ const xBack=document.createElement('button');xBack.id='xWorkspaceBack';OAUI.set(xBack,'返回内容配置');xBack.className='oa-x-tools-back';xBack.onclick=()=>{
+   if(xBindingOpen){closeXTools();showSettings(xPlatform);xManagement.deactivate();$('showAdd').focus();return;}
+   const origin=xToolsOrigin;openXWorkspacePage('settings');(origin||$('xWorkspaceTools')).focus();
+ };$('xSettings').prepend(xBack);
  const xCapabilities=document.createElement('section');xCapabilities.className='oa-capability-details';xCapabilities.append($('xCapabilities'));$('xWorkspaceBack').after(xCapabilities);
  const xRecovery=document.createElement('section');xRecovery.className='oa-capability-details';
  const xRecoveryTitle=document.createElement('h3');xRecoveryTitle.className='oa-content-heading';OAUI.set(xRecoveryTitle,'查询原 X 任务');
@@ -1443,8 +1881,25 @@ SCRIPT = r'''
  const xRecoveryResult=document.createElement('output');xRecoveryResult.setAttribute('role','status');
  xRecoveryFields.append(xRecoveryKind,xRecoveryId,xRecoveryGo,xRecoveryResult);
  xRecovery.append(xRecoveryTitle,xRecoveryFields);xCapabilities.after(xRecovery);
+ const currentXToolAccount=()=>{
+   const row=isXWorkspace()?current():null;
+   return row?.state==='BOUND_IDLE'&&row.connection_id==='x-'+row.account_id?row:null;
+ };
+ const authorizeXToolScope=async (row,scope)=>{
+   const valid=()=>isXWorkspace()&&current()?.connection_id===row.connection_id&&current()?.binding_revision===row.binding_revision;
+   if(!valid())return;
+   await openXAuthorization(true);
+   if(valid())await xManagement.authorize(true,scope,row.connection_id);
+ };
+ const xToolServices={current:currentXToolAccount,call:xPanelRead,authorize:authorizeXToolScope,ui:OAUI};
+ const xOperations=OAXOperations(xToolServices);
+ const xCollections=OAXCollections(xToolServices);
+ xRecovery.after(xOperations.section);
+ xOperations.section.after(xCollections.section);
  let xRecoveryOwner='';
  function clearXRecovery(){
+   xOperations.refresh();
+   xCollections.refresh();
    const row=activePlatform==='x'?current():null;
    const owner=row?JSON.stringify([row.connection_id,row.account_id,row.binding_revision]):'';
    if(owner===xRecoveryOwner)return;
@@ -1458,15 +1913,31 @@ SCRIPT = r'''
    xRecoveryGo.disabled=true;OAUI.set(xRecoveryResult,'正在查询…');
    try{
      const args={connection_id:row.connection_id,attempt_id};
-     const result=await xPanelRead('RECOVERY',{tool:kind==='readback'?'x.posts.readback':'x.attempt.status',
-       arguments:kind==='readback'?args:{...args,kind}});
+     const result=kind==='readback'?
+       await xPanelRead('RECOVERY',{tool:'x.posts.readback',arguments:args}):
+       await xPanelRead('ATTEMPT_LOCAL_STATUS',{...args,kind});
      if(origin===platformEpoch&&selection===selectEpoch&&current()===row){
+       if(result.connection_id!==args.connection_id||result.attempt_id!==attempt_id)
+         throw Error('X_ATTEMPT_MISMATCH');
+       if(result.state==='NOT_FOUND'){
+         OAUI.set(xRecoveryResult,'本号没有这条原任务记录。请核对原账号、类型及任务 ID。');return;
+       }
+       if(result.state==='RESULT_UNKNOWN'){
+         const reason=result.readback_state==='CONFLICTING_TIMELINE_ROWS'?
+            '原任务结果未知。时间线对同一帖返回了不同内容，请保留原任务 ID。':
+            '原任务结果未知。保留原任务 ID，等待核对。';
+         OAUI.set(xRecoveryResult,reason);return;
+       }
        const status=[result.state||result.status,result.readback_state,
          result.result?.post_id||result.result?.media_id||result.post_id||result.media_id].filter(Boolean).join(' · ');
        OAUI.raw(xRecoveryResult,status||OAUI.format('已读回原任务。'));
      }
    }catch(problem){
-     if(origin===platformEpoch&&selection===selectEpoch&&current()===row)OAUI.raw(xRecoveryResult,problem.message);
+     if(origin===platformEpoch&&selection===selectEpoch&&current()===row){
+       if(['X_ATTEMPT_MISMATCH','X_CONNECTION_NOT_FOUND'].includes(problem.message))
+         OAUI.set(xRecoveryResult,'无法核对所选账号与原任务，请重新确认原账号。');
+       else OAUI.raw(xRecoveryResult,problem.message);
+     }
    }finally{xRecoveryGo.disabled=false;}
  };
  xRecoveryId.addEventListener('keydown',event=>{
@@ -1475,8 +1946,12 @@ SCRIPT = r'''
  $('contextSettingsTab').addEventListener('click',()=>{closeXTools();contextOpen=true;showSettings(activePlatform);xManagement.deactivate();xhsManagement.deactivate();$('xCapabilities').hidden=activePlatform!=='x';projectContext.activate();});
  $('platformSettingsTab').addEventListener('click',()=>{contextOpen=false;projectContext.deactivate();showSettings(activePlatform);if(activePlatform==='x')xManagement.activate();if(activePlatform==='xiaohongshu')xhsManagement.activate();});
  async function openXAuthorization(existing){
-   closeXTools();
-   contextOpen=false;projectContext.deactivate();showSettings('x');document.body.classList.add('oa-x-tools');
+   if(current())openXWorkspacePage('settings');
+   else if(!existing){
+     xBindingOpen=true;document.body.classList.add('oa-x-binding-open');showSettings(xPlatform);
+   }else return;
+   OAUI.set($('xWorkspaceBack'),xBindingOpen?'返回 X 平台总览':'返回内容配置');
+   document.body.classList.add('oa-x-tools');
    xManagement.openAuthorization(existing,existing);await xManagement.activate();
  }
  const componentDialog=$('wechatComponentDialog');
@@ -1755,7 +2230,7 @@ SCRIPT = r'''
    if(wechatPage!=='profile'||original?.connection_id!==row.connection_id)
      profileReturnPage=original?.connection_id===row.connection_id?wechatPage:'all';
    $('wechatProfileFeedback').textContent='';
-   setWechatRail(false);
+   wechatRail.collapse();
    const committed=await openView(wechatPlatform,{user:true,connection:row.connection_id,page:'profile'});
    if(committed&&scopedWechat()?.connection_id===row.connection_id)$('wechatStatusBack').focus({preventScroll:true});
  }
@@ -1796,7 +2271,7 @@ SCRIPT = r'''
    accountList.querySelector('.is-selected .account-select')?.focus({preventScroll:true});
  };
  async function openWechatBinding(row=null,trigger=document.activeElement){
-   if(!ready||refreshing||componentDialog.open)return;
+   if(!ready||removing||componentDialog.open||(!row&&refreshing))return;
    componentSession++;clearComponentLink();clearComponentLimit();
    componentTarget=row?{connection_id:row.connection_id,account_id:row.account_id}:null;
    componentTrigger=trigger;componentState='IDLE';
@@ -1838,9 +2313,20 @@ SCRIPT = r'''
    if(id==='x')await openXAuthorization(true);
    else if(id==='xiaohongshu')await xhsManagement.reconnect(row.connection_id);
  }
+ const openCapabilities=(id,connection='',focus=true)=>openView(id,{user:true,focus,connection,page:'capabilities'});
+ const capabilityCheck=OAPlatformCapabilityCheck({tool,ui:OAUI,select:(id,cid)=>openCapabilities(id,cid,false),
+   back:id=>openView(id,{user:true,focus:true}),accountName:r=>name(r)||r.label||r.username});
+ function syncCapabilities(){
+   const active=checkingPlatform();
+   $('capabilityOpenCurrent').hidden=active||!(current()&&(isWechat()||isXWorkspace()));
+   capabilityCheck.sync(activePlatform,isWechat()?wechatConnection:platformConnection,rows,active);
+ }
+ $('capabilityOpenCurrent').onclick=()=>openCapabilities(activePlatform,current()?.connection_id||'');
+ $('xOverviewCapabilities').onclick=()=>openCapabilities(xPlatform);
+ $('wechatOverviewCapabilities').onclick=()=>openCapabilities(wechatPlatform);
  const openAhoyBoard=OAOpenAhoyBoard({
    ui:OAUI,wechatName:name,decorate:(node,id,label,presentation)=>OAPlatformBranding.decorate(node,id,label,OAUI,presentation),
-   avatar,manage:manageBoardAccount,reload:refreshWechatWorkspace,openLink:openXLink,
+   avatar,manage:manageBoardAccount,detect:openCapabilities,reload:refreshWechatWorkspace,openLink:openXLink,
    checkService:async service=>content(await tool('wce.ui.openahoy.mcp.check',{service})),
    
    selectDouyin:connection=>{if(view===douyinPlatform)updateAccountURL(douyinPlatform,connection);},
@@ -1862,6 +2348,10 @@ SCRIPT = r'''
    }
    return content(result);
  }
+ const xRelations=OAXRelations({current:()=>{
+   const row=isXWorkspace()?current():null;
+   return row?.state==='BOUND_IDLE'&&row.connection_id==='x-'+row.account_id?row:null;
+ },call:xPanelRead,openLink:openXLink,refreshAccounts:()=>refresh({afterWrite:true}),ui:OAUI});
  const analytics=OAWechatAnalytics(readAnalytics,openXLink);
  const workbench=OAWorkbench({open:target=>openView(target,{user:true,focus:true}),
    readAnalytics,readActivity:()=>mediaTool('wce.ui.studio',{action:'home_activity'}),
@@ -2267,9 +2757,18 @@ SCRIPT = r'''
    void openView(target,{...launch,focus:true});
  });
  function renderView(){
+   xRelations.sync();
    document.body.classList.toggle('oa-platform-view',view==='platform');
    document.body.classList.toggle('oa-x-workspace',isXWorkspace());
-   $('xPlatformBack').hidden=$('xAccountPicker').hidden=!isXWorkspace();
+   if(!isXWorkspace()){
+     $('xHome').hidden=$('xOverview').hidden=$('xWorkspaceHome').hidden=true;
+     if(xHomeScope)syncXHome();
+     if(xOverviewScope!==null)syncXOverview();
+   }
+   document.body.classList.toggle('oa-account-workspace',isAccountWorkspace());
+   $('xPlatformBack').hidden=platformAccountRail.hidden=!isAccountWorkspace();
+   platformRail.show(isAccountWorkspace());
+   if(view!==douyinPlatform)openAhoyBoard.hideDouyin();
    renderWechatWorkspace();
    syncIntro();
    $('openAhoyHome').hidden=view!=='about';
@@ -2511,7 +3010,7 @@ SCRIPT = r'''
    const wasWechat=isWechat();
    if(wasWechat&&target===wechatPlatform)return switchWechatWorkspace(connection,page,{user,focus});
    if(wasWechat)resetWechatFade();
-   const wasX=isXWorkspace();
+   const wasAccountWorkspace=isAccountWorkspace();
    const douyinReturn=view===douyinPlatform&&target==='openahoy'?launchFromURL():null;
    if(user&&target==='l-unify'&&view==='l-unify-songs'&&!musicSelection)
      musicSelection=OAStudio.homeSelection()||undefined;
@@ -2566,11 +3065,12 @@ SCRIPT = r'''
      if(focus&&douyinReturn)openAhoyBoard.focusAccount(douyinPlatform,douyinReturn.connection);
      return;
    }
-   if(view==='platform'&&activePlatform===target&&!(wasX&&connection!==xConnection))return;
+   if(view==='platform'&&activePlatform===target&&!(wasAccountWorkspace&&connection!==platformConnection)
+      &&!(target===xPlatform&&xPageFor(page,connection)!==xPage))return;
    view='platform';
    if(user){
-     if(target===wechatPlatform||target===xPlatform)
-       updateAccountURL(target,connection,page,{push:target===wechatPlatform||!wasX});
+     if(accountRoutes.has(target))
+       updateAccountURL(target,connection,page,{push:target===wechatPlatform||target===xPlatform||!wasAccountWorkspace||activePlatform!==target});
      else updateWorkspaceURL(target);
    }
    await selectPlatform(target,{focus,user,connection,page});
@@ -2586,33 +3086,24 @@ SCRIPT = r'''
  }
  async function switchWechatWorkspace(connection,page,{user,focus}){
    const intent=++wechatSwitchIntent;
-   const visibleOpacity=Number(getComputedStyle(wechatMain).opacity);
    wechatFade?.cancel();wechatFade=null;
+   wechatMain.removeAttribute('data-transition');
    const changing=wechatConnection!==connection||wechatAccountPage(connection,page)!==wechatPage;
    const canAnimate=!reduceWechatMotion.matches&&typeof wechatMain.animate==='function';
    const stillCurrent=()=>intent===wechatSwitchIntent&&isWechat()&&!closed;
-   if(changing&&canAnimate){
-     wechatMain.inert=true;wechatMain.dataset.transition='out';syncWechatDockAccount();
-     wechatFade=wechatMain.animate([{opacity:visibleOpacity},{opacity:0}],{duration:125,easing:'ease-in',fill:'forwards'});
-     try{await wechatFade.finished;}catch(_){return false;}
-     if(!stillCurrent())return false;
-   }
    let selection;
    if(changing){
      if(user){explicitNavigation=true;updateAccountURL(wechatPlatform,connection,page,{push:true});}
      selection=selectPlatform(wechatPlatform,{connection,page,user,focus});
    }else if(focus)$('wechatAllAccountsBack').focus({preventScroll:true});
-   if(canAnimate&&(changing||visibleOpacity<1)){
-     wechatFade?.cancel();
-     wechatMain.inert=true;wechatMain.dataset.transition='in';syncWechatDockAccount();
-     wechatFade=wechatMain.animate([{opacity:changing?0:visibleOpacity},{opacity:1}],{duration:190,easing:'ease-out',fill:'forwards'});
+   if(changing&&canAnimate){
+     wechatMain.dataset.transition='in';
+     wechatFade=wechatMain.animate([{opacity:0.72},{opacity:1}],{duration:155,easing:'ease-out'});
      void wechatFade.finished.then(()=>{
-       if(stillCurrent()){wechatFade.cancel();wechatFade=null;wechatMain.inert=false;wechatMain.removeAttribute('data-transition');syncWechatDockAccount();}
+       if(stillCurrent()){wechatFade=null;wechatMain.removeAttribute('data-transition');}
      },()=>{});
-   }else{wechatMain.inert=false;wechatMain.removeAttribute('data-transition');syncWechatDockAccount();}
-   const animation=wechatFade;
+   }
    await selection;
-   if(animation)try{await animation.finished;}catch(_){}
    return stillCurrent()&&(connection?scopedWechat()?.connection_id===connection:!wechatConnection);
  }
  reduceWechatMotion.addEventListener('change',()=>{
@@ -2674,6 +3165,7 @@ SCRIPT = r'''
  for(const button of studioEntries.querySelectorAll('[data-studio-page]'))
    button.onclick=()=>enterStudio(button.dataset.studioPage,{user:true,focus:true});
  $('refresh').addEventListener('click',async()=>{
+   if(isXWorkspace()&&!platformConnection){xOverviewScope=null;return refresh().then(syncXOverview);}
    if(!isWechat())return refresh();
    const fresh=await refreshWechatWorkspace();
    if(fresh&&isWechat()&&!wechatConnection&&openAhoyBoard.readState(wechatPlatform)!=='FAILED')
@@ -2736,6 +3228,7 @@ SCRIPT = r'''
 
 def resource():
     from .own_settings_ui import LOGO, STYLE
+    from .platform_capability_ui import HTML as capability_html, SCRIPT as capability_script, STYLE as capability_style
     from .own_management_ui import HOME_STYLE, STYLE as management_style, native_page_body
     from .management_workspace_ui import NATIVE_FINISH_STYLE, PLATFORM_ACCOUNT_NAV_STYLE
     from .select_inset import STYLE as select_style
@@ -2747,6 +3240,7 @@ def resource():
     from .studio_ui import resource as studio_resource
     from .writing_workflow_ui import SCRIPT as writing_rules_script
     from .own_wechat_management import settings_html, settings_script
+    from .own_inline_binding_ui import SEAL_SCRIPT as credential_seal_script
     from .video_inline_ui import SCRIPT as video_script
     from .audio_workspace_ui import STYLE as audio_style, SCRIPT as audio_script
     from .wechat_analytics_ui import STYLE as stats_style, SCRIPT as stats_script
@@ -2780,7 +3274,10 @@ def resource():
     assets_style += f'\n#directorAssetKinds{{--jiu-asset-offline-art:url("{offline_disk}");}}' + ark_assets_style
     from .source_library_ui import STYLE as sources_style, SCRIPT as sources_script
     from .video_frame_player import STYLE as frame_style, SCRIPT as frame_script
-    from .x_management_ui import HTML as x_html, SCRIPT as x_script
+    from .x_relations_ui import STYLE as relations_style, SCRIPT as relations_script
+    from .x_operations_ui import SCRIPT as x_operations_script
+    from .x_collections_ui import SCRIPT as x_collections_script
+    from .x_management_ui import HOME_HTML as x_home_html, HTML as x_html, SCRIPT as x_script
     from .xhs_management_ui import HTML as xhs_html, SCRIPT as xhs_script
     from .platform_branding import script as platform_branding_script
     from .project_context_ui import HTML as project_html, SCRIPT as project_script, STYLE as project_style
@@ -2791,10 +3288,10 @@ def resource():
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
         '<title>Jiusera · Workspace</title><style>' + STYLE + management_style + project_style + template_style + schedule_style + operating_style + '</style>'
         + '<style>' + studio_resource('css') + font_style() + NATIVE_FINISH_STYLE + video_style + provider_style + audio_style + stats_style + gif_style + HOME_STYLE + frame_style + monitor_style + director_style + review_style + characters_style + canvas_style + interaction_style + wechat_workspace_style + wechat_overview_style + wechat_setup_style + wechat_setup_preview_style + wechat_articles_style + PLATFORM_ACCOUNT_NAV_STYLE + guide_style + workbench_style + openahoy_board_style + assets_style + sources_style + trend_resource('css') + relief_style() + model_layout_style + card_motion_style + '</style>'
-        + mark_chrome(native_page_body(LOGO, settings_html(templates=True) + x_html + xhs_html + project_html))
-        + '<style>' + wechat_desk_style + wechat_content_style + wechat_operator_style + wechat_home_style + wechat_recovery_style + pressure_style + '</style>'
-        + '<style id="jiusera-select-style">' + select_style + '</style>'
-        + '<script>' + pressure_script + WORKSPACE_THEME + locale_script() + platform_branding_script() + wechat_recovery_script + settings_script(compact=True) + wechat_articles_script + wechat_home_script + wechat_overview_script + wechat_operator_script + wechat_desk_script + video_script + frame_script + provider_script + vidmuse_script + audio_script + stats_script + monitor_script + canvas_script + review_script + director_script + character_turntable_script + characters_script + assets_script + ark_assets_script + sources_script + x_script + xhs_script + schedule_script + operating_script + project_script + interaction_script + guide_script + trend_resource('js') + workbench_script + openahoy_board_script + writing_rules_script + card_motion_script + studio_resource('js') + model_layout_script + SCRIPT + '</script></body></html>')
+        + mark_chrome(native_page_body(LOGO, settings_html(templates=True) + x_html + xhs_html + project_html, x_home_html=x_home_html, capability_html=capability_html))
+        + '<style>' + wechat_desk_style + relations_style + wechat_content_style + wechat_operator_style + wechat_home_style + wechat_recovery_style + pressure_style + '</style>'
+        + '<style id="jiusera-select-style">' + capability_style + select_style + '</style>'
+        + '<script>' + pressure_script + WORKSPACE_THEME + locale_script() + platform_branding_script() + wechat_recovery_script + settings_script(compact=True) + credential_seal_script + wechat_articles_script + wechat_home_script + wechat_overview_script + wechat_operator_script + wechat_desk_script + video_script + frame_script + provider_script + vidmuse_script + audio_script + stats_script + monitor_script + canvas_script + review_script + director_script + character_turntable_script + characters_script + assets_script + ark_assets_script + sources_script + relations_script + x_operations_script + x_collections_script + x_script + xhs_script + schedule_script + operating_script + project_script + interaction_script + guide_script + trend_resource('js') + workbench_script + openahoy_board_script + writing_rules_script + card_motion_script + studio_resource('js') + model_layout_script + capability_script + SCRIPT + '</script></body></html>')
     return {'contents': [{'uri': RESOURCE, 'mimeType': MIME, 'text': html,
         '_meta': {'ui': {'csp': {'connectDomains': [], 'resourceDomains': ['https://pbs.twimg.com', 'https://wx.qlogo.cn', 'https://thirdwx.qlogo.cn', 'https://mmbiz.qpic.cn', 'https://mmbiz.qlogo.cn', 'https://cdn1.suno.ai',
                                                                  'https://cdn2.suno.ai', 'https://suno-data-uploads.s3.amazonaws.com', 'https://acemusic.ai'], 'frameDomains': []}},

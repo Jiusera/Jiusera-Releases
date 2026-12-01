@@ -316,7 +316,7 @@ function OAWechatAccountHome(tool,readAnalytics,readAudience,go,published){
    const isCurrent=()=>epoch===issued&&identity===id&&!section.hidden;
    reset();get('wxHomeRefresh').disabled=true;
    refreshAudience(refresh);
-   void Promise.allSettled([statistics(row,isCurrent,refresh),releases(row,isCurrent)]).then(()=>{
+   void Promise.allSettled([releases(row,isCurrent),statistics(row,isCurrent,refresh)]).then(()=>{
      if(isCurrent())get('wxHomeRefresh').disabled=false;
    });
  }

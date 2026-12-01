@@ -214,6 +214,15 @@ def _verified_text(store, cid, field, manifest):
     return text
 
 
+def production_snapshot(registry, cid):
+    """Return the same effective manifest used by the selected account's rule reader."""
+    store = RulesStore(registry)
+    snapshot = store.summary(cid, 'account', effective=True)
+    grouping = _verified_text(store, cid, 'broadcast_grouping', snapshot['fields']['broadcast_grouping'])
+    need(grouping in BROADCAST_GROUPING, 'RULES_INVALID_STORE')
+    return {**snapshot, 'broadcast_grouping': grouping}
+
+
 def _readback(store, cid, result, changed, inherited, *, replayed=False):
     version=store.version(cid,'account',result['operation_id'])
     effective=store.summary(cid,'account',effective=True)

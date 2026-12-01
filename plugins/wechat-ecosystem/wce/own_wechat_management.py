@@ -123,7 +123,7 @@ const OAPlatformSettings = {
        if(isRule){rules.closeCreator();rules.showGroup(groups.indexOf(task));}
        if(task==='templates'&&read)templates?.show();
        if(task==='pictures')pictures?.refresh();
-       if(task==='content')content?.refresh();
+       if(task==='content'&&read)content?.refresh();
        for(const id of ['settingsPanel','wechatSettings','wechatConfigurationSurface','wechatSetupColumn'])$(id).scrollTop=0;
        if(isRule)$('rulesFields').closest('.oa-task-fields').scrollTop=0;
        const heading=isRule?$('rulesSheetTitle'):$('wechatManualBack');
@@ -151,7 +151,7 @@ const OAPlatformSettings = {
        setReady(value,options){templates?.setReady(value);const result=rules.setReady(value,options);pictures?.refresh();content?.refresh();setup.ready(value);return result;},
        targetChanged(){templates?.targetChanged();pictures?.refresh();content?.refresh();if(panel.dataset.deskView)content?.show(panel.dataset.deskView);if(panel.dataset.manualTask==='creator')overview(false);setup.sync();preview.close();preview.render();},
        showDesk(name){
-         if(name&&panel.dataset.deskView!==name){enter('content');panel.dataset.deskView=name;content?.show(name);}
+         if(name&&panel.dataset.deskView!==name){enter('content',{read:false});panel.dataset.deskView=name;content?.show(name);}
          else if(!name&&panel.dataset.deskView){delete panel.dataset.deskView;content?.show('');overview(false);}
        },
        async loadAccountScope(cid){const result=await rules.loadAccountScope(cid);setup.sync();preview.render();return result;},

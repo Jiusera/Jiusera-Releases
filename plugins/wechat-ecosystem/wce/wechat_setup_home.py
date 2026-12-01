@@ -55,6 +55,11 @@ def html(*,templates):
   <div class="actions"><button id="wechatSetupHistory" type="button" aria-controls="wechatSetupChanges" aria-expanded="false">查看最近更改</button>
    <button id="wechatSetupFiles" type="button">配置文件</button>
    <button id="wechatSetupReload" type="button">重新读取</button></div>
+  <details id="wechatEffectiveRules" hidden>
+   <summary>查看生效的生产规则</summary>
+   <dl id="wechatEffectiveRuleValues"></dl>
+   <button type="button" id="wechatEffectiveRuleEdit" data-wechat-manual="position">修改生产规则</button>
+  </details>
   <p id="wechatSetupChanges" role="status" hidden></p>
  </div>
  <section id="r10Box" class="wx-audience-setting" aria-labelledby="r10Title">
@@ -155,6 +160,11 @@ STYLE=r'''
 .oa-native .wx-setup-heading #wechatSetupCodex{font-weight:700;min-height:44px;padding-inline:16px;flex:none}
 .wx-setup-summary{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:12px;padding:12px 14px;border-radius:15px;background:var(--surface);box-shadow:inset 2px 2px 6px color-mix(in srgb,var(--ink) 12%,transparent),inset -2px -2px 7px color-mix(in srgb,var(--surface) 78%,white)}
 #wechatSetupChanges{grid-column:1/-1}
+#wechatEffectiveRules{grid-column:1/-1;font-size:13px}
+#wechatEffectiveRules summary{cursor:pointer}
+#wechatEffectiveRuleValues{margin:10px 0;display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:16px;row-gap:7px}
+#wechatEffectiveRuleValues dt{font-weight:650}
+#wechatEffectiveRuleValues dd{margin:0;overflow-wrap:anywhere}
 .wx-setup-summary h3{font-size:13px}
 .wx-setup-summary p{margin:0;overflow-wrap:anywhere;line-height:1.5;font-size:13px;color:var(--muted)}
 .wx-setup-features{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
@@ -263,11 +273,14 @@ function OAWechatSetup(rules,templates,host,selectAdvanced){
    const ordinal=++pushRead;
    toggle.disabled=true;retry.hidden=true;
    pushNote(note||'正在读取本号开关…');
+   let legacy=false;
    try{
      const observed=await deliveryCall(t,'read').catch(error=>{
-       if(error.message==='LEGACY_POLICY_UNAVAILABLE')return null;
+       if(error.message==='LEGACY_POLICY_UNAVAILABLE'){legacy=true;return null;}
        throw error;
      });
+     if(ordinal!==pushRead||pushTarget()?.scope!==t.scope)return;
+     syncReview(legacy?t:null);
      const enabled=observed?.enabled??await pushCall('broadcast_push_status',t);
      if(ordinal!==pushRead||pushTarget()?.scope!==t.scope)return;
      deliveryPolicy=observed;paintDelivery(t,true);
@@ -420,7 +433,7 @@ function OAWechatSetup(rules,templates,host,selectAdvanced){
    const t=pushTarget(),scope=t?.scope||'';
    pushBox.hidden=!t;audBox.hidden=!t;
    if(scope===pushScope)return;
-   pushScope=scope;pushRead++;pushValue=null;deliveryPolicy=null;paintDelivery(t);toggle.disabled=true;toggle.checked=false;toggle.indeterminate=true;retry.hidden=true;
+   pushScope=scope;pushRead++;pushValue=null;deliveryPolicy=null;syncReview(null);paintDelivery(t);toggle.disabled=true;toggle.checked=false;toggle.indeterminate=true;retry.hidden=true;
    clearAudience();if(t){void readPush(t);void readAudience(t);}
  }
  toggle.onchange=async()=>{
@@ -631,9 +644,9 @@ function OAWechatSetup(rules,templates,host,selectAdvanced){
      await openReview(t,valid);
    });
  }
- function syncReview(){
-   const t=pushTarget();if(reviewScope===(t?.scope||''))return;
-   reviewScope=t?.scope||'';++reviewSeq;reviewBusy=false;reviewBox.hidden=!t||!!deliveryPolicy;groupPick.replaceChildren();resetReview();reviewNote.textContent='';if(t&&!deliveryPolicy)void listReview();
+ function syncReview(t){
+   if(reviewScope===(t?.scope||''))return;
+   reviewScope=t?.scope||'';++reviewSeq;reviewBusy=false;reviewBox.hidden=!t;groupPick.replaceChildren();resetReview();reviewNote.textContent='';if(t)void listReview();
  }
  $('wxDailyReload').onclick=listReview;groupPick.onchange=()=>runReview(openReview);
  loadReaders.onclick=()=>runReview(async(t,valid)=>{
@@ -658,14 +671,15 @@ function OAWechatSetup(rules,templates,host,selectAdvanced){
    if(valid())displayReview(row);
  });};
 
- const contextVisible=new MutationObserver(()=>{syncContext();syncReview();});
+ const contextVisible=new MutationObserver(syncContext);
  for(const id of ['settingsPanel','wechatSettings','wechatSetupHome'])contextVisible.observe($(id),{attributes:true,attributeFilter:['hidden','data-manual-task','data-desk-view']});
  function sync(){
-   syncPush();syncContext();syncReview();
+   syncPush();syncContext();
    const picked=target(),cid=picked?.connection_id||'';
    if(cid!==identity){
      identity=cid;sequence++;busy=false;status('');
      $('wechatSetupChanges').hidden=true;$('wechatSetupHistory').setAttribute('aria-expanded','false');
+     $('wechatEffectiveRules').open=false;
    }
    $('wechatSetupAccount').textContent=picked?.name||'';
    const snapshot=rules.compactSummary(cid);
@@ -679,6 +693,26 @@ function OAWechatSetup(rules,templates,host,selectAdvanced){
      ui.set($('wechatSetupCurrent'),configured?'{0}':'尚未设置创作偏好',
        [...values,ui.format('已配置 {0} 项',[configured])].join(' · '));
    }else ui.set($('wechatSetupCurrent'),cid?'当前配置等待读取':'选择公众号后读取配置。');
+   const details=$('wechatEffectiveRules'),values=$('wechatEffectiveRuleValues');
+   details.hidden=!snapshot;
+   values.replaceChildren();
+   if(snapshot){
+     const labels={audience_topics:'选题与受众',author:'作者署名',voice:'文风与结构',
+       image_preferences:'图源与图片内容',visual_layout:'视觉与版式',broadcast_grouping:'群推组稿策略'};
+     const sources={account:'本号覆盖',global:'平台默认','legacy-editor':'本号旧编辑偏好',default:'未设置'};
+     for(const [field,label] of Object.entries(labels)){
+       const name=document.createElement('dt'),value=document.createElement('dd');
+       name.dataset.field=field;ui.set(name,label);
+       const text=snapshot.combined[field]||'';
+       const visible=field==='broadcast_grouping'?ui.format(text==='full_eight'?'满八篇时组稿':'不启用满八篇组稿',[]):
+         text.trim().replace(/\s+/g,' ');
+       const compact=Array.from(visible);
+       const origin=sources[snapshot.effective[field]?.source]||'未设置';
+       ui.raw(value,[compact.slice(0,100).join('')+(compact.length>100?'…':''),ui.format(origin,[])].filter(Boolean).join(' · '));
+       values.append(name,value);
+     }
+     $('wechatEffectiveRuleEdit').disabled=busy||snapshot.pending;
+   }
    for(const id of ['wechatSetupHistory','wechatSetupFiles','wechatSetupCodex','wechatSetupReload','wechatFeatureStarter','wechatFeatureTemplate','wechatFeaturePreview']){
      const button=$(id);
      if(button)button.disabled=!ready||busy||(id!=='wechatFeaturePreview'&&!cid)||(id==='wechatSetupFiles'&&!snapshot);

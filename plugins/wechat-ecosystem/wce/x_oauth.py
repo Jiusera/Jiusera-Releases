@@ -23,8 +23,9 @@ class AuthorizationAccountMismatch(WCEError):
 
 
 class OAuthFlow:
-    def __init__(self, client_id, api, finish, *, server_factory=ThreadingHTTPServer, clock=time.monotonic):
+    def __init__(self, client_id, api, finish, *, scopes=SCOPES, server_factory=ThreadingHTTPServer, clock=time.monotonic):
         self.client_id, self.api, self.finish, self.clock = client_id, api, finish, clock
+        self.scopes = tuple(scopes)
         self.lock = threading.RLock()
         self.state = 'AWAITING_AUTHORIZATION'
         self.result = None
@@ -97,7 +98,7 @@ class OAuthFlow:
         challenge = base64.urlsafe_b64encode(sha256(self._verifier.encode()).digest()).rstrip(b'=').decode()
         return 'https://x.com/i/oauth2/authorize?' + urlencode({
             'response_type': 'code', 'client_id': self.client_id, 'redirect_uri': CALLBACK,
-            'scope': ' '.join(SCOPES), 'state': self._state,
+            'scope': ' '.join(self.scopes), 'state': self._state,
             'code_challenge': challenge, 'code_challenge_method': 'S256'})
 
     def consume(self, values):

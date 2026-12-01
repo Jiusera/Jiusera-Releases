@@ -211,6 +211,57 @@ def post_page_read(result, request_cursor, *, search=False):
     return {'state': state, 'page_state': state, 'next_token': cursor, 'result': payload}
 
 
+def home_feed(view, owner, observed_at):
+    """Keep only bounded display data returned for this account's first page."""
+    payload = view.get('result', {})
+    rows = []
+    wanted_media = set()
+    for row in payload.get('data', [])[:6]:
+        if row.get('author_id', owner) != owner:
+            continue
+        try:
+            parents = references(row)
+            kind = next((label for label in ('retweeted', 'quoted', 'replied_to')
+                         if any(parent['type'] == label for parent in parents)), 'original')
+        except WCEError:
+            kind = 'unverified'
+        if len(row['text']) > 30000:
+            continue
+        entry = {'id': row['id'], 'text': row['text'], 'post_kind': kind}
+        stamp = row.get('created_at')
+        if isinstance(stamp, str) and len(stamp) <= 48:
+            entry['created_at'] = stamp
+        metrics = row.get('public_metrics')
+        if isinstance(metrics, dict):
+            entry['public_metrics'] = {name: value for name, value in metrics.items()
+                if name in ('like_count', 'repost_count', 'retweet_count', 'reply_count', 'quote_count')
+                and type(value) is int and 0 <= value <= 2**53 - 1}
+        attachments = row.get('attachments')
+        keys = attachments.get('media_keys') if isinstance(attachments, dict) else None
+        if isinstance(keys, list):
+            kept = [key for key in keys[:4] if isinstance(key, str) and re.fullmatch(r'[0-9]+_[0-9]+', key)]
+            wanted_media.update(kept)
+            if kept:
+                entry['attachments'] = {'media_keys': kept}
+        rows.append(entry)
+    includes = payload.get('includes')
+    items = includes.get('media') if isinstance(includes, dict) else None
+    assets = {}
+    if isinstance(items, list):
+        for item in items:
+            key = item.get('media_key') if isinstance(item, dict) else None
+            if not isinstance(key, str) or key not in wanted_media or key in assets:
+                continue
+            kind = item.get('type')
+            field = 'url' if kind == 'photo' else 'preview_image_url'
+            url = item.get(field)
+            if kind in ('photo', 'animated_gif', 'video') and isinstance(url, str) and len(url) <= 1024 and re.fullmatch(
+                r'https://pbs\.twimg\.com/(?:media|ext_tw_video_thumb|amplify_video_thumb|tweet_video_thumb)/'
+                r'[A-Za-z0-9_./-]+(?:\?(?:format|name)=[A-Za-z0-9_]+(?:&(?:format|name)=[A-Za-z0-9_]+)?)?', url):
+                assets[key] = {'media_key': key, 'type': kind, field: url}
+    return {'items': rows, 'media': list(assets.values()), 'observed_at': observed_at, 'page_state': view['state']}
+
+
 def text_forms(post, url_text):
     import html
     forms = [post.get('text'), url_text(post)]

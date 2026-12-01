@@ -2,7 +2,7 @@
 
 HTML = '''
 <section id="wechatAllHome" aria-label="全部公众号" hidden>
- <header class="wx-issue-heading"><h2>公众号总刊</h2><p id="wxAllIssueSources"></p></header>
+ <header class="wx-issue-heading"><h2>公众号总刊</h2><p id="wxAllIssueSources"></p><button id="wechatOverviewCapabilities" type="button">能力检测</button></header>
  <section class="wx-overview-publications" aria-label="近期发表">
   <p id="wxAllRecentState" role="status">正在读取公众号…</p>
   <ol id="wxAllFeatured"></ol>
@@ -169,7 +169,8 @@ STYLE = '''
 SCRIPT = r'''
 function OAWechatOverview(tool,readAnalytics,readAudience,displayName,open){
  const $=id=>document.getElementById(id),ui=OAUI,node=tag=>document.createElement(tag);
- let scope=null,run=0,report=null,cached=null,visibleUpdates=4;
+ let scope=null,run=0,report=null,visibleUpdates=4,paintFrame=0;
+ const accountReports=new Map();
  const id=row=>JSON.stringify([row.connection_id,row.binding_revision,row.component_grant?.generation,row.component_grant?.state,row.component_grant?.permissions,row.state,displayName(row)]);
  const number=value=>new Intl.NumberFormat(document.documentElement.lang).format(value);
  const date=(seconds,showTime=true)=>Number.isFinite(seconds)&&seconds>0?new Intl.DateTimeFormat(document.documentElement.lang,
@@ -344,6 +345,26 @@ function OAWechatOverview(tool,readAnalytics,readAudience,displayName,open){
    $('wxAllTodos').hidden=!todos.length;
  }
  ui.onChange(paint);
+ function collect(row,slot,refresh){
+   if(slot.pending)return slot.pending;
+   const visible=()=>report?.results.includes(slot.result);
+   const collectField=async(field,read)=>{
+     let value=null;
+     try{value=await read();}catch(_){}
+     slot.result[field]=value;
+     if(visible()&&!paintFrame){
+       paintFrame=requestAnimationFrame(()=>{paintFrame=0;paint();});
+     }
+   };
+   slot.pending=Promise.all([
+     collectField('audience',()=>readAudience(row,refresh)),collectField('releases',()=>releases(row))
+   ]).then(async()=>{
+     if(!visible())return;
+     await collectField('stats',()=>statistics(row));
+     slot.at=Date.now();
+   }).finally(()=>{slot.pending=null;});
+   return slot.pending;
+ }
  function target(rows,refresh=false){
    const key=rows===null?null:JSON.stringify(rows.map(id));
    if(scope===key&&!refresh)return;
@@ -353,24 +374,29 @@ function OAWechatOverview(tool,readAnalytics,readAudience,displayName,open){
      report={rows:[],results:[],pending:false};paint();report=null;
      state('wxAllRecentState','正在读取公众号…');return;
    }
-   if(cached?.key===key&&Date.now()-cached.at<60000&&!refresh){report=cached.report;paint();return;}
-   report={rows,results:[],pending:rows.length>0};paint();
-   if(!rows.length)return;
-   const collect=async row=>{
-     const [audience,recent,stats]=await Promise.allSettled([readAudience(row,refresh),releases(row),statistics(row)]);
-     return {audience:audience.value,releases:recent.value,stats:stats.value};
-   };
-   const results=new Array(rows.length);
+   const wanted=new Set(rows.map(id));
+   for(const identity of accountReports.keys())if(!wanted.has(identity))accountReports.delete(identity);
+   const queued=[],results=rows.map(row=>{
+     const identity=id(row);
+     let slot=accountReports.get(identity);
+     if(!slot||(!slot.pending&&Date.now()-slot.at>=60000)){
+       slot={result:{},at:0,pending:null};accountReports.set(identity,slot);
+     }
+     if(refresh||slot.pending||!slot.at)queued.push([row,slot]);
+     return slot.result;
+   });
+   report={rows,results,pending:queued.length>0};paint();
+   if(!queued.length)return;
    let cursor=0;
    const worker=async()=>{
-     while(issued===run&&cursor<rows.length){
-       const position=cursor++;
-       results[position]=await collect(rows[position]);
+     while(issued===run&&cursor<queued.length){
+       const [row,slot]=queued[cursor++];
+       await collect(row,slot,refresh);
      }
    };
-   void Promise.all(Array.from({length:Math.min(rows.length,3)},worker)).then(()=>{
+   void Promise.all(Array.from({length:Math.min(queued.length,3)},worker)).then(()=>{
      if(issued!==run)return;
-     report={rows,results,pending:false};cached={key,report,at:Date.now()};paint();
+     report={rows,results,pending:false};paint();
    });
  }
  return {target,unavailable(){

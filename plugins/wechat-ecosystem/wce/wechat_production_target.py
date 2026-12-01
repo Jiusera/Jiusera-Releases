@@ -18,7 +18,10 @@ def _paths(registry, source, production):
 TOOL = 'own.wechat.production.target'
 SPEC = schema({'production_id':ID},{'full_eight':{'type':'boolean'}})
 DESCRIPTOR = {'name':TOOL,'title':'本次公众号制作目标','inputSchema':SPEC,
-              'description':'Resolve the current chat’s target for one production. Multiple eligible accounts require the user’s choice. Set full_eight only at the start of a new full-eight production, never when restoring an old batch.'}
+              'description':'Resolve the current chat’s target for one production. Multiple eligible accounts require the user’s choice. '
+                            'Read the selected account’s production_rules manifest and verified field chunks before creating new content. '
+                            'Set full_eight only at the start of a new production using the selected account’s full-eight preference, '
+                            'never when restoring an old batch.'}
 
 
 def _accounts(registry):

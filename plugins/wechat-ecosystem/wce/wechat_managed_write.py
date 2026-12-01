@@ -346,7 +346,7 @@ def _capability_view(binding, linked, opener):
             result['broadcast_submit_disabled']=True
     permissions = {}
     unavailable_actions = []
-    for field in ('draft_read', 'cover_upload', 'inline_upload', 'draft_create', 'draft_save',
+    for field in ('draft_read', 'cover_upload', 'inline_upload', 'video_upload', 'draft_create', 'draft_save',
                   'ordinary_publish', 'broadcast', 'published_read'):
         item = actions.get(field)
         if isinstance(item, dict) and all(type(item.get(k)) is bool for k in ('enabled', 'permission')):
@@ -372,6 +372,12 @@ def _capability_view(binding, linked, opener):
         result['operations'] = operations
     operator_flags = value.get('operator_actions')
     if isinstance(operator_flags, dict):
+        known=set(operator.CAPABILITIES.values()) | {route[2] for route in operator.ROUTES.values()}
+        known |= {'daily_manual_broadcast','daily_targeted_preview','daily_broadcast_policy','daily_group_retraction',
+                  'broadcast_audience_settings','broadcast_preview','broadcast_compose'}
+        result['operator_actions']={k:{field:v[field] for field in ('enabled','permission','read','write')
+                                      if type(v.get(field)) is bool}
+                                    for k,v in operator_flags.items() if k in known and isinstance(v,dict)}
         for tagged, field in (operator.store.CAPABILITIES | operator.admin.CAPABILITIES | tags.WRITE_CAPABILITIES | operator.SESSION_CAPABILITIES | operator.RULE_CAPABILITIES |
                 operator.COMMENT_CAPABILITIES | operator.MENU_CAPABILITIES | operator.templates.CAPABILITIES |
                 operator.temporary.CAPABILITIES | operator.REMOVAL_CAPABILITIES | operator.agents.CAPABILITIES | operator.news.CAPABILITIES | operator.campaign.CAPABILITIES | operator.invoice_settings.CAPABILITIES | operator.account_quota.CAPABILITIES | operator.invoice.CAPABILITIES | operator.marketing.CAPABILITIES | operator.vision.CAPABILITIES | {

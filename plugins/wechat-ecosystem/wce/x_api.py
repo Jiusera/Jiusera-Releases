@@ -4,8 +4,10 @@ from http.client import HTTPException
 import json
 import math
 import re
+from socket import gaierror
 import uuid
 from datetime import datetime
+from time import monotonic
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -13,6 +15,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 from .contracts import Secret, WCEError
 
 SCOPES = ('tweet.read', 'users.read', 'tweet.write', 'media.write', 'offline.access')
+RELATION_SCOPES = SCOPES + ('follows.read', 'follows.write')
 CALLBACK = 'http://127.0.0.1:62197/x/callback'
 PLATFORM = {'id': 'x', 'name': 'X', 'account_noun': 'X 账号',
             'account_id_label': 'X User ID', 'settings_supported': False,
@@ -28,6 +31,21 @@ def identifier(value):
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
         return None
+
+
+X_STREAM_PARTITIONS = {
+    '/2/tweets/sample10/stream': 2,
+    '/2/likes/sample10/stream': 2,
+    '/2/likes/firehose/stream': 20,
+    '/2/tweets/firehose/stream': 20,
+    '/2/tweets/firehose/stream/lang/en': 8,
+    '/2/tweets/firehose/stream/lang/ja': 2,
+    '/2/tweets/firehose/stream/lang/ko': 2,
+    '/2/tweets/firehose/stream/lang/pt': 2,
+}
+X_STREAM_PATHS = frozenset(('/2/tweets/search/stream','/2/tweets/sample/stream',
+                            '/2/activity/stream','/2/tweets/label/stream',
+                                *X_STREAM_PARTITIONS))
 
 
 X_RESPONSE_ERROR_KINDS = frozenset({'TIMEOUT', 'TRANSPORT_ERROR', 'RESPONSE_DECODE_ERROR'})
@@ -97,12 +115,23 @@ class XHTTP:
         self.opener = build_opener(NoRedirect())
 
     def request(self, method, path, *, token=None, body=None, query=None, form=False, multipart=None,
-                user_post_read=False):
+                user_post_read=False, operations_read=False, collection_write=False):
+        if collection_write:
+            from .x_collections import supports
+            if not supports(method,path) or query or form or multipart is not None:
+                raise WCEError('X_ENDPOINT_UNSUPPORTED')
+        if operations_read:
+            from .x_operations import supports
+            if method != 'GET' or not supports(path) or body is not None or form or multipart is not None:
+                raise WCEError('X_ENDPOINT_UNSUPPORTED')
+        relation_list = method == 'GET' and re.fullmatch(r'/2/users/[0-9]{1,19}/(?:followers|following)', path)
+        relation_profile = method == 'GET' and re.fullmatch(r'/2/users/[0-9]{1,19}', path)
+        unfollow = method == 'DELETE' and re.fullmatch(r'/2/users/[0-9]{1,19}/following/[0-9]{1,19}', path)
         article_write = method == 'POST' and re.fullmatch(r'/2/articles/(draft|[0-9]{1,19}/publish)', path)
         if user_post_read and (method != 'GET' or re.fullmatch(
                 r'/2/(?:tweets/(?:[0-9]{1,19}|search/recent)|users/[0-9]{1,19}/tweets)', path) is None):
             raise WCEError('X_ENDPOINT_UNSUPPORTED')
-        if not article_write and (method, path) != ('GET', '/2/usage/credits') and (method not in {'GET', 'POST'} or re.fullmatch(
+        if not (collection_write or operations_read or relation_list or relation_profile or unfollow or article_write) and (method, path) != ('GET', '/2/usage/credits') and (method not in {'GET', 'POST'} or re.fullmatch(
                 r'/2/(oauth2/token|users/me|users/by/username/[A-Za-z0-9_]{1,15}|users/[0-9]{1,19}/tweets|tweets/search/recent|tweets(?:/[0-9]{1,19})?|media/upload(?:/initialize|/[0-9]{1,19}/(?:append|finalize))?)', path) is None):
             raise WCEError('X_ENDPOINT_UNSUPPORTED')
         url = 'https://api.x.com' + path
@@ -126,11 +155,12 @@ class XHTTP:
         elif body is not None:
             raw = (urlencode(body) if form else json.dumps(body, ensure_ascii=False)).encode()
             headers['Content-Type'] = 'application/x-www-form-urlencoded' if form else 'application/json'
+        refreshing = path == '/2/oauth2/token' and form and isinstance(body, dict) and body.get('grant_type') == 'refresh_token'
         try:
             with self.opener.open(Request(url, raw, headers, method=method), timeout=30) as response:
                 response_raw=response.read()
                 value = {} if not response_raw and path.endswith('/append') else json.loads(response_raw)
-            if type(value) is not dict or (value.get('errors') and not (article_write or user_post_read)):
+            if type(value) is not dict or (value.get('errors') and not (collection_write or article_write or user_post_read or relation_list or operations_read)):
                 raise WCEError('X_RESPONSE_INCOMPLETE')
             # Reject provider scalars that Python's JSON decoder can accept
             # but the UTF-8 MCP response cannot represent.
@@ -139,21 +169,97 @@ class XHTTP:
         except HTTPError as error:
             # Never surface the response body, request, token or callback code.
             try:
-                code = read_http_error(error) if user_post_read else 'X_HTTP_' + str(error.code)
+                code = read_http_error(error) if user_post_read or relation_list or relation_profile or operations_read else 'X_HTTP_' + str(error.code)
+                if refreshing and error.code == 400:
+                    try:
+                        raw_error = error.read(32769)
+                        details = json.loads(raw_error) if len(raw_error) <= 32768 else {}
+                    except (ValueError, OSError, HTTPException, RecursionError):
+                        details = {}
+                    if isinstance(details, dict) and details.get('error') == 'invalid_grant':
+                        code = 'X_REAUTHORIZATION_REQUIRED'
             finally:
                 error.close()
             raise WCEError(code) from None
         except WCEError:
             raise
         except URLError as error:
+            if refreshing and isinstance(error.reason, (gaierror, ConnectionRefusedError)):
+                raise WCEError('X_REFRESH_NOT_SENT') from None
             kind = 'TIMEOUT' if isinstance(error.reason, TimeoutError) else 'TRANSPORT_ERROR'
             raise XResponseUnknown(kind) from None
+        except (gaierror, ConnectionRefusedError):
+            if refreshing:
+                raise WCEError('X_REFRESH_NOT_SENT') from None
+            raise XResponseUnknown('TRANSPORT_ERROR') from None
         except TimeoutError:
             raise XResponseUnknown('TIMEOUT') from None
         except (OSError, HTTPException):
             raise XResponseUnknown('TRANSPORT_ERROR') from None
         except (ValueError, RecursionError):
             raise XResponseUnknown('RESPONSE_DECODE_ERROR') from None
+
+    def stream_sample(self, path, token, partition=None):
+        if path not in X_STREAM_PATHS:
+            raise WCEError('X_ENDPOINT_UNSUPPORTED')
+        maximum = X_STREAM_PARTITIONS.get(path)
+        if (maximum is None and partition is not None or maximum is not None and
+                (type(partition) is not int or not 1<=partition<=maximum)):
+            raise WCEError('X_READ_REQUEST_INVALID')
+        if type(token) is not Secret:
+            raise WCEError('X_INVALID_CREDENTIAL')
+        url = 'https://api.x.com'+path
+        if maximum is not None:
+            query = {'partition':partition}
+            if path.startswith('/2/likes/'):
+                query['like_with_tweet_author.fields'] = 'id,liked_tweet_id,created_at'
+            url += '?'+urlencode(query)
+        request = Request(url, method='GET', headers={'Accept':'application/json',
+            'Authorization':'Bearer '+token.reveal_for_adapter(), 'User-Agent':'OpenAhoy-X/1'})
+        frames = []
+        remainder = b''
+        total = 0
+        try:
+            with self.opener.open(request, timeout=8) as response:
+                deadline = monotonic()+8
+                while monotonic()<deadline:
+                    try:
+                        chunk=response.read1(8192)
+                    except TimeoutError:
+                        return frames,'WINDOW' if not remainder.strip() else 'INTERRUPTED'
+                    except (OSError, HTTPException):
+                        return frames,'INTERRUPTED'
+                    if not chunk:
+                        return frames,'END' if not remainder.strip() else 'INTERRUPTED'
+                    total+=len(chunk)
+                    if total>2**20:
+                        return frames,'BYTE_LIMIT'
+                    *lines,remainder=(remainder+chunk).split(b'\n')
+                    if len(remainder)>65536 or any(len(line)>65536 for line in lines):
+                        return frames,'BYTE_LIMIT'
+                    for line in lines:
+                        if not line.strip():
+                            continue
+                        try:
+                            value=json.loads(line)
+                        except (ValueError,RecursionError):
+                            return frames,'MALFORMED'
+                        if not isinstance(value,dict):
+                            return frames,'MALFORMED'
+                        frames.append(value)
+                        if value.get('errors'):
+                            return frames,'UPSTREAM_ERROR'
+                        if len(frames)==5:
+                            return frames,'LIMIT'
+                return frames,'WINDOW' if not remainder.strip() else 'INTERRUPTED'
+        except HTTPError as error:
+            try:
+                code=read_http_error(error)
+            finally:
+                error.close()
+            raise WCEError(code) from None
+        except (OSError, HTTPException):
+            raise WCEError(READ_UNKNOWN) from None
 
     def exchange(self, client_id, code, verifier):
         return self.request('POST', '/2/oauth2/token', form=True, body={
@@ -190,9 +296,11 @@ class XHTTP:
                 'prepaid_balance': amount(value.get('prepaid_balance'), signed=True),
                 'free_balance': amount(value.get('free_balance')), 'free_grants': grants}
 
-    def profile(self, token):
-        data = self.request('GET', '/2/users/me', token=token,
-                            query={'user.fields': 'id,name,username,profile_image_url'})['data']
+    def profile(self, token, *, include_metrics=False):
+        fields = 'id,name,username,profile_image_url'
+        if include_metrics:
+            fields += ',public_metrics'
+        data = self.request('GET', '/2/users/me', token=token, query={'user.fields': fields})['data']
         identifier(data.get('id'))
         if (type(data.get('name')) is not str or not data['name'] or
                 type(data.get('username')) is not str or re.fullmatch(r'[A-Za-z0-9_]{1,15}', data['username']) is None):
@@ -201,6 +309,10 @@ class XHTTP:
         avatar = data.get('profile_image_url')
         if type(avatar) is str and re.fullmatch(r'https://pbs\.twimg\.com/profile_images/[A-Za-z0-9_./-]+', avatar):
             result['profile_image_url'] = avatar
+        metrics = data.get('public_metrics')
+        count = metrics.get('followers_count') if isinstance(metrics, dict) else None
+        if include_metrics and type(count) is int and 0 <= count <= 2**53 - 1:
+            result['followers_count'] = count
         return result
 
     @staticmethod
@@ -210,6 +322,10 @@ class XHTTP:
 
     def posts(self, token, user_id, *, cursor=None, start_time=None, user_post_read=False):
         query = self.post_query() | {'max_results': 5}
+        if user_post_read:
+            query['post.fields'] += ',public_metrics'
+            query['media.fields'] += ',preview_image_url'
+            query['expansions'] += ',referenced_posts'
         if cursor:
             query['pagination_token'] = cursor
         if start_time:

@@ -8,6 +8,7 @@ from hashlib import sha256
 from pathlib import Path
 import math
 import os
+import re
 import time
 import uuid
 
@@ -22,7 +23,13 @@ TRANSFER_SECONDS=20  # cooperative call yield, never a file/duration quota
 SIMPLE_IMAGE_BYTES = 5_000_000  # route larger inputs to the streaming endpoint
 
 
-def media_type(head):
+def media_type(head, suffix=''):
+    subtitle_head=head.removeprefix(b'\xef\xbb\xbf')
+    if suffix.lower()=='.vtt' and re.match(rb'WEBVTT(?:[ \t][^\r\n]*)?(?:\r?\n|$)',subtitle_head):
+        return 'text/vtt','subtitles'
+    if suffix.lower()=='.srt' and re.match(
+            rb'[0-9]+[ \t]*\r?\n[0-9]{2}:[0-9]{2}:[0-9]{2},[0-9]{3} +--> +[0-9]{2}:[0-9]{2}:[0-9]{2},[0-9]{3}',subtitle_head):
+        return 'text/srt','subtitles'
     if head.startswith(b'\x89PNG\r\n\x1a\n'):return 'image/png','tweet_image'
     if head.startswith(b'\xff\xd8\xff'):return 'image/jpeg','tweet_image'
     if head[:4] == b'RIFF' and head[8:12] == b'WEBP':return 'image/webp','tweet_image'
@@ -89,7 +96,7 @@ def capture(x,path,source):
                 if written<=0:raise OSError('capture write failed')
                 view=view[written:]
         os.fsync(fd);os.close(fd);fd=None
-        mime,category=media_type(head)
+        mime,category=media_type(head,source.suffix)
         if mime == 'image/gif':
             category = gif_category(temporary)
         content={'sha256':digest.hexdigest(),'bytes':size}
@@ -246,7 +253,7 @@ def upload(x,cid,attempt_id,path,*,binding_revision=None):
     # Keep the legacy simple image endpoint/fingerprint and UNKNOWN semantics.
     stream=source_bytes(source)
     try:
-        first=next(stream);mime,category=media_type(first[:512])
+        first=next(stream);mime,category=media_type(first[:512],source.suffix)
         if category=='tweet_image':
             raw=bytearray(first)
             for chunk in stream:

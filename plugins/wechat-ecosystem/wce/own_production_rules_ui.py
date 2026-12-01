@@ -312,24 +312,25 @@ JS = r'''
       return result.structuredContent;
     }
     async function content(manifest, target, epoch, chunks=new Map()) {
-      const values={},current=()=>epoch===generation&&scopeCurrent();
-      for(const [field,item] of Object.entries(manifest.fields)) {
+      const current=()=>epoch===generation&&scopeCurrent();
+      const values=await Promise.all(Object.entries(manifest.fields).map(async ([field,item])=>{
         let text='';
         for(let index=0;index<item.chunks;index++) {
           if(!current())return null;
           const key=JSON.stringify([item.version_id,field,index]);
           if(!chunks.has(key)){
-            const part=await tool('own.production.rules.read',{...target,view:'chunk',version_id:item.version_id,field,index});
-            if(!current())return null;
-            if(part.version_id!==item.version_id||part.field!==field||part.index!==index||await hash(part.text)!==part.sha256)throw new Error('RULES_CHUNK_CHANGED');
-            chunks.set(key,part.text);
+            const read=tool('own.production.rules.read',{...target,view:'chunk',version_id:item.version_id,field,index}).then(async part=>{
+              if(part.version_id!==item.version_id||part.field!==field||part.index!==index||await hash(part.text)!==part.sha256)throw new Error('RULES_CHUNK_CHANGED');
+              return part.text;
+            });
+            chunks.set(key,read);
           }
-          text+=chunks.get(key);
+          text+=await chunks.get(key);
         }
         if(await hash(text)!==item.sha256 || Array.from(text).length!==item.unicode_length || encoder.encode(text).length!==item.utf8_bytes)throw new Error('RULES_INCOMPLETE');
-        values[field]=text;
-      }
-      return values;
+        return [field,text];
+      }));
+      return current()&&values.every(Boolean)?Object.fromEntries(values):null;
     }
     function load(keepEdits=true,{navigation=false}={}) {
       if(readTask)return readTask.promise;
@@ -356,13 +357,12 @@ JS = r'''
           pendingSave=null;pendingRestore=null;settleBuffer(pending.configuration,identity);keepEdits=!!pending.configuration?.editorBuffer;
         }
         if(!currentRead())return;
-        const current=await tool('own.production.rules.read',{...target,view:'summary'});
-        if(!currentRead())return;
-        const effective=await tool('own.production.rules.read',{...target,view:'effective'});
+        const [current,effective]=await Promise.all(['summary','effective'].map(view=>
+          tool('own.production.rules.read',{...target,view})));
         if(!currentRead())return;
         if(current.store_revision!==effective.store_revision)throw new Error('RULES_VERSION_CONFLICT');
         const chunks=new Map();
-        const own=await content(current,target,epoch,chunks), combined=await content(effective,target,epoch,chunks);
+        const [own,combined]=await Promise.all([content(current,target,epoch,chunks),content(effective,target,epoch,chunks)]);
         if(!currentRead()||!own||!combined)return;
         lastRead={connection_id:target.connection_id,current,effective,own,combined};
         meta=current;
@@ -920,8 +920,9 @@ JS = r'''
       return {...result,changed};
     }
     function compactSummary(cid){
-      if(!cid||cid!==selected||!meta||!lastRead)return null;
-      return {scope_revision:meta.scope_revision,combined:{...lastRead.combined},pending:!!pendingSave||!!pendingRestore};
+      if(!cid||cid!==selected||!scopeCurrent()||!meta||lastRead?.connection_id!==cid)return null;
+      return {scope_revision:meta.scope_revision,combined:{...lastRead.combined},
+        effective:lastRead.effective.fields,pending:!!pendingSave||!!pendingRestore,dirty:dirty(cid)};
     }
     return {preview(){
         const available=!!meta&&!!selected&&scopeCurrent()&&lastRead?.connection_id===selected;

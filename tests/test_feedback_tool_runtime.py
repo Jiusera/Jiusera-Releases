@@ -159,10 +159,10 @@ class WireTests(unittest.TestCase):
         transport.open.side_effect = [BytesIO(json.dumps(INVALID_EXPIRY_RESPONSE).encode())]
         replies = self.wire(tool(2, 'x.posts.read', POST), tool(3, 'x.users.lookup', USER),
                             tool(4, 'x.connections.list', {}), request('ping', 5))
-        self.assert_tool_error(replies[2], 'X_CREDENTIAL_EXPIRY_INVALID')
-        self.assert_tool_error(replies[3], 'X_REAUTHORIZATION_REQUIRED')
-        self.assertEqual(replies[4]['result']['structuredContent']['connections'][0]['state'],
-                         'ACTION_REQUIRED')
+        self.assert_tool_error(replies[2], 'X_REFRESH_RESULT_UNKNOWN')
+        self.assert_tool_error(replies[3], 'X_REFRESH_RESULT_UNKNOWN')
+        self.assertEqual(replies[4]['result']['structuredContent']['connections'][0]['authorization']['state'],
+                         'REFRESH_UNKNOWN')
         self.assertEqual(replies[5]['result'], {})
         before['connections'][CONNECTION]['state'] = 'REFRESH_UNKNOWN'
         self.assertEqual(json.loads(metadata.read_bytes()), before)

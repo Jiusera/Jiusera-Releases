@@ -74,8 +74,9 @@ function OAWechatArticles(call,openLink,back,accountStatus){
  const page=$('wechatArticlesPage'),columns=$('wechatArticleColumns'),detail=$('wechatArticleDetail'),reader=$('wechatArticlesReader');
  const status=(text,...args)=>ui.set($('wechatArticlesStatus'),text,...args);
  const drafts=new Map(),newArticle=$('wechatNewArticle');
- const panes=Object.fromEntries([...columns.children].map(node=>[node.dataset.kind,{node,offset:0,next:null,run:0}]));
- let row=null,identity='',detailRun=0,activeState=null,focusOrigin=null,managedActions=[];
+ const panes=Object.fromEntries([...columns.children].map(node=>[node.dataset.kind,{node,next:null,run:0,started:false}]));
+ const singleColumn=matchMedia('(max-width:720px)');
+ let row=null,identity='',grantKey='',detailRun=0,activeState=null,focusOrigin=null,managedActions=[];
  const recovery=OAWechatRecovery.mount($('wechatArticlesStatus'),{area:'articles',valid:()=>!!row&&!detail.hidden});
  const makeKey=()=> 'article-'+[...crypto.getRandomValues(new Uint8Array(16))].map(v=>v.toString(16).padStart(2,'0')).join('');
  const direct=()=>Boolean(row&&row.binding_provider!=='WECHAT_THIRD_PARTY');
@@ -161,11 +162,10 @@ function OAWechatArticles(call,openLink,back,accountStatus){
    if(value?.isError||!value?.structuredContent)throw Error(value?.structuredContent?.error||'UNAVAILABLE');
    return value.structuredContent;
  }
- async function managedAvailability(cid,marker){
-   if(!broker())return;
+ async function managedAvailability(cid,generation,valid){
    try{
      const value=await invoke(managedTool,cid,{action:'capabilities'});
-     if(identity===marker&&value.state==='OBSERVED'&&value.grant_generation===row.component_grant?.generation)
+     if(valid()&&value.state==='OBSERVED'&&value.grant_generation===generation)
        managedActions=Array.isArray(value.actions)?value.actions:[];
    }catch(_){}
  }
@@ -191,7 +191,14 @@ function OAWechatArticles(call,openLink,back,accountStatus){
    page.dataset.pane=kind;
    $('wechatArticlesPublished').setAttribute('aria-pressed',String(kind==='published'));
    $('wechatArticlesDrafts').setAttribute('aria-pressed',String(kind==='drafts'));
+   loadVisiblePanes();
  }
+ function loadVisiblePanes(){
+   if(!row)return;
+   for(const kind of singleColumn.matches?[page.dataset.pane]:['published','drafts'])
+     if(!panes[kind].started)void loadList(kind,0);
+ }
+ singleColumn.addEventListener('change',loadVisiblePanes);
  function listBack(){
    detailRun++;activeState=null;detail.hidden=true;columns.hidden=false;reader.replaceChildren();status('');
    focusOrigin?.focus({preventScroll:true});
@@ -265,10 +272,11 @@ function OAWechatArticles(call,openLink,back,accountStatus){
  async function loadList(kind,offset){
    if(!row)return;
    const pane=panes[kind],ticket=++pane.run,account=row,cid=account.connection_id;
-   const following=()=>pane.run===ticket&&row?.connection_id===cid&&row?.binding_revision===account.binding_revision;
+   pane.started=true;
+   const following=()=>pane.run===ticket&&row===account;
    const note=text=>ui.set(pane.node.querySelector('[data-state]'),text);
    const next=pane.node.querySelector('[data-next]');next.hidden=true;
-   if(kind==='drafts')newArticle.hidden=true;
+   if(kind==='drafts'){newArticle.hidden=true;managedActions=[];}
    pane.node.querySelector('ol').replaceChildren();note('正在读取文章');
    try{
      if(kind==='published'&&officialPublished()){
@@ -345,14 +353,15 @@ function OAWechatArticles(call,openLink,back,accountStatus){
            }));
          }
        }else if(broker()){
-         await managedAvailability(cid,identity);
-         if(!following())return;
          const authorized=await invoke('own.wechat.authorized_drafts',cid,
             {action:'list',offset:allowDirect?0:offset});
          if(!following())return;
          if(authorized.state!=='OBSERVED')throw Error(authorized.state||'UNAVAILABLE');
-         newArticle.hidden=!(managed('create')&&managed('cover'))&&!pendingManaged(managedNew());
          newArticle.dataset.managed='true';
+         newArticle.hidden=!pendingManaged(managedNew());
+         const access=managedAvailability(cid,account.component_grant?.generation,following).then(()=>{
+           if(following())newArticle.hidden=!(managed('create')&&managed('cover'))&&!pendingManaged(managedNew());
+         });
          pane.source='authorized';
          pane.next=authorized.next_offset;
          for(const entry of authorized.items)entry.titles.forEach((title,i)=>renderListItem(pane,{
@@ -363,7 +372,9 @@ function OAWechatArticles(call,openLink,back,accountStatus){
              if(observed.state!=='OBSERVED'||!observed.articles[i])throw Error(observed.state||'UNAVAILABLE');
              const article=observed.articles[i];
              const id=identity+':'+entry.draft_ref+':'+i;
-             if((managed('update')&&knownManaged(entry.draft_ref)||pendingManaged(id))&&observed.document_version&&
+             const pending=pendingManaged(id),owned=knownManaged(entry.draft_ref);
+             if(owned&&!pending){await access;if(!valid())return;}
+             if((managed('update')&&owned||pending)&&observed.document_version&&
                  (!article.article_type||article.article_type==='news')){
                const state=drafts.get(id)||{cid,id,index:i,managed:true,draftRef:entry.draft_ref,
                    changes:{},coverFile:null};
@@ -682,13 +693,16 @@ function OAWechatArticles(call,openLink,back,accountStatus){
  }
  return {openPublished,showDrafts:()=>togglePane('drafts'),target(value){
    const key=value?value.connection_id+':'+value.binding_revision:'';
-   if(key===identity)return;
-   row=value;identity=key;managedActions=[];focusOrigin=null;recovery.clear();listBack();
+   const grant=value?.component_grant;
+   const scope=key&&JSON.stringify([value.binding_provider,grant?.generation,grant?.state,grant?.permissions]);
+   if(key===identity&&scope===grantKey)return;
+   row=value;identity=key;grantKey=scope;managedActions=[];newArticle.hidden=true;focusOrigin=null;recovery.clear();listBack();
    for(const pane of Object.values(panes)){
-     pane.run++;pane.node.querySelector('ol').replaceChildren();
+     pane.run++;pane.started=false;pane.next=null;pane.source='';pane.node.querySelector('ol').replaceChildren();
+     pane.node.querySelector('[data-next]').hidden=true;ui.set(pane.node.querySelector('[data-state]'),'');
      pane.node.querySelector('[data-search]').value='';filter(pane);
    }
-   if(row){void loadList('published',0);void loadList('drafts',0);}
+   loadVisiblePanes();
  }};
 }
 '''

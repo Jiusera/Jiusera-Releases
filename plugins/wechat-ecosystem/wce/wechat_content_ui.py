@@ -353,7 +353,7 @@ const OAWechatContentTools=host=>{
  const valid=target=>target?.isCurrent()&&target.connection_id===account;
  const recovery=OAWechatRecovery.mount(el('Status'),{area:'content',valid:()=>!!host.templateTarget()?.isCurrent()});
  const managedTool='own.wechat.authorized_write';
- let capabilityOwner='',availableMedia=[],openedInventory='';
+ let inventoryOwner='',capabilityOwner='',capabilityRead=0,availableMedia=[],openedInventory='';
  const managedKey=target=>key(target,'managed-media-'+target.component_grant?.generation);
  function rememberInline(target,receipt,result){
    if(!valid(target)||receipt.kind!=='inline'||result.state!=='VERIFIED'||!result.media_ref||!result.url)return;
@@ -385,27 +385,17 @@ const OAWechatContentTools=host=>{
  }
  function refresh(){
    const target=host.templateTarget(),id=target?.connection_id||'';
-   const owner=target?.component_only?id+':'+target.component_grant?.generation:'';
+   const grant=target?.component_grant;
    const reportOwner=JSON.stringify([id,target?.component_only,target?.component_grant?.generation,
      target?.component_grant?.state,target?.component_grant?.permissions]);
    if(reportOwner!==articleOwner){articleOwner=reportOwner;clearArticleReport();}
-   const inventoryScopeChanged=owner!==capabilityOwner;
-   if(inventoryScopeChanged){
+   const owner=target?.component_only?JSON.stringify([id,target.binding_revision,grant?.generation,grant?.state,grant?.permissions]):'';
+   if(owner!==inventoryOwner){
      openedInventory='';
      if(id===account){
        epoch++;busy=false;clearPage('Material');el('MaterialRows').replaceChildren();el('MediaView').replaceChildren();note('');
      }
-     capabilityOwner=owner;availableMedia=[];
-     if(owner)void host.templateCall(managedTool,{connection_id:id,action:'capabilities'}).then(reply=>{
-       const value=reply?.structuredContent;
-       if(owner!==capabilityOwner||!valid(target)||reply.isError||value?.grant_generation!==target.component_grant?.generation)return;
-       availableMedia=Array.isArray(value.actions)?value.actions:[];
-       if(!availableMedia.some(x=>['video','inline','cover'].includes(x))&&active==='media'&&!openedInventory)
-         note(copy('当前扫码账号的素材写入尚不可用。'));
-       buttons();
-     }).catch(()=>{
-       if(owner===capabilityOwner&&active==='media'&&!openedInventory)note(copy('当前扫码账号的素材写入尚不可用。'));
-     });
+     inventoryOwner=owner;
    }
    if(id!==account){
      account=id;epoch++;busy=false;
@@ -433,6 +423,21 @@ const OAWechatContentTools=host=>{
    else OAUI.set(el('Account'),'先选择一个公众号');
    if(target?.component_only)el('MediaLife').value='permanent';
    try{el('MediaCheck').hidden=!target||!localStorage.getItem(target.component_only?managedKey(target):key(target,'media'));}catch(_){el('MediaCheck').hidden=true;}
+   const mediaOwner=active==='media'&&section.getClientRects().length&&grant?.state==='ACTIVE'?owner:'';
+   if(mediaOwner!==capabilityOwner){
+     const issued=++capabilityRead;
+     capabilityOwner=mediaOwner;availableMedia=[];
+     if(mediaOwner)void host.templateCall(managedTool,{connection_id:id,action:'capabilities'}).then(reply=>{
+       const value=reply?.structuredContent;
+       if(issued!==capabilityRead||!valid(target)||reply.isError||value?.grant_generation!==grant.generation)return;
+       availableMedia=Array.isArray(value.actions)?value.actions:[];
+       if(!availableMedia.some(x=>['video','inline','cover'].includes(x))&&!openedInventory)
+         note(copy('当前扫码账号的素材写入尚不可用。'));
+       buttons();
+     }).catch(()=>{
+       if(issued===capabilityRead&&valid(target)&&!openedInventory)note(copy('当前扫码账号的素材写入尚不可用。'));
+     });
+   }
    buttons();
  }
  async function run(task){
@@ -504,6 +509,7 @@ const OAWechatContentTools=host=>{
  }
  for(const t of section.querySelectorAll('[data-wx-pane]'))t.onclick=()=>{
    tab(t.dataset.wxPane);
+   refresh();
    if(active==='reads'&&account)void run(readAuto);
    if(active==='operations'&&account)void readLedger();
    if(active==='admin')paintGrants(host.templateTarget());
@@ -1248,15 +1254,15 @@ const OAWechatContentTools=host=>{
  syncDelivery();
  return {refresh,show(name){
    el('ArticleBack').hidden=name!=='article-data';
-   if(name==='article-data'){tab('reads');return;}
+   if(name==='article-data'){tab('reads');refresh();return;}
    const view={media:'media',readers:'admin',channels:'admin',comments:'reads',operations:'operations',publish:'publish'}[name];
    const control=view&&section.querySelector('[data-wx-pane="'+view+'"]');
-   if(control&&active!==view)control.click();
+   if(control&&active!==view)control.click();else refresh();
    if(name==='media'&&account&&!busy){
      const target=host.templateTarget();
      if(target?.component_only){
-       if(target.component_grant?.state==='ACTIVE'&&openedInventory!==capabilityOwner){
-         openedInventory=capabilityOwner;el('MaterialList').click();
+       if(target.component_grant?.state==='ACTIVE'&&openedInventory!==inventoryOwner){
+         openedInventory=inventoryOwner;el('MaterialList').click();
        }
      }else if(!el('MaterialRows').childElementCount)el('MaterialList').click();
    }
