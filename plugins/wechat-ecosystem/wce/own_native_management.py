@@ -98,7 +98,7 @@ SCRIPT = r'''
    'own.drafts.current.merge','own.drafts.current.status','wce.ui.openahoy.mcp.check',
    'own.publications.current.dispatch','own.publications.current.poll','own.publications.current.status',
    'wce.ui.wechat.component_binding','wce.ui.characters.dry_run',
-   'own.sources.library','audio.project.presets','wce.ui.management.overview','wce.ui.management.disconnect','wce.ui.management.save_display_name','wce.ui.platform.action','x.ui.action','xhs.ui.action','x.attempt.status','wce.ui.projects.action','own.templates.read','wce.ui.templates.download','video.ark.connection.status','video.ark.models.list','video.tokenhex.connection.check','wce.ui.video.credential','wce.ui.video.vidmuse','wce.ui.video.workspace','video.director.read','video.director.edit','wce.ui.video.director.media','wce.ui.wechat.storage_recovery','wce.ui.wechat.analytics','wce.ui.writing.rules','wce.ui.studio']);
+   'own.sources.library','audio.project.presets','wce.ui.management.overview','wce.ui.management.disconnect','wce.ui.management.save_display_name','wce.ui.platform.action','x.ui.action','xhs.ui.action','x.attempt.status','x.media.upload','x.posts.create','x.posts.readback','wce.ui.projects.action','own.templates.read','wce.ui.templates.download','video.ark.connection.status','video.ark.models.list','video.tokenhex.connection.check','wce.ui.video.credential','wce.ui.video.vidmuse','wce.ui.video.workspace','video.director.read','video.director.edit','wce.ui.video.director.media','wce.ui.wechat.storage_recovery','wce.ui.wechat.analytics','wce.ui.writing.rules','wce.ui.studio']);
 
  let counter=0,navigationEpoch=0,ready=false,closed=false,refreshing=false,launching=false,backendOpening=false,hostCapabilities={},rows=[],directory=[],selected='',activePlatform='';
  const homeView='published';
@@ -834,7 +834,7 @@ SCRIPT = r'''
    const row=current();
    projectContext?.target(activePlatform,row?.connection_id||'',rows);for(const editor of editors.values())editor.targetChanged?.();
    if(staged&&accepted&&(!componentOnly(row)||row.state==='BOUND_IDLE'))void editor.loadAccountScope(row?.connection_id||'');
-   xManagement?.setupTargetChanged();
+   xManagement?.setupTargetChanged();xNativePublish?.sync();
    if(activePlatform==='x')xManagement?.updateBilling();
    updateXDeveloper();
    if(activePlatform==='xiaohongshu')xhsManagement.updateControls();else buttons();
@@ -1337,6 +1337,7 @@ SCRIPT = r'''
  async function openXLink(url){
   if(!hostCapabilities.openLinks)throw new Error('HOST_OPEN_LINK_UNAVAILABLE');const result=await rpc('ui/open-link',{url});if(!result||result.isError)throw new Error('HOST_OPEN_LINK_FAILED');return result;
  }
+ const xNativePublish=OAXNativePublish(tool,current,openXLink,OAUI);
  xManagement=OAXManagement.mount((operation,args)=>tool('x.ui.action',{operation,arguments:args}),openXLink,async(cid,original)=>{await refresh({afterWrite:true});if(!closed&&original?.platform==='x'&&activePlatform==='x'&&original.epoch===platformEpoch&&original.intent===selectionIntent){const row=rows.find(r=>r.platform_id==='x'&&r.connection_id===cid);if(row)await select(key(row));}},{captureSelection:()=>({platform:activePlatform,epoch:platformEpoch,intent:selectionIntent}),selectedAccount:()=>current()?.platform_id==='x'?current().connection_id:null,sendChatRequest,canSendChatRequest:()=>!!hostCapabilities.message?.text,onStatusChange:updateXDeveloper});
  xhsManagement=OAXHSManagement.mount((operation,args)=>tool('xhs.ui.action',{operation,...args}),()=>refresh({afterWrite:true}),()=>current()?.platform_id==='xiaohongshu'?current().connection_id:null,buttons);
  projectContext=OAProjectContext.mount(async(operation,args)=>{
@@ -1344,7 +1345,25 @@ SCRIPT = r'''
      row.platform_id===args.platform_id&&row.connection_id===args.connection_id))
      return {isError:true,structuredContent:{error:'PROJECT_ACCOUNT_MISMATCH'}};
    return tool('wce.ui.projects.action',{operation,arguments:args});
- },sendChatRequest,{readPost:(cid,attempt)=>tool('x.attempt.status',{connection_id:cid,kind:'post',attempt_id:attempt}),
+ },sendChatRequest,{
+  claimOriginal:async(row,id)=>{
+   const value=content(await tool('x.ui.action',{operation:'CLAIM_PRODUCTION_ORIGINAL',arguments:{
+    connection_id:row.connection_id,binding_revision:row.binding_revision,production_id:id}}));
+   if(value.state!=='RECORDED'||value.connection_id!==row.connection_id||value.production_id!==id)
+    throw new Error('X_ORIGINAL_ACCOUNT_MISMATCH');
+  },
+  openOriginal:async(original,id)=>{
+   const row=current();if(row?.platform_id!=='x'||row.connection_id!==original.connection_id)return;
+   try{
+    const result=await tool('x.ui.action',{operation:'CLAIM_PRODUCTION_ORIGINAL',arguments:{
+     connection_id:row.connection_id,binding_revision:row.binding_revision,production_id:id}});
+    const value=result?.structuredContent;
+    if(result?.isError||value?.state!=='RECORDED'||value.connection_id!==row.connection_id||value.production_id!==id)
+     throw new Error('X_ORIGINAL_ACCOUNT_MISMATCH');
+    if(current()?.binding_revision===row.binding_revision)xNativePublish.openOriginal(original);
+   }catch(_){OAUI.set($('xResumeStatus'),'未确认原制作任务属于本号，尚未打开写入。');}
+  },
+  readPost:(cid,attempt)=>tool('x.attempt.status',{connection_id:cid,kind:'post',attempt_id:attempt}),
   async downloadArtifact(raw,filename,a){
    const row=current();if(!row||row.platform_id!=='x'||row.connection_id!==a.connection_id)throw new Error('X_CONFIG_TARGET_CHANGED');
    if(hostCapabilities.downloadFile){

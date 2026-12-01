@@ -200,7 +200,7 @@ class MembershipProofError(WCEError):
         self.check = check
 
 
-def inspect_storage_binding(registry, connection_id):
+def inspect_storage_binding(registry, connection_id, *, revoked_history=False):
     """Describe stored and current identity pins without adopting either."""
     from .own_connection_policy import load_policy
 
@@ -210,7 +210,9 @@ def inspect_storage_binding(registry, connection_id):
         return 'PROOF_INCOMPLETE'
     policy = load_policy(data['connections'][connection_id], active=False)
     owner = validate_owner(registry, read_optional(registry.parent / OWNER))
-    if not policy.value['enabled'] or revoked(policy):
+    # This read-only snapshot can recheck revoked history for software
+    # maintenance. It never adopts the volume or authorizes the account.
+    if not policy.value['enabled'] or revoked(policy) != revoked_history:
         return 'PROOF_INCOMPLETE'
     path = transaction_path(registry, policy.value['transaction'])
     with locked(path.with_suffix('.lock'), nonblocking=True, shared=True, existing=True, readonly=True):
@@ -231,6 +233,9 @@ def inspect_storage_binding(registry, connection_id):
                 or entry.get('appid') != policy.data['appid'] or entry.get('transaction') != policy.value['transaction']
                 or pins.get('profile_sha256') != sha256(private_read(policy.root / 'profile.json')[0]).hexdigest()):
             return 'PROOF_INCOMPLETE'
+        if revoked_history and proof['schema'] == 2:
+            from .own_identity_recovery import validate_relocation_proof
+            validate_relocation_proof(proof)
         pairs = [(proof.get('registry_parent'), path_check(registry.parent, True)),
                  (proof.get('journal_parent'), path_check(path.parent, True)),
                  (pins.get('root'), policy.root_pin), (pins.get('images'), policy.image_pin),

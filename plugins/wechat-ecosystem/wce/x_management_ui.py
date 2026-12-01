@@ -1,6 +1,7 @@
 """X adapter for the accepted native management workspace."""
 from .x_schedule_ui import HTML as SCHEDULE_HTML
 from .x_operating_ui import HTML as OPERATING_HTML
+from .x_publish_ui import HTML as PUBLISH_HTML, SCRIPT as PUBLISH_SCRIPT
 
 from .management_locale import FALLBACK
 
@@ -54,8 +55,8 @@ HTML = '''<style>
  <dl><dt>X 账号</dt><dd><span id="xResumeAccount"></span> <code id="xResumeConnection"></code></dd>
  <dt>原上传 ID</dt><dd><code id="xResumeUpload"></code></dd>
  <dt>原发帖 ID</dt><dd><code id="xResumePost"></code></dd></dl>
- <p class="help">把接续指令粘贴到具备 X 工具的 Codex 聊天。先查询原任务，结果未知时只查回执。</p>
- <button id="xResumeCopy" type="button">复制接续指令</button>
+ <p class="help">从本号原生入口查询并接续原稿。需要时可复制原请求信息。</p>
+ <button id="xResumeNative" type="button">在本号继续原稿</button><button id="xResumeCopy" type="button">复制接续指令</button>
  <p id="xResumeStatus" class="help" role="status"></p>
  <textarea id="xResumeText" rows="5" readonly hidden aria-label="原 X 请求接续指令"></textarea>
 </section>
@@ -83,6 +84,7 @@ HTML = '''<style>
 <dl id="xBillingBalance" class="oa-x-balance" hidden><div><dt>总余额</dt><dd id="xTotalBalance"></dd></div><div><dt>预付余额</dt><dd id="xPrepaidBalance"></dd></div><div><dt>免费额度</dt><dd id="xFreeBalance"></dd></div></dl>
 <ul id="xFreeGrants" hidden></ul><p id="xBillingStatus" class="notice" role="status"></p>
 <div class="oa-x-billing-actions"><button id="xRefreshBilling" type="button">刷新余额</button><button id="xOpenConsole" type="button">去 X 充值 / 查看账单</button></div></section></section>'''
+HTML = HTML.replace('<section id="xProductionResume" hidden>', PUBLISH_HTML + '<section id="xProductionResume" hidden>')
 HTML = HTML.replace('<section id="xAuthorization" hidden>', SCHEDULE_HTML + '<section id="xAuthorization" hidden>')
 HTML = HTML.replace('<section id="xSchedulePanel"', OPERATING_HTML + '<section id="xSchedulePanel"')
 
@@ -421,3 +423,5 @@ window.OAXManagement = {
  }
 };
 '''
+
+SCRIPT += PUBLISH_SCRIPT

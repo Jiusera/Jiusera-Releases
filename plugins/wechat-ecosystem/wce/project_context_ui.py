@@ -45,7 +45,7 @@ const OAProjectContext=(()=>{
  const ui=globalThis.OAUI||globalThis.OAPlainUI;
  const fields=['topics','selection','writing','reply_style','notes'];
  const fresh=()=>({project_id:'',skills:[],preferences:Object.fromEntries(fields.map(k=>[k,'']))});
- const buffers=new Map(),productionRequests=new Map();let call,message,readPost,scheduleUI=null,operatingUI=null,ready=false,closed=false,platform='',account='',scope='',active=false,epoch=0,previewEpoch=0,productionEpoch=0,accountRows=[],productionEffective=null,productionConfigError='',linkState='NOT_SENT',catalog={revision:0,projects:[]},effective=null,preview=null;
+ const buffers=new Map(),productionRequests=new Map();let call,message,readPost,openOriginal,claimOriginal,scheduleUI=null,operatingUI=null,ready=false,closed=false,platform='',account='',scope='',active=false,epoch=0,previewEpoch=0,productionEpoch=0,accountRows=[],productionEffective=null,productionConfigError='',linkState='NOT_SENT',catalog={revision:0,projects:[]},effective=null,preview=null;
  let initialization={state:'NOT_SENT',id:null};
  function clearPreview(){previewEpoch++;preview=null;$('projectSourcePreview').open=false;$('projectSourceText').textContent='';$('projectSourceInfo').textContent='';}
  const key=()=>JSON.stringify([platform,scope]);const buffer=()=>buffers.get(key());
@@ -56,7 +56,7 @@ const OAProjectContext=(()=>{
  const productionKey=(cid,kind)=>kind+':'+cid;
  const pendingProductionKey=cid=>'Jiusera.x-production.original.'+cid;
  const finishedProduction=request=>request?.state==='MATCHED'||request?.state==='REJECTED';
- const nativeXTools='若当前工具列表不全，先用宿主实际提供的按需工具查找/加载，查 Jiusera 的 x.connections.list、x.attempt.status、x.posts.readback、x.posts.create，以及仅带媒体时需要的 x.media.upload。以实际可调用结果为准；预检只代表服务端声明。仍缺工具或宿主拒绝时，列出本阶段缺少的具体工具、账号和原 IDs，提示用户用 X 面板的「接续原 X 请求」。只读查询可用 x.connections.list 的 recovery；不得通过它、浏览器、终端或其他入口上传或发布。';
+ const nativeXTools='若当前工具列表不全，先用宿主实际提供的按需工具查找/加载，查 Jiusera 的 x.connections.list、x.attempt.status、x.posts.readback、x.posts.create，以及仅带媒体时需要的 x.media.upload。以实际可调用结果为准；预检只代表服务端声明。仍缺工具或宿主拒绝时，列出本阶段缺少的具体工具、账号和原 IDs，提示用户在本号「接续原 X 请求」点「在本号继续原稿」，从获准的原生页按同名工具继续。若宿主明确禁写，停止写入。只读查询可用 x.connections.list 的 recovery。';
  function productionRequest(cid){
   if(!cid)return;
   const key=productionKey(cid,'now'),current=productionRequests.get(key);
@@ -146,7 +146,7 @@ const OAProjectContext=(()=>{
   // Save only the original handoff ID before the host can receive the message.
   if(kind==='now')try{localStorage.setItem(pendingProductionKey(cid),id);}catch(_){}
   renderProduction();
-  try{await message(productionPrompt(cid,id));request.state='SENT';request.notice=kind==='now'?'已交给当前 Codex；请在聊天查看实际进展和发布结果。':'定时配置请求已交给 Codex；尚未创建或启用任务。';}
+  try{if(kind==='now')await claimOriginal(row,id);await message(productionPrompt(cid,id));request.state='SENT';request.notice=kind==='now'?'已交给当前 Codex；请在聊天查看实际进展和发布结果。':'定时配置请求已交给 Codex；尚未创建或启用任务。';}
   catch(error){
    request.state=error.message==='HOST_MESSAGE_UNAVAILABLE'?'REJECTED':'UNKNOWN';
    if(request.state==='REJECTED')releaseProduction(request);
@@ -227,7 +227,7 @@ const OAProjectContext=(()=>{
  async function query(){const b=buffer(),k=key(),pending=b?.pending;if(!pending||b.busy)return;b.busy=true;buttons();try{const result=await invoke('OPERATION',{operation_id:pending.request.operation_id});if(result.state==='SAVED'){b.pending=null;if(pending.kind==='save')b.dirty=false;if(!closed&&key()===k)await load({discard:!b.dirty});}else if(result.state==='NOT_FOUND'){b.pending=null;if(!closed&&key()===k)say('原操作未写入；修改已保留，可重新保存。');}}catch(error){if(!closed&&key()===k)say('原操作仍待确认：'+error.message,true);}finally{b.busy=false;if(!closed&&key()===k)buttons();}}
  async function refreshSources(){const b=buffer(),pid=b?.settings.project_id,k=key();if(!pid||b.busy||b.pending)return;b.busy=true;const request={project_id:pid,operation_id:'project-'+[...crypto.getRandomValues(new Uint8Array(16))].map(v=>v.toString(16).padStart(2,'0')).join(''),expected_revision:catalog.revision};b.pending={kind:'refresh',request};buttons();try{const result=await invoke('REFRESH',request);if(result.state!=='SAVED'||result.operation_id!==request.operation_id)throw new Error('PROJECT_SAVE_UNKNOWN');b.pending=null;if(!b.dirty)b.revision=result.revision;if(!closed&&key()===k)await load();}catch(error){if(['PROJECT_REVISION_CONFLICT','PROJECT_SOURCE_UNAVAILABLE','PROJECT_SYMLINK_NOT_ALLOWED','PROJECT_SECRET_NOT_ALLOWED'].includes(error.message))b.pending=null;if(!closed&&key()===k)say('来源刷新未完成：'+error.message,true);}finally{b.busy=false;if(!closed&&key()===k)buttons();}}
  function changeTarget(p,c,rows){const changed=platform!==p||account!==c;platform=p;account=c;accountRows=rows;const old=$('projectScope').value,choices=rows.filter(r=>r.platform_id===p);$('projectScope').replaceChildren(new Option('平台默认',''));for(const row of choices)$('projectScope').add(new Option(row.presentation?.display_name||row.connection_id,row.connection_id));scope=changed?c:(choices.some(r=>r.connection_id===old)?old:'');$('projectScope').value=scope;scheduleUI?.target(productionTarget());operatingUI?.target(productionTarget());epoch++;clearPreview();if(changed)$('projectForm').scrollTop=0;void loadProduction();if(active)load();}
- return {mount(tool,send,options={}){call=tool;message=send;readPost=options.readPost;scheduleUI=OAXSchedule.mount(tool,send);operatingUI=OAXOperating.mount(tool,{downloadArtifact:options.downloadArtifact,onSaved:()=>void loadProduction()});
+ return {mount(tool,send,options={}){call=tool;message=send;readPost=options.readPost;openOriginal=options.openOriginal;claimOriginal=options.claimOriginal;scheduleUI=OAXSchedule.mount(tool,send);operatingUI=OAXOperating.mount(tool,{downloadArtifact:options.downloadArtifact,onSaved:()=>void loadProduction()});
   function chooseScope(value){if(!ready||closed||buffer()?.busy||buffer()?.pending)return false;scope=value;$('projectScope').value=value;epoch++;clearPreview();$('projectForm').scrollTop=0;load();return true;}
   $('projectScope').addEventListener('change',()=>chooseScope($('projectScope').value));
   $('projectAccountScope').addEventListener('click',()=>account&&chooseScope(account));
@@ -243,6 +243,12 @@ const OAProjectContext=(()=>{
   $('xProduceNow').addEventListener('click',()=>launchProduction('now'));
   $('xProductionResult').addEventListener('click',productionResult);
   $('xResumeCopy').addEventListener('click',copyProductionResume);
+  $('xResumeNative').addEventListener('click',event=>{
+   if(!event.isTrusted||!openOriginal)return;
+   const row=productionTarget(),request=row&&productionRequest(row.connection_id);
+   if(!request||finishedProduction(request)||request.cid!==row.connection_id)return;
+   void openOriginal(productionIDs(request),request.id);
+  });
   $('xProductionEdit').addEventListener('click',()=>{$('xOperatingPanel').scrollIntoView({block:'nearest'});});
   $('projectLink').addEventListener('click',async()=>{if(!message||!ready||linkState!=='NOT_SENT')return;linkState='SENDING';buttons();try{await message('请将当前聊天实际工作区的 AGENTS.md 与项目 Skills 关联到 Jiusera。使用 own.projects.read catalog 读取版本，再用 own.projects.sync 登记本聊天真实 project_root 与明确可用的 Skills；不从插件 cwd 猜路径、不扫描其他聊天或历史目录。不修改原文件、账号、权限、调度或发帖。登记后告知我已关联的项目，我会在页面选择应用范围。');linkState='SENT';say('关联请求已发到当前聊天；登记完成后点击本页刷新。');}catch(error){linkState='UNKNOWN';say('宿主未确认关联请求，请先查看当前聊天，避免重复发送。',true);}finally{buttons();}});
   $('projectInitialize').addEventListener('click',async()=>{

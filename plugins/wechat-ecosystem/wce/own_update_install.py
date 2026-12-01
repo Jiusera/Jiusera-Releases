@@ -285,7 +285,8 @@ def maintenance(registry):
                     held.enter_context(locked(path, nonblocking=True))
 
         take(paths)
-        entries = read_registry(registry)['connections']
+        registry_state = read_registry(registry)
+        entries = registry_state['connections']
         policies, unavailable = [], []
         for cid, path in sorted(entries.items()):
             try:
@@ -295,16 +296,19 @@ def maintenance(registry):
                     'JOURNAL_DIRECTORY', 'ACCOUNT_ROOT', 'IMAGE_DIRECTORY', 'DATABASE'}
                 if not displaced and error.code != 'CONNECTION_VOLUME_WITNESS_CHANGED':
                     raise
-                if inspect_storage_binding(registry, cid) == 'PROOF_INCOMPLETE':
-                    raise
                 policy = load_policy(path, active=False)
+                historical = policy.value['schema'] == 2 and revoked(policy)
+                observation = inspect_storage_binding(registry, cid, revoked_history=historical)
+                if (observation == 'PROOF_INCOMPLETE' or
+                        historical and observation != 'CONSISTENT_DEVICE_REMAP_UNPROVEN'):
+                    raise
                 require(policy.data['connection_id'] == cid and policy.value['registry_path'] == str(registry),
                         'UPDATE_ACCOUNT_IDENTITY_CHANGED')
-                unavailable.append(policy)
+                unavailable.append((policy, historical))
 
         # A displaced account cannot start or drain its broker. Hold its existing
         # exclusions directly for the software-only switch and demand quiescence.
-        for policy in unavailable:
+        for policy, historical in unavailable:
             root = policy.root
             for name in ('connection-start.lock', 'connection.lock', 'connection-policy.lock'):
                 held.enter_context(locked(root / name, nonblocking=True, existing=True))
@@ -319,6 +323,9 @@ def maintenance(registry):
                                        'current-draft-management/operations.sqlite3')
                             for ext in ('-wal', '-shm', '-journal')), 'UPDATE_BUSINESS_BUSY')
             require(load_policy(policy.path, active=False) == policy, 'UPDATE_ACCOUNT_IDENTITY_CHANGED')
+            if historical:
+                require(inspect_storage_binding(registry, policy.data['connection_id'], revoked_history=True)
+                        == 'CONSISTENT_DEVICE_REMAP_UNPROVEN', 'UPDATE_ACCOUNT_IDENTITY_CHANGED')
         for policy in policies:
             if policy.value['enabled'] and not (policy.value['schema'] == 2 and revoked(policy)):
                 deadline = time.monotonic() + STARTUP_SECONDS
@@ -330,6 +337,7 @@ def maintenance(registry):
         take([base / name for name in ('connections.lock', 'production-rules.lock', 'video-ark/generation.lock')])
         require(not any((base / ('production-rules.sqlite3' + extension)).exists()
                         for extension in ('-wal', '-shm', '-journal')), 'UPDATE_BUSINESS_BUSY')
+        require(read_registry(registry) == registry_state,'UPDATE_ACCOUNT_IDENTITY_CHANGED')
         yield
 
 

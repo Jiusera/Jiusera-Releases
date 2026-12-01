@@ -399,12 +399,14 @@ class XPlatform:
         if self.flow:
             self.flow.close()
 
-    def _connection(self, cid, value=None):
+    def _connection(self, cid, value=None, *, binding_revision=None):
         c = (value if value is not None else self._load())['connections'].get(cid)
         if c is None:
             raise WCEError('X_CONNECTION_NOT_FOUND')
         if c['state'] != 'BOUND':
             raise WCEError('X_REAUTHORIZATION_REQUIRED')
+        if binding_revision is not None and self._binding_revision(c) != binding_revision:
+            raise WCEError('X_BINDING_CHANGED')
         return c
 
     def _receipt_scope(self, value, cid, receipt):
@@ -517,17 +519,48 @@ class XPlatform:
             raise WCEError('X_ATTEMPT_MISMATCH')
         return path, value
 
-    def _write_once(self, cid, kind, attempt_id, content, send):
+    def _production_claim(self, request):
+        return self.root / ('production-owner-' + fingerprint(request) + '.json')
+
+    def claim_production(self, cid, request, binding_revision):
+        with locked(self.root / 'connection.lock'):
+            state = self._load()
+            self._connection(cid,state,binding_revision=binding_revision)
+            path = self._production_claim(request)
+            original = read_metadata(path)
+            requested = {'connection_id':cid, 'production_id':request}
+            if original is not None:
+                require(original == requested, 'X_ORIGINAL_ACCOUNT_MISMATCH')
+            else:
+                self._native_attempt_owner(state,cid,'post',request+'-post')
+                self._native_attempt_owner(state,cid,'upload',request+'-media')
+                atomic_write(path,requested)
+            return requested | {'state':'RECORDED'}
+
+    def _native_attempt_owner(self, state, cid, kind, attempt_id):
+        production = re.fullmatch(r'(x-production-[a-f0-9]{32})-(?:post|media(?:-[1-4])?)',attempt_id)
+        if production:
+            request = production[1]
+            original = read_metadata(self._production_claim(request))
+            if original is not None:
+                require(original == {'connection_id':cid, 'production_id':request}, 'X_ORIGINAL_ACCOUNT_MISMATCH')
+        if any(other != cid and self._receipt(other, kind, attempt_id)[1] is not None
+               for other in state['connections']):
+            raise WCEError('X_ORIGINAL_ACCOUNT_MISMATCH')
+
+    def _write_once(self, cid, kind, attempt_id, content, send, *, binding_revision=None):
         self._connection(cid)
         with locked(self.root / 'connection.lock'):
-            self._connection(cid)
+            state = self._load()
+            self._connection(cid,state,binding_revision=binding_revision)
+            if binding_revision is not None or attempt_id.startswith('x-production-'):
+                self._native_attempt_owner(state,cid,kind,attempt_id)
             path, old = self._receipt(cid, kind, attempt_id)
             digest = fingerprint(content)
             if old is not None:
                 if old['fingerprint'] != digest:
                     raise WCEError('X_ATTEMPT_CONFLICT')
                 return old
-            state = self._load()
             token = self._access(state,cid)
             receipt = {'connection_id': cid, 'kind': kind, 'attempt_id': attempt_id, 'fingerprint': digest,
                        'state': 'RESULT_UNKNOWN', 'created_at': self.clock(), 'input': content,
@@ -660,11 +693,11 @@ class XPlatform:
             atomic_write(path, receipt, maximum=None)
             return receipt
 
-    def upload(self, cid, attempt_id, path):
+    def upload(self, cid, attempt_id, path, *, binding_revision=None):
         from .x_media import upload
-        return upload(self,cid,attempt_id,path)
+        return upload(self,cid,attempt_id,path,binding_revision=binding_revision)
 
-    def create(self, cid, attempt_id, text, upload_attempt=None, *, upload_attempt_ids=None, made_with_ai=None):
+    def create(self, cid, attempt_id, text, upload_attempt=None, *, upload_attempt_ids=None, made_with_ai=None, binding_revision=None):
         require(made_with_ai is None or type(made_with_ai) is bool, 'INVALID_TOOL_ARGUMENTS')
         if upload_attempt is None and upload_attempt_ids is None:
             require(made_with_ai is None and type(text) is str and bool(text.strip()), 'INVALID_TOOL_ARGUMENTS')
@@ -673,7 +706,7 @@ class XPlatform:
                 data = self.api.create(access, text, [])['data']
                 return {'post_id': identifier(data.get('id'))}
 
-            return self._write_once(cid, 'post', attempt_id, {'text': text}, send_text)
+            return self._write_once(cid, 'post', attempt_id, {'text': text}, send_text, binding_revision=binding_revision)
         require((upload_attempt is None) != (upload_attempt_ids is None), 'INVALID_TOOL_ARGUMENTS')
         attempts = [upload_attempt] if upload_attempt_ids is None else upload_attempt_ids
         require(type(attempts) is list and 1 <= len(attempts) <= 4
@@ -682,7 +715,11 @@ class XPlatform:
         self._connection(cid)
         with locked(self.root / 'connection.lock'):
             value = self._load()
-            c = self._connection(cid, value)
+            c = self._connection(cid, value, binding_revision=binding_revision)
+            if binding_revision is not None or attempt_id.startswith('x-production-'):
+                self._native_attempt_owner(value,cid,'post',attempt_id)
+                for original_media in attempts:
+                    self._native_attempt_owner(value,cid,'upload',original_media)
             uploads = [self._receipt(cid, 'upload', item)[1] for item in attempts]
             require(all(row and row['state'] == 'SUCCEEDED' for row in uploads), 'X_MEDIA_NOT_AVAILABLE')
             require(len(uploads) == 1 or all(row.get('media_category', 'tweet_image') == 'tweet_image'
@@ -824,12 +861,15 @@ class XPlatform:
         # a distinct record for every attachment, independent of its order.
         return all(expanded_keys.count(key) == 1 for key in keys)
 
-    def status(self, cid, kind, attempt_id, *, readback=False, poll_media=False):
+    def status(self, cid, kind, attempt_id, *, readback=False, poll_media=False, binding_revision=None):
         if cid not in self._load()['connections']:
             raise WCEError('X_CONNECTION_NOT_FOUND')
         with locked(self.root / 'connection.lock'):
             value = self._load()
             c = value['connections'][cid]
+            if binding_revision is not None:
+                self._connection(cid,value,binding_revision=binding_revision)
+                self._native_attempt_owner(value,cid,kind,attempt_id)
             path, receipt = self._receipt(cid, kind, attempt_id)
             if receipt is None:
                 return {'state': 'NOT_FOUND', 'attempt_id': attempt_id, 'connection_id': cid}
@@ -838,6 +878,11 @@ class XPlatform:
                 return poll(self,cid,path,receipt)
             if kind != 'post' or not readback or receipt['state'] == 'REJECTED':
                 return receipt
+            native = binding_revision is not None
+            if native:
+                # On an interrupted GET, the last known match remains historical.
+                receipt['native_readback'] = 'UNCONFIRMED'
+                atomic_write(path,receipt,maximum=None)
             keys = self._media_keys(receipt)
             text_only = not keys
             known_post = receipt['state'] == 'SUCCEEDED'
@@ -872,7 +917,12 @@ class XPlatform:
                     or not self._matches(post, c, receipt, known_post=known_post)
                     or post.get('id') != post_id
                     or not self._matches_media_expansion(result, keys, exact=known_post)):
+                if native:
+                    receipt['native_readback'] = 'MISMATCH'
+                    atomic_write(path,receipt,maximum=None)
                 return receipt | {'readback_state': 'MISMATCH', 'actual': result}
+            if native:
+                receipt['native_readback'] = 'MATCHED'
             receipt['state'], receipt['readback_state'] = 'SUCCEEDED', 'MATCHED'
             receipt['text_comparison'] = ('EXACT_RAW_OR_EVIDENCED_X_URL_REPRESENTATION' if text_only else
                                           'EXACT_RAW_OR_EVIDENCED_X_URL_AND_HTML_REPRESENTATION')

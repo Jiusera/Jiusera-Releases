@@ -241,8 +241,8 @@ def advance(x,cid,path,row,artifact):
     return save(path,row)
 
 
-def upload(x,cid,attempt_id,path):
-    source=Path(path);x._connection(cid)
+def upload(x,cid,attempt_id,path,*,binding_revision=None):
+    source=Path(path);x._connection(cid,binding_revision=binding_revision)
     # Keep the legacy simple image endpoint/fingerprint and UNKNOWN semantics.
     stream=source_bytes(source)
     try:
@@ -263,10 +263,14 @@ def upload(x,cid,attempt_id,path):
                 if type(data.get('media_key'))is not str or type(data.get('expires_after_secs'))is not int or data['expires_after_secs']<=0:raise WCEError('X_MEDIA_RESPONSE_INCOMPLETE')
                 if data.get('processing_info')and data['processing_info'].get('state')!='succeeded':raise WCEError('X_MEDIA_PROCESSING_NOT_COMPLETE')
                 return {'media_id':mid,'media_key':data['media_key'],'expires_at':x.clock()+data['expires_after_secs']}
-            return x._write_once(cid,'upload',attempt_id,content,send)
+            return x._write_once(cid,'upload',attempt_id,content,send,binding_revision=binding_revision)
     finally:stream.close()
     with locked(x.root/'connection.lock'):
-        connection=x._connection(cid);receipt_path,old=x._receipt(cid,'upload',attempt_id)
+        state=x._load()
+        connection=x._connection(cid,state,binding_revision=binding_revision)
+        if binding_revision is not None or attempt_id.startswith('x-production-'):
+            x._native_attempt_owner(state,cid,'upload',attempt_id)
+        receipt_path,old=x._receipt(cid,'upload',attempt_id)
         source_key = sha256(os.fsencode(source)).hexdigest()
         if (old and old.get('source_key') == source_key and
                 old.get('original_source_state') == list(file_state(source.stat(follow_symlinks=False)))):

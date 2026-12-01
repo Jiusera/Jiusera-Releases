@@ -16,6 +16,7 @@ CID = {'type': 'string', 'minLength': 3, 'maxLength': 21, 'pattern': r'x-[0-9]{1
 POST = {'type': 'string', 'minLength': 1, 'maxLength': 19, 'pattern': r'[0-9]{1,19}'}
 AI_LABEL = {'made_with_ai': {'type': 'boolean'}}
 POST_FIELDS = {'connection_id': CID, 'attempt_id': ID, 'text': TEXT}
+BOUND_WRITE = {'binding_revision': {'type':'string','pattern':r'^[a-f0-9]{64}$'}}
 ARTICLE_BLOCK = {'oneOf': [
     schema({'type': {'type': 'string', 'enum': list(x_articles.TEXT_BLOCKS)},
             'text': dict(TEXT, minLength=0)}),
@@ -36,13 +37,13 @@ SEARCH_OPTIONS = {
 SEARCH_SPEC = schema({'connection_id': CID, 'query': SEARCH,
                       'discovery_type': {'type': 'string', 'enum': list(DISCOVERY_TYPES)}}, SEARCH_OPTIONS)
 STATUS_SPEC = schema({'connection_id': CID, 'kind': {'type': 'string', 'enum': ['upload', 'post', 'reply']},
-                      'attempt_id': ID}, {'poll_media': {'type': 'boolean'}})
+                      'attempt_id': ID}, {'poll_media': {'type': 'boolean'}} | BOUND_WRITE)
 RECOVERY_ROUTES = {
     'x.profile.read': schema({'connection_id': CID}),
     'x.posts.list': schema({'connection_id': CID}, {'cursor': TEXT}),
     'x.posts.search': SEARCH_SPEC,
     'x.attempt.status': STATUS_SPEC,
-    'x.posts.readback': schema({'connection_id': CID, 'attempt_id': ID}),
+    'x.posts.readback': schema({'connection_id': CID, 'attempt_id': ID}, BOUND_WRITE),
 }
 RECOVERY = {'oneOf': [schema({'tool': {'type': 'string', 'const': name}, 'arguments': spec})
                       for name, spec in RECOVERY_ROUTES.items()]}
@@ -63,6 +64,8 @@ UI_SPEC = {'oneOf': [schema({'operation': {'type': 'string', 'const': op},
     ('SETUP_CANCEL', schema({'panel_key': SETUP_KEY})),
     ('BILLING', schema({'connection_id': CID, 'expected_application': APP_SELECTION})),
     ('RECOVERY', RECOVERY),
+    ('CLAIM_PRODUCTION_ORIGINAL', schema({'connection_id':CID,'production_id':{
+        'type':'string','pattern':r'^x-production-[a-f0-9]{32}$'}} | BOUND_WRITE)),
     ('CANCEL', schema({'authorization_handle':{'type':'string','pattern':'^x-auth-[a-f0-9]{48}$'}})))]}
 SPECS = {
     'x.connections.list': schema({}, {'recovery': RECOVERY}),
@@ -76,12 +79,12 @@ SPECS = {
     'x.posts.reply': schema({'connection_id': CID, 'attempt_id': ID, 'parent_id': POST, 'text': TEXT}),
     'x.replies.readback': schema({'connection_id': CID, 'attempt_id': ID}),
     'x.media.upload': schema({'connection_id': CID, 'attempt_id': ID,
-                              'image_path': {'type': 'string', 'minLength': 1, 'maxLength': 4096}}),
+                              'image_path': {'type': 'string', 'minLength': 1, 'maxLength': 4096}}, BOUND_WRITE),
     'x.posts.create': {'type': 'object', 'oneOf': [
-        schema(POST_FIELDS | {'text': dict(TEXT, pattern=r'[\s\S]*\S[\s\S]*')}),
-        schema(POST_FIELDS | {'upload_attempt_id': ID}, AI_LABEL),
+        schema(POST_FIELDS | {'text': dict(TEXT, pattern=r'[\s\S]*\S[\s\S]*')}, BOUND_WRITE),
+        schema(POST_FIELDS | {'upload_attempt_id': ID}, AI_LABEL | BOUND_WRITE),
         schema(POST_FIELDS | {'upload_attempt_ids': {
-            'type': 'array', 'items': ID, 'minItems': 1, 'maxItems': 4, 'uniqueItems': True}}, AI_LABEL),
+            'type': 'array', 'items': ID, 'minItems': 1, 'maxItems': 4, 'uniqueItems': True}}, AI_LABEL | BOUND_WRITE),
     ]},
     'x.attempt.status': STATUS_SPEC,
     'x.posts.readback': RECOVERY_ROUTES['x.posts.readback'],
@@ -117,6 +120,11 @@ def descriptors():
         SETUP: 'Put a verified public OAuth 2.0 Client ID and app name into the one-time Jiusera setup handoff from this chat. Draft only; cannot change a binding or start OAuth. Never send secrets.',
         UI: 'App-only public Client ID settings and official OAuth launch. No model credential or consent entry.',
     }
+    titles = {'x.connections.list':'X accounts · 选择原账号',
+              'x.attempt.status':'X original request receipt · 查询原任务',
+              'x.media.upload':'X upload media · 上传原素材',
+              'x.posts.create':'X publish post · 发布已授权原稿',
+              'x.posts.readback':'X verify original post and link · 核对原帖链接'}
     writes = {'x.media.upload', 'x.posts.create', 'x.posts.reply',
               'x.articles.draft.create', 'x.articles.publish', UI, SETUP}
     rows = []
@@ -124,6 +132,8 @@ def descriptors():
         row = {'name': name, 'description': descriptions[name], 'inputSchema': deepcopy(spec),
                'annotations': {'readOnlyHint': name not in writes, 'destructiveHint': False,
                                'idempotentHint': name not in writes, 'openWorldHint': name != SETUP}}
+        if name in titles:
+            row['title'] = titles[name]
         if name == UI:
             row['_meta'] = {'ui': {'visibility': ['app']}}
         rows.append(row)
@@ -182,6 +192,8 @@ class XPlatformRouter:
                 return self.x.configure(a['client_id'])
             if op == 'BILLING':
                 return self.x.billing(a['connection_id'], a['expected_application'])
+            if op == 'CLAIM_PRODUCTION_ORIGINAL':
+                return self.x.claim_production(a['connection_id'],a['production_id'],a['binding_revision'])
             if op == 'RECOVERY':
                 return self.call(a['tool'], a['arguments'])
             if op == 'SETUP_BEGIN':
@@ -236,11 +248,12 @@ class XPlatformRouter:
         if name == 'x.replies.readback' or (name == 'x.attempt.status' and args['kind'] == 'reply'):
             return self.x.reply_status(cid, args['attempt_id'], readback=name == 'x.replies.readback')
         if name == 'x.media.upload':
-            return self.x.upload(cid, args['attempt_id'], args['image_path'])
+            return self.x.upload(cid, args['attempt_id'], args['image_path'], binding_revision=args.get('binding_revision'))
         if name == 'x.posts.create':
-            options = {key: args[key] for key in ('upload_attempt_ids', 'made_with_ai') if key in args}
+            options = {key: args[key] for key in ('upload_attempt_ids', 'made_with_ai', 'binding_revision') if key in args}
             if 'upload_attempt_id' in args:
                 return self.x.create(cid, args['attempt_id'], args['text'], args['upload_attempt_id'], **options)
             return self.x.create(cid, args['attempt_id'], args['text'], **options)
         return self.x.status(cid, args.get('kind', 'post'), args['attempt_id'],
-                             readback=name == 'x.posts.readback', poll_media=args.get('poll_media',False))
+                             readback=name == 'x.posts.readback', poll_media=args.get('poll_media',False),
+                             binding_revision=args.get('binding_revision'))
