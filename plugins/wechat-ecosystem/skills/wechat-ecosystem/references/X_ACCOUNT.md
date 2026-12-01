@@ -40,7 +40,7 @@
 
 本人点击“立即生产并发布”即委托当前聊天完成本轮一条新帖，不再逐项询问选题、图片和发帖许可。使用消息中的 connection_id 和启动请求ID，先原生核身份、读取 own.projects.read effective 及完整适用来源；按已保存的主题/选题/文案配图/其他偏好创作。未关联项目或可选字段为空时，Codex自主选择合适内容与表现，不强制关联开发AGENTS、不擅自改配置，不编造用户经历。需要公开事实时在制作中核官方依据；本轮需要配图时，用已具备的图像生成能力实际制作并查看新 PNG/JPEG，不能用占位图、旧成功稿或图片生成指令文本冒成品。
 
-沿消息指定的原 media/post attempt 依次调用 x.media.upload、x.posts.create、x.posts.readback；同一启动请求已经执行或未知时，只查 x.attempt.status/原readback，不换key重发。一次只发本轮一条，返回实际新post_id及独立MATCHED链接后停止。工具/宿主确实缺能力则报告具体阶段，不改用浏览器或SDK绕过，不以消息已发送、生成成功或创建ACK代替独立读回。
+在原授权聊天按需发现 `own.x.production`。使用已登记的原 `x-production-…`，或 `RUN_BEGIN` 返回的原 `x-scheduled-…` 作为 `production_id`，携带原 `connection_id`。已有稿件直接用 `action=publish` 接原正文 `text`；图片按原序传 `media:[{path:绝对路径}]`，已有原上传回执可传相应 `attempt_id`。一次自动接续上传、发帖和独立读回，无需用户逐次确认。已提交或未知用 `action=verify` 核原帖，`status` 只查本机。仅 `MATCHED` 返回经过当前核对的链接。保持原号、原稿和原请求；宿主禁写时停在原单。
 
 “已交给当前Codex”是消息接收状态；“查看原任务结果”只读原post attempt，不重发模型消息或平台写入，只有已持久保存的MATCHED才显示完成。当前页面内禁止重复点击；页面重开后不承诺全局去重，先查看当前聊天及原任务，不因按钮重新可用就认定前次未执行。完成后开始下一条是新的明确点击委托，不静默连续发文。
 
@@ -68,7 +68,7 @@ X可能对读写收取官方费用，实际应用资格、权限、余额和平�
 
 ## 当前聊天缺少 X 工具时
 
-先用宿主当前实际提供的按需工具发现，按 Jiusera 和所需工具的名称查找。最初没看到的工具可能按需出现。预检的 `SERVER_CATALOG` 表示插件声明了工具，最终以本聊天可调用的入口为准。若发现功能缺失、搜索后仍缺或宿主明确拒绝，报告当前阶段及确实缺少的具体工具名。文字发帖需 `x.posts.create`，带媒体还需 `x.media.upload`；按原任务查询并核对读回分别使用 `x.attempt.status` 和 `x.posts.readback`。宿主拒绝后沿原回执报告，不换接口执行写入。
+先用宿主实际的按需发现查 `own.x.production`。预检 `SERVER_CATALOG` 只记录服务端声明。原生产工具不可用时，只有宿主独立提供且允许原操作所需的各项模型工具，才沿既有 `x.media.upload`、`x.posts.create`、`x.posts.readback` 接续。任一工具明确禁用则停止并保留原回执，避免让运营人代点、换聊天或换键补发。
 
 只看到 `x.connections.list` 时，已开放恢复参数的会话可通过它查询，例如 `{"recovery":{"tool":"x.attempt.status","arguments":{"connection_id":"x-123","kind":"post","attempt_id":"原任务ID"}}}`，也可通过同一入口独立读回已知帖子。X 面板的「查询原 X 任务」也只做查询。
 

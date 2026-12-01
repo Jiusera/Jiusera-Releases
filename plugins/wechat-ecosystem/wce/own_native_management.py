@@ -1905,11 +1905,21 @@ SCRIPT = r'''
    if(owner===xRecoveryOwner)return;
    xRecoveryOwner=owner;xRecoveryId.value='';OAUI.raw(xRecoveryResult,'');
  }
+ const originalXKind=value=>{
+   const token=/^x-(?:production|scheduled)-[a-f0-9]{32}-(post|media(?:-[1-4])?)$/.exec(value);
+   return token?(token[1]==='post'?'post':'upload'):'';
+ };
+ xRecoveryId.addEventListener('input',()=>{
+   const inferred=originalXKind(xRecoveryId.value);
+   if(inferred)xRecoveryKind.value=inferred;
+ });
  xRecoveryGo.onclick=async()=>{
    if(xRecoveryGo.disabled||!xRecoveryId.reportValidity())return;
    const row=current(),origin=platformEpoch,selection=selectEpoch;
    if(activePlatform!=='x'||!row){OAUI.set(xRecoveryResult,'请选择一个已绑定的 X 账号。');return;}
-   const kind=xRecoveryKind.value,attempt_id=xRecoveryId.value;
+   const attempt_id=xRecoveryId.value,inferred=originalXKind(attempt_id);
+   const kind=inferred==='post'&&xRecoveryKind.value==='readback'?'readback':inferred||xRecoveryKind.value;
+   xRecoveryKind.value=kind;
    xRecoveryGo.disabled=true;OAUI.set(xRecoveryResult,'正在查询…');
    try{
      const args={connection_id:row.connection_id,attempt_id};

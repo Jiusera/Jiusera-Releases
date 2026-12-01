@@ -109,7 +109,9 @@ def _discovery_info(catalog, server_info):
             'host_disable_respected': True,
         } if any(row['name'] == 'x.ui.action' for row in catalog) else None,
         'x_publish_discovery': {
-            'model_tools': [name for name in ('x.connections.list','x.attempt.status','x.media.upload',
+            'automatic_production_tool': 'own.x.production' if any(
+                row['name']=='own.x.production' for row in catalog) else None,
+            'model_tools': [name for name in ('own.x.production','x.connections.list','x.attempt.status','x.media.upload',
                             'x.posts.create','x.posts.readback') if any(row['name']==name for row in catalog)],
             'native_entry': 'Jiusera → X → 原账号 → 生产、定时与账号 → 从原稿发帖',
             'require_host_tool_permission': True},

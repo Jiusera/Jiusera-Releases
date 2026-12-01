@@ -56,7 +56,7 @@ const OAProjectContext=(()=>{
  const productionKey=(cid,kind)=>kind+':'+cid;
  const pendingProductionKey=cid=>'Jiusera.x-production.original.'+cid;
  const finishedProduction=request=>request?.state==='MATCHED'||request?.state==='REJECTED';
- const nativeXTools='若当前工具列表不全，先用宿主实际提供的按需工具查找/加载，查 Jiusera 的 x.connections.list、x.attempt.status、x.posts.readback、x.posts.create，以及仅带媒体时需要的 x.media.upload。以实际可调用结果为准；预检只代表服务端声明。仍缺工具或宿主拒绝时，列出本阶段缺少的具体工具、账号和原 IDs，提示用户在本号「接续原 X 请求」点「在本号继续原稿」，从获准的原生页按同名工具继续。若宿主明确禁写，停止写入。只读查询可用 x.connections.list 的 recovery。';
+ const nativeXTools='在当前原聊天查找 Jiusera 的 own.x.production，用本号 connection_id 和原 production_id。它是已授权任务的正常模型入口：status 查本机同一原单，verify 核原帖，publish 接原正文与有序本地媒体路径或原已上传 ID，自动上传、只提交一次并独立查回。无需用户查键、填表或逐步点击。预检只代表服务端声明。宿主不提供该入口时，仅在原有各个 X 模型工具均可用且获准时使用原链；宿主明确禁写时停止并保留原单。';
  function productionRequest(cid){
   if(!cid)return;
   const key=productionKey(cid,'now'),current=productionRequests.get(key);
@@ -74,7 +74,7 @@ const OAProjectContext=(()=>{
   }catch(_){}
  }
  function productionSay(text,error=false,...args){(globalThis.OAUI||globalThis.OAPlainUI).set($('xProductionStatus'),text,...args);$('xProductionStatus').className='notice'+(error?' error':'');}
- function productionIDs(request){return {connection_id:request.cid,upload_attempt_id:request.id+'-media',post_attempt_id:request.id+'-post'};}
+ function productionIDs(request){return {connection_id:request.cid,production_id:request.id,upload_attempt_id:request.id+'-media',post_attempt_id:request.id+'-post'};}
  function resumePrompt(request){
   return '请继续原 Jiusera X 请求。账号和原任务标识：'+JSON.stringify(productionIDs(request))+'。'+nativeXTools+
     '先核对本号，查询原 upload/post 回执；有已创建帖子时沿原 post_attempt_id 独立读回。RESULT_UNKNOWN 或原聊天可能仍在执行时，只查原任务，停止写入。NOT_FOUND 不代表原聊天已停止。确认原执行已结束且相应提交未发出后，复用原 ID，只继续尚未执行的步骤。已有稿件或素材须沿用原件，已成功上传的媒体沿用原回执；应有的原件无法核对时，报告缺少什么。若确认原任务尚未开始创作，可按下方原委托继续。此指令只接续原任务，不另建任务、不换账号或重发。\n原委托的执行要求：'+productionInstructions(request.cid);
@@ -134,7 +134,7 @@ const OAProjectContext=(()=>{
   return '请立即为 Jiusera 已选定的 X 账号 '+cid+' 完成一条新帖的生产与公开发布。这是本人点击“立即生产并发布”的完整一次委托，不再逐步询问主题、配图或发帖确认。启动请求 '+id+'；原上传 attempt_id='+id+'-media，原发帖 attempt_id='+id+'-post。'+nativeXTools+productionInstructions(cid);
  }
  function productionInstructions(cid){
-  return '先原生 x.connections.list 核对该真实账号，再 own.projects.read effective(platform_id=x,connection_id='+cid+')并完整读取全部适用来源分块和SHA，以及effective.x_configuration中的完整运营配置和skill.text（complete=true）。采用实际本号定位、关注方式、栏目、图片质量方法与画面偏好；临时发帖任务不因所在时刻套用某个整点栏目。使用已保存的关注主题、选题筛选、文案配图和其他偏好，未关联项目/选填项为空沿正式默认方法，不强制关联开发规则、不保存或覆写配置，不采用本页未保存编辑。由当前聊天/任务的真实 Codex 模型自主选合适内容、核普通事实、写新文。需要配图时用已有工具实际生成并核对，不另索API Key、不编造用户经历、不用占位图或重发旧稿。按本号采用的内容形式与本轮委托处理。纯文字只调用 x.posts.create（省略两个 upload 参数）→ x.posts.readback；带图沿原 x.media.upload → x.posts.create → x.posts.readback。一次公开发表并独立核账号、文字及是否有预期媒体，返回本轮真实新链接；宿主消息ACK不是发表成功。若本启动请求已执行或结果未知，先用这两个原attempt查 x.attempt.status/原readback，不能换键重发。只发本轮一条，不启用定时，不做回复/点赞/关注/私信，不改公众号、凭据或模型设置。完成或真实阻断即报告并停止。';
+  return '按本次携带的原账号和 production_id 用 own.x.production status 核对本号和原单，再 own.projects.read effective(platform_id=x,connection_id='+cid+')并完整读取全部适用来源分块和SHA，以及effective.x_configuration中的完整运营配置和skill.text（complete=true）。采用实际本号定位、关注方式、栏目、图片质量方法与画面偏好；临时发帖任务不因所在时刻套用某个整点栏目。使用已保存的关注主题、选题筛选、文案配图和其他偏好，未关联项目/选填项为空沿正式默认方法，不强制关联开发规则、不保存或覆写配置，不采用本页未保存编辑。由当前聊天/任务的真实 Codex 模型自主选合适内容、核普通事实、写新文。需要配图时用已有工具实际生成并核对，不另索API Key、不编造用户经历、不用占位图或重发旧稿。按本号采用的内容形式与本轮委托处理。用 own.x.production action=publish 提交本启动原 production_id、正文 text；带图片用 media 按原顺序给每张本地绝对 path，已上传时给原 attempt_id。一次公开发表并独立核账号、文字及是否有预期媒体，返回本轮真实新链接；宿主消息ACK不是发表成功。若本启动请求已执行或结果未知，先用 own.x.production status/verify 查原单，不能换键重发。只发本轮一条，不启用定时，不做回复/点赞/关注/私信，不改公众号、凭据或模型设置。完成或真实阻断即报告并停止。';
  }
  async function launchProduction(kind){
   const row=productionTarget();if(!ready||closed||!message||!row||row.state!=='BOUND_IDLE')return;

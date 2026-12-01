@@ -5,6 +5,7 @@ from .contracts import WCEError
 from .tools import schema
 from .project_context import ProjectStore, FIELDS, PLATFORMS, require, text
 from .x_operating_config import OperatingConfig
+from . import x_production
 
 SYNC, READ, UI = 'own.projects.sync', 'own.projects.read', 'wce.ui.projects.action'
 INITIALIZE = 'own.projects.initialize'
@@ -109,6 +110,19 @@ def descriptors():
             for name, spec in SPECS.items()]
 
 
+def x_production_descriptor():
+    from .x_protocol import CID, TEXT, ID, BOUND_WRITE
+    base={'connection_id':CID,'production_id':{'type':'string','pattern':'^'+x_production.REQUEST_PATTERN+'$'}}
+    item=schema({}, {'path':{'type':'string','minLength':1,'maxLength':4096},'attempt_id':ID})
+    return {'name':x_production.TOOL,'title':'自动接续并发布原 X 稿',
+            'description':'For an already authorized immediate or scheduled X production request. Use its original x-production or x-scheduled ID and selected account. publish uploads original local images if needed, submits once, and verifies the real post. status reads local receipts. verify independently reads the original post only. No additional form or trusted click. Host denial must be respected; never switch routes to escape denial.',
+            'inputSchema':{'type':'object','oneOf':[
+                schema(base|{'action':{'type':'string','enum':['status','verify']}},BOUND_WRITE),
+                schema(base|{'action':{'type':'string','const':'publish'},'text':dict(TEXT,minLength=0)},
+                       BOUND_WRITE|{'media':{'type':'array','minItems':1,'maxItems':4,'items':item}})]},
+            'annotations':{'readOnlyHint':False,'destructiveHint':False,'idempotentHint':True,'openWorldHint':True}}
+
+
 class ProjectContextRouter:
     def __init__(self, inner, *, store=None, registry=None):
         self.inner = inner
@@ -128,7 +142,7 @@ class ProjectContextRouter:
         self.inner._inline_probe_meta = value
 
     def list_tools(self):
-        return self.inner.list_tools() + descriptors()
+        return self.inner.list_tools() + descriptors() + [x_production_descriptor()]
 
     def _scope(self, args):
         platform, cid = args['platform_id'], args['connection_id']
@@ -143,6 +157,10 @@ class ProjectContextRouter:
                 raise WCEError('PROJECT_ACCOUNT_MISMATCH')
 
     def call(self, name, args):
+        if name==x_production.TOOL:
+            from .prepared_contracts import strict_validate
+            strict_validate(args,x_production_descriptor()['inputSchema'])
+            return x_production.execute(self.inner.x,self.schedules,**args)
         if name not in SPECS:
             return self.inner.call(name, args)
         if (name == READ and args.get('view') == 'source' and args.get('source_id') == 'builtin-openahoy'
