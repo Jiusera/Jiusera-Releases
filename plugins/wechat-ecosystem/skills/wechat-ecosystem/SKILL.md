@@ -12,7 +12,7 @@ Jiusera 是 Codex 中的创作工作台，可管理账号并交付平台内容�
 需要为当前运营项目配置通用生产规范时，按[初始化当前项目](references/PROJECT_INITIALIZATION.md)使用 `own.projects.initialize` 实际落盘 AGENTS 维护段与桥接 Skill，再由当前 Codex 显式读取并报告来源。内嵌页请求 ACK 不代表初始化完成；保留原账号、个人偏好和用户文件，原链路不以初始化为前置。
 
 使用当前实际加载的原生工具。微信公众号先区分正常内容生产、旧稿恢复、普通发表和群发；它们有各自真实权限和状态。X 单账号通路按[X 官方接入](references/X_ACCOUNT.md)执行，不能从页面入口或本地fixture通过推导实际账号/API已验证；不跨平台复用凭据、规则或媒体。小红书按[小红书标准浏览器接入](references/XIAOHONGSHU.md)操作：本人官方扫码、显式connection_id的隔离会话、本号笔记读取、原生图文一次提交和原任务链接读回；它不是已获官方发布API。其他平台和共享资产分发仍是后续方向。
-- 原授权的 X 即时或定时生产优先在当前聊天调用 `own.x.production` 和原账号/制作 ID，自动接续原稿、上传、一次发帖与独立读回。旧稿沿用原上传和发帖键。明确授权的新稿没有编号时由工具 start 登记。无需逐步补点。
+- 原授权的 X 即时或定时生产优先在当前聊天调用 `own.x.production` 和原账号/制作 ID，自动接续原稿、上传、一次发帖与独立读回。旧稿沿用原上传和发帖键。明确授权的新稿没有编号时由工具 start 登记。无需逐步补点。 定时任务要求查重时，在同一个工具用 recent_posts 或 check_topic 读取本号主帖；覆盖不全先保原稿和原键。明确无匹配才带同一 topic_guard 提交原 publish。
 
 Seedance 生成和 X 单视频交付见 [Seedance 视频](references/SEEDANCE.md)。从创意准备分镜、画面资产和运镜提示词时，使用随包的 [Jiusera 视频导演](../video-director/SKILL.md)。
 

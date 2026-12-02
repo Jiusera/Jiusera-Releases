@@ -5,7 +5,7 @@ import json
 SHARED_STYLE = r'''
 @media (any-hover:hover) and (any-pointer:fine) and (prefers-reduced-motion:no-preference){
  .jiu-card-motion-relative{position:relative}
- .jiu-card-motion-host{
+ :is(.jiu-card-motion-host,.jiu-card-motion-whole){
   isolation:isolate;
   --jiu-card-motion-projection:perspective(var(--jiu-card-motion-distance,310px)) rotateX(var(--wb-card-pitch,0deg)) rotateY(var(--wb-card-yaw,0deg));
  }
@@ -14,11 +14,12 @@ SHARED_STYLE = r'''
   border-radius:inherit;transform:var(--jiu-card-motion-projection);transition:transform 135ms ease-out
  }
  .jiu-card-motion-plane{transition:transform 135ms ease-out}
+ .jiu-card-motion-whole[data-card-hover]{transform:var(--jiu-card-motion-projection)}
  .jiu-card-motion-host[data-card-hover]>.jiu-card-motion-plane{
   transform:var(--jiu-card-motion-projection)
  }
  [data-card-press-rest]>.jiu-card-motion-plane{transform:none;transition:none}
- .jiu-card-motion-plane>.jiu-card-motion-face{
+ :is(.jiu-card-motion-plane,.jiu-card-motion-whole)>.jiu-card-motion-face{
   position:absolute;inset:0;z-index:2;display:block;pointer-events:none;border-radius:inherit
  }
  .jiu-card-motion-face::before{
@@ -62,9 +63,12 @@ FAMILIES = [
          clipped=True, skin=False, focus=[".ob-platform-entry .oa-platform-mark", ".ob-account-name .ob-account-label"]),
     dict(selector="#wbDouyin .ob-douyin-choice", parts=[(".avatar", 15), (".ob-state", 8)],
          focus=[":self .ob-state"]),
-    dict(selector=":is(#accountPanel,#wechatAccountPicker) .account-select", parts=[(".avatar", 13), (".oa-account-copy", 16)], clipped=True,
+    dict(selector="body:not(.oa-wechat-overview) :is(#accountPanel,#wechatAccountPicker) .account-select", parts=[(".avatar", 13), (".oa-account-copy", 16)], clipped=True,
          focus=[":self .oa-account-copy"]),
-    dict(selector="#wxRecommendations .wx-recommendation-card", parts=[(":scope>img", 9), (":scope>span", 13)],
+    dict(selector="body.oa-wechat-overview #wechatAccountPicker #accounts>.account:not(:has(details[open]))", parts=[], whole=True),
+    dict(selector="#wechatAllHome :is(.wx-issue-update,.wx-issue-feature,.wx-recommendation-card)", parts=[], whole=True),
+    dict(selector="#wechatAccountHome .wx-home-group", parts=[], whole=True),
+    dict(selector="#wxHomeData #wxRecommendations .wx-recommendation-card", parts=[(":scope>img", 9), (":scope>span", 13)],
          clipped=True, focus=[":self strong"]),
     dict(selector="#creativeTemplates .template-card", parts=[(":scope>img", 14), ("h3", 14), ("p", 7)], clipped=True),
     dict(selector="#settingsPanel .wx-setup-feature", parts=[(".wx-setup-art", 14), ("h3", 14), (".wx-setup-type", 8)], clipped=True),
@@ -131,6 +135,7 @@ SCRIPT = (
   let active=null,pending=null,frame=0,resting=null;
   const eligible=()=>hover.matches&&!forced.matches;
   const find=node=>node instanceof Element?node.closest(selection):null;
+  const inside=(rect,x,y)=>rect&&x>=rect.left&&x<=rect.right&&y>=rect.top&&y<=rect.bottom;
   function reset(){
    if(!active)return;
    const {card,layers,face,primary}=active;
@@ -140,7 +145,7 @@ SCRIPT = (
     card.style.removeProperty('--jiu-card-motion-distance');
     face.remove();
     primary?.classList.remove('jiu-card-motion-primary');
-    card.classList.remove('jiu-card-motion-host','jiu-card-motion-relative','jiu-card-motion-skin','jiu-card-motion-clipped');
+    card.classList.remove('jiu-card-motion-host','jiu-card-motion-relative','jiu-card-motion-skin','jiu-card-motion-clipped','jiu-card-motion-whole');
    }
    if(face)for(const {node} of layers){
     node.classList.remove('jiu-card-motion-part');
@@ -172,18 +177,24 @@ SCRIPT = (
   }
   const lifecycle=new MutationObserver(changes=>{
    const card=active?.card,modal=document.querySelector('dialog:modal');
-   if(card&&(!card.isConnected||!card.getClientRects().length||card.closest('[hidden],[inert]')||
+   if(card&&(!card.isConnected||!card.getClientRects().length||!card.matches(active.rule.selector)||card.closest('[hidden],[inert]')||
       (modal&&!modal.contains(card))||changes.some(change=>change.target===card&&
        ['aria-pressed','aria-current','data-playing','data-state'].includes(change.attributeName))))clear();
   });
-  function enter(card){
+  function enter(card,rect){
    const rule=rules.find(item=>card.matches(item.selector));
    const layers=rule.parts.flatMap(([selector,depth])=>[...card.querySelectorAll(selector)].flatMap(node=>
     node instanceof HTMLElement&&!node.matches(controls)&&!node.querySelector(controls)&&
       !rule.stationary?.some(s=>node.matches(s)) ? [{node,depth}] : []));
    let face=null,primary=null;
    const plane=rule.plane&&card.querySelector(rule.plane);
-   if(plane){
+   if(rule.whole){
+    face=document.createElement('i');
+    face.className='jiu-card-motion-face';
+    face.setAttribute('aria-hidden','true');
+    card.append(face);
+    card.classList.add('jiu-card-motion-whole');
+   }else if(plane){
     face=document.createElement('span');
     face.className='jiu-card-motion-face';
     face.setAttribute('aria-hidden','true');
@@ -214,16 +225,16 @@ SCRIPT = (
      node.style.setProperty('--jiu-card-motion-depth',depth+'px');
     }
    }
-   active={card,layers,face,primary};
+   active={card,layers,face,primary,rule,rect:rule.whole?rect:null};
    lifecycle.observe(root,{subtree:true,childList:true,attributes:true,attributeFilter:['hidden','inert','open','aria-pressed','aria-current','data-playing','data-state']});
   }
   function paint(){
    frame=0;
    const {card,clientX,clientY}=pending;
    pending=null;
-   const rect=card.getBoundingClientRect();
+   const rect=active?.card===card&&active.rect||card.getBoundingClientRect();
    if(!eligible()||!card.isConnected||!rect.width||!rect.height){reset();return;}
-   if(active?.card!==card){reset();enter(card);}
+   if(active?.card!==card){reset();enter(card,rect);}
    const origins=active.layers.map(({node})=>{
     let x=rect.width/2,y=rect.height/2;
     for(let item=node;item&&item!==card;item=item.offsetParent){x-=item.offsetLeft;y-=item.offsetTop;}
@@ -258,19 +269,21 @@ SCRIPT = (
    if(event.pointerType!=='mouse'||!eligible()||event.buttons)return;
    if(resting&&resting.x===event.clientX&&resting.y===event.clientY)return;
    clearRest();
-   const card=find(event.target);
-   if(!card||!root.contains(card))return;
+   const card=find(event.target)||(inside(active?.rect,event.clientX,event.clientY)?active.card:null);
+   if(!card||!root.contains(card)){if(active?.rect)clear();return;}
    pending={card,clientX:event.clientX,clientY:event.clientY};
    if(!frame)frame=requestAnimationFrame(paint);
   },options);
   root.addEventListener('pointerout',event=>{
    const card=pending?.card||active?.card;
-   if(card&&event.pointerType==='mouse'&&find(event.target)===card&&find(event.relatedTarget)!==card)clear();
+   if(card&&event.pointerType==='mouse'&&find(event.target)===card&&find(event.relatedTarget)!==card&&
+     !inside(active?.rect,event.clientX,event.clientY))clear();
   },options);
   for(const name of ['pointerleave','pointercancel','lostpointercapture'])root.addEventListener(name,clear,options);
   for(const mode of [hover,forced])mode.addEventListener('change',()=>{if(!eligible()){clear();clearRest();}},options);
   root.addEventListener('scroll',clear,{...options,capture:true});
   window.addEventListener('blur',clear,options);
+  window.addEventListener('resize',()=>{if(active?.rect)clear();},options);
   window.addEventListener('pagehide',clear,options);
   document.addEventListener('visibilitychange',()=>{if(document.hidden)clear();},options);
   return {clear,dispose(){clear();clearRest();signals.abort();}};

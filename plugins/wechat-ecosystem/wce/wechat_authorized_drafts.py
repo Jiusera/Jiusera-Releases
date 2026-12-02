@@ -120,6 +120,23 @@ def _published_articles(values, *, detail):
             raise WCEError('WECHAT_AUTHORIZED_PUBLISHED_UNVERIFIED')
         thumb=image_url(row.get('cover_url') or row.get('thumb_url'))
         if thumb and not deleted:article['cover_url']=thumb
+        if not detail and not deleted:
+            digest=row.get('digest')
+            if type(digest) is str and digest.strip() and len(digest)<=512:
+                article['digest']=digest
+            for metric in ('read_user','share_user'):
+                value=row.get(metric)
+                if type(value) is int and 0<=value<=2**53-1:
+                    article[metric]=value
+            alternate=image_url(row.get('thumb_url'))
+            if alternate and alternate!=thumb:
+                article['thumb_url']=alternate
+            if thumb and 'cover_info' in row:
+                from .editor_contracts import crop_info
+                try:
+                    article['cover_info']=crop_info(row['cover_info'])
+                except WCEError:
+                    pass
         result.append({'index':index,'deleted':deleted,**article})
     return result
 

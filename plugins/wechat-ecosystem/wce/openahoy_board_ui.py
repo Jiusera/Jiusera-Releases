@@ -691,10 +691,10 @@ function OAOpenAhoyBoard({ui,decorate,avatar,manage,reload,openLink,checkService
  function paintDouyin(){
    douyinRail.show(!$('wbDouyin').hidden);
    if($('wbDouyin').hidden)return;
-   ui.set($('wbDouyinTitle'),'抖音账号');
+   ui.set($('wbDouyinTitle'),douyinSelection?'抖音账号':'抖音');
    const {accounts,state}=model(douyin);
    const stale=state==='FAILED';
-   const row=douyinSelection?accounts.find(item=>item.connection_id===douyinSelection):accounts[0];
+   const row=douyinSelection?accounts.find(item=>item.connection_id===douyinSelection):null;
    const focus=douyinList.contains(document.activeElement)?document.activeElement.dataset.connection:null;
    douyinList.replaceChildren();
    if(stale||!loaded||!accounts.length){
@@ -730,7 +730,7 @@ function OAOpenAhoyBoard({ui,decorate,avatar,manage,reload,openLink,checkService
        el('p','本应用 OpenID：{0}',row.masked_open_id||'—'),
        timeLine('最近远端核验：{0}',row.last_verified_at));
    }else if(douyinSelection&&loaded)douyinIdentity.append(el('p','当前工作区没有此抖音账号。'));
-   else douyinIdentity.append(el('p',loaded?'尚未绑定抖音账号。当前版本仅支持测试账号绑定。':'正在读取账号…'));
+   else douyinIdentity.append(el('p',!loaded?'正在读取账号…':accounts.length?'从左侧选择抖音账号。':'尚未绑定抖音账号。当前版本仅支持测试账号绑定。'));
    ui.set(douyinProfileState,row?.presentation?.avatar&&accountLabel(row)?'已读回抖音公开资料':'待读取公开资料');
  }
  function details(item){
@@ -919,6 +919,13 @@ function OAOpenAhoyBoard({ui,decorate,avatar,manage,reload,openLink,checkService
  ui.onChange(()=>{if(loaded)paint();paintDouyin();});
  paint();
  return {
+   workspaceDirectory(directory){
+     return platforms.filter(([id])=>workspaces[id]).flatMap(([id,name])=>{
+       const item=directory.find(candidate=>candidate.id===id);
+       if(item)return [item];
+       return id===douyin?[{id,name,binding_supported:false}]:[];
+     });
+   },
    readState(id){return model(id).state;},
    connectionState(row){return compactStatus(row,model(row.platform_id).state==='FAILED');},
    paintAccountEvidence(node,row){

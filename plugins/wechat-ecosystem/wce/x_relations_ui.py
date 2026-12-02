@@ -20,6 +20,7 @@ HTML = '''
  <section id="xRelResults" aria-label="扫描结果" hidden>
  <div class="xr-controls"><label>查看名单<select id="xRelView"><option value="following">我关注的人</option><option value="followers">关注我的人</option></select></label>
  <label>认证类型<select id="xRelBadge"><option value="all">所有类型</option><option value="none">无认证标记</option><option value="blue">蓝标</option><option value="business">金标</option><option value="government">灰标</option><option value="unknown">状态未知</option></select></label></div>
+ <p class="xr-help" id="xRelFollowHint" hidden></p>
  <div class="xr-controls xr-range"><label>从第几位<input id="xRelFrom" type="number" min="1" value="1"></label>
  <label>到第几位<input id="xRelTo" type="number" min="1" value="1"></label>
  <button id="xRelSelect" type="button">选中范围内的无标账号</button></div>
@@ -54,12 +55,45 @@ STYLE = """
 #xRelGrant,#xRelReview{background:var(--soft,#f4f6f7);border-radius:9px;padding:11px}
 #xRelReview:not([hidden]),#xRelStatus:not(:empty){margin-top:12px}#xRelReview p,#xRelGrant p{margin-bottom:7px}
 #xRelReview{scroll-margin-top:75px}#xRelStatus{overflow-wrap:anywhere}
+.oa-blue-follow{display:inline-flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:4px 6px}
+.oa-blue-follow output:not(:empty){flex-basis:100%;font-size:12px;overflow-wrap:anywhere}
+#xOperationsRead .oa-blue-follow{margin-inline-start:6px}#xOperationsRead [hidden]{display:none!important}
 @media(max-width:480px){#xRelationsDialog .xr-header,#xRelationsDialog .xr-body{padding:10px 12px}
+ #xRelRows li:has(.oa-blue-follow){flex-wrap:wrap}#xRelRows .oa-blue-follow{flex-basis:100%}
  #xRelationsDialog .xr-controls{gap:8px}#xRelationsDialog input[type=number]{width:60px}#xRelRows li{gap:5px}}
 """
 
 SCRIPT = r"""
-function OAXRelations({current, call, openLink, refreshAccounts, ui}) {
+function OAXBlueFollow({user, row, valid, openLink, prepareFollow, ui}) {
+ const actions=document.createElement('span');
+ actions.className='oa-blue-follow';
+ if(!row||typeof user.id!=='string'||!/^[0-9]{1,19}$/.test(user.id)||user.id===row.account_id)return actions;
+ const web=document.createElement('button'),status=document.createElement('output');
+ web.type='button';ui.set(web,'去 X 关注');ui.attr(web,'title','在 X 打开 @{0} 的关注页',user.username);
+ status.setAttribute('role','status');
+ const active=()=>actions.isConnected&&valid();
+ web.onclick=async event=>{
+   if(!event.isTrusted||!active()||web.disabled)return;
+   web.disabled=true;
+   try{
+     await openLink('https://x.com/intent/follow?user_id='+user.id);
+     if(active())ui.set(status,'已打开 @{0} 的 X 关注页。',user.username);
+   }catch(_){if(active())ui.set(status,'未能打开 X 关注页，请重试。');}
+   finally{web.disabled=false;}
+ };
+ actions.append(web);
+ if(row.authorization?.scopes?.includes('follows.write')){
+   const native=document.createElement('button');native.type='button';ui.set(native,'用本号 API 关注');
+   ui.attr(native,'title','用 @{0} 的开发者应用关注 @{1}，需要 X 开通关注接口。',row.username||row.account_id,user.username);
+   native.onclick=event=>{
+     if(event.isTrusted&&active()&&!prepareFollow(user))ui.set(status,'请先完成当前账号正在提交的操作。');
+   };
+   actions.append(native);
+ }
+ actions.append(status);
+ return actions;
+}
+function OAXRelations({current, call, openLink, prepareFollow, refreshAccounts, ui}) {
  const $ = id => document.getElementById(id);
  const dialog = $('xRelationsDialog'), opener = $('xRelationsOpen');
  const directions = {following:'我关注的人', followers:'关注我的人'};
@@ -130,11 +164,18 @@ function OAXRelations({current, call, openLink, refreshAccounts, ui}) {
    if(!owned(s))return;
    controls(s);
    const direction=$('xRelView').value, list=visibleList(), filtered=filterUsers(list);
-   const shown=$('xRelSelectedOnly').checked?filtered.filter(user=>list.selected.has(user.id)):filtered;
+   const blueView=badgeFilter()==='blue';
+   const shown=!blueView&&$('xRelSelectedOnly').checked?filtered.filter(user=>list.selected.has(user.id)):filtered;
    const totalPages=Math.max(1,Math.ceil(shown.length/pageSize));
    s.page=Math.min(s.page,totalPages);
    $('xRelResults').hidden=!Object.values(s.lists).some(l=>l.pages>0);
-   ui.set($('xRelCount'),'筛出 {0} 人 · 本方向已选 {1} 人',filtered.length,list.selected.size);
+   $('xRelSelect').parentElement.hidden=blueView;
+   $('xRelSelectedOnly').parentElement.hidden=blueView;
+   const followHint=$('xRelFollowHint');
+   followHint.hidden=direction!=='followers'||!filtered.some(user=>user.badge==='blue');
+   if(!followHint.hidden)ui.set(followHint,'「去 X 关注」使用浏览器登录的账号，请在 X 核对 @{0}。',s.username);
+   if(blueView)ui.set($('xRelCount'),'筛出 {0} 个蓝标账号',filtered.length);
+   else ui.set($('xRelCount'),'筛出 {0} 人 · 本方向已选 {1} 人',filtered.length,list.selected.size);
    ui.set($('xRelPage'),'{0} / {1}',s.page,totalPages);
    $('xRelPrev').disabled=s.page===1;
    $('xRelNext').disabled=s.page>=totalPages;
@@ -153,7 +194,17 @@ function OAXRelations({current, call, openLink, refreshAccounts, ui}) {
      name.className='xr-name';name.textContent=user.name;handle.textContent='@'+user.username;name.append(handle);
      const badge=document.createElement('span');badge.className='xr-badge';badge.dataset.badge=user.badge;
      ui.set(badge,badges[user.badge]||badges.unknown);
-     li.append(input,name,badge);
+     if(!blueView)li.append(input);
+     li.append(name,badge);
+     if(direction==='followers'&&user.badge==='blue'&&user.id!==current().account_id){
+       if(s.lists.following.users.has(user.id)){
+         const mutual=document.createElement('small');ui.set(mutual,'已关注');li.append(mutual);
+       }else if(!s.reading&&!s.writing&&!s.authorizing){
+         li.append(OAXBlueFollow({user,row:current(),ui,openLink,
+           valid:()=>owned(s)&&!s.reading&&!s.writing&&!s.authorizing,
+           prepareFollow:target=>{if(!prepareFollow(target))return false;close();return true;}}));
+       }
+     }
      const outcome=list.outcomes?.get(user.id);
      if(outcome){const tip=document.createElement('small');ui.set(tip,outcome);li.append(tip);}
      if(list.selected.has(user.id)&&eligible){
@@ -335,7 +386,7 @@ function OAXRelations({current, call, openLink, refreshAccounts, ui}) {
  for(const [id,op] of [['xRelAuthorize','start'],['xRelRestore','restore'],['xRelAuthCheck','check'],['xRelAuthCancel','cancel']])
    $(id).onclick=event=>auth(event,op);
  return {
-   sync(){opener.hidden=!current();if(dialog.open&&!owned(session))close();},
+   sync(){opener.hidden=!current();$('xBlueSearchOpen').hidden=opener.hidden;if(dialog.open&&!owned(session))close();},
    close
  };
 }

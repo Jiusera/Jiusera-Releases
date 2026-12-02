@@ -46,20 +46,28 @@ def script():
         'xiaohongshu': ('xiaohongshu-app-icon.png', 'xiaohongshu-app-icon.png'),
         'bilibili': ('bilibili-tv.svg', 'bilibili-tv.svg'),
     }
-    for platform_id, (light_file, dark_file) in board_files.items():
-        mark = marks[platform_id]
-        light = _source(light_file)
-        mark['board'] = {'name': mark['name'], 'light': light,
-                         'dark': light if light_file == dark_file else _source(dark_file)}
+    dock_files = {
+        'wechat_official_account': ('official-account-dock.svg', 'official-account-dock.svg'),
+        'xiaohongshu': ('xiaohongshu-dock.png', 'xiaohongshu-dock.png'),
+        'douyin': ('douyin-dock-light.png', 'douyin-dock-dark.png'),
+    }
+    for presentation, files in (('board', board_files), ('dock', dock_files)):
+        for platform_id, (light_file, dark_file) in files.items():
+            mark = marks[platform_id]
+            light = _source(light_file)
+            mark[presentation] = {'name': mark['name'], 'light': light,
+                                  'dark': light if light_file == dark_file else _source(dark_file)}
     return 'const OAPlatformBranding=(()=>{const marks=' + json.dumps(marks, separators=(',', ':')) + r''';
  function decorate(button,id,fallback,ui,presentation){
   const mark=Object.hasOwn(marks,id)?marks[id]:null;
-  const value=presentation==='board'?(mark?.board??mark):mark;button.replaceChildren();
+  const value=presentation==='board'?mark?.board??mark:presentation==='dock'?mark?.dock??mark:mark;
+  button.replaceChildren();
   if(value){const box=document.createElement('span');box.className='oa-platform-mark';box.dataset.brand=id;box.setAttribute('aria-hidden','true');
    const image=(src,variant='')=>{const img=document.createElement('img');img.className='oa-platform-logo'+(variant?' oa-platform-logo--'+variant:'');img.src=src;img.alt='';return img;};
    if(value.dark!==value.light)box.append(image(value.light,'light'),image(value.dark,'dark'));else box.append(image(value.light));
    button.append(box);
   }
+  if(presentation==='dock')return;
   const text=document.createElement('span');text.className='oa-platform-label';if(ui&&(value||!fallback))ui.set(text,value?.name||'原平台当前不可用');else text.textContent=value?value.name:fallback;button.append(text);
  }
  return {decorate};

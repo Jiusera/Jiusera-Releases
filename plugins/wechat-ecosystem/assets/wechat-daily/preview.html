@@ -1,8 +1,16 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>八篇组稿 · 群发核对</title>
+<style>
+.chat-card .chat-group-heading .chat-context {justify-content:space-between}
+.chat-card .chat-group-heading .chat-account {min-inline-size:0;text-align:start}
+.chat-card .chat-group-heading #draft-count {flex:none;max-inline-size:none;white-space:nowrap}
+@media (max-width:719px) {
+ .chat-card .chat-group-heading #draft-count {font-size:clamp(14px,4vw,21px)}
+}
+</style>
 </head><body>
 <main class="chat-card" id="chat-card">
- <header class="chat-heading">
+ <header class="chat-heading chat-group-heading">
   <span class="chat-brand" role="img" aria-label="Jiusera"></span>
   <div class="chat-context">
    <p class="chat-account"><span aria-hidden="true" class="chat-account-mark"></span><span data-account-name>公众号</span></p>
@@ -213,7 +221,7 @@ function show(row){
  titles.replaceChildren();
  for(const title of row.article_titles||[]){const li=document.createElement('li');li.textContent=title;titles.append(li);}
  el('draft-count').textContent=Array.isArray(row.article_titles)?titles.childElementCount+' 篇预稿':
-   row.state==='GROUP_STATUS_AVAILABLE'?row.article_count+' 篇已提交':'预稿篇数待核';
+   row.state==='GROUP_STATUS_AVAILABLE'&&Number.isInteger(row.article_count)?row.article_count+' 篇已提交':'预稿篇数待核';
  el('group-articles').hidden=!titles.childElementCount;
  statusText.textContent=[states[row.state]||('读取结果 '+row.state),row.error_code!=null?'微信错误码 '+row.error_code:'',
   row.document_version&&!row.group_status?'当前版本 '+row.document_version.slice(0,10):'',

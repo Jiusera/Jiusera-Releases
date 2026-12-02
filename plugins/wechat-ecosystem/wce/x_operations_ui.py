@@ -8,7 +8,7 @@ OPTIONS = json.dumps({name: (route.label, route.target, route.minimum, tuple(
     for name, route in READS.items()}, ensure_ascii=False)
 
 SCRIPT = r'''
-function OAXOperations({current, call, authorize, ui}){
+function OAXOperations({current, call, authorize, openLink, prepareFollow, ui}){
  const options=__X_READ_OPTIONS__;
  const samples=new Set(__STREAM_SAMPLES__);
  const likeSamples=new Set(__LIKE_STREAM_SAMPLES__);
@@ -124,8 +124,24 @@ function OAXOperations({current, call, authorize, ui}){
  const grant=make('button','授权所需读取权限','button');
  const status=make('output');status.setAttribute('role','status');
  const list=make('ol');list.style.overflowWrap='anywhere';
+ const blueFilter=make('label'),blueOnly=make('input','','checkbox');
+ blueFilter.append(blueOnly,make('span','只看蓝标'));
+ const blueCount=make('output'),followHint=make('p');blueCount.setAttribute('aria-live','polite');
  form.append(select,resource,pageSize,age,mediaLocale,days,spaceState,streamPartition,streamStatus,endpoint,ruleIds,activityUser,complianceType,complianceStatus,broadcastIds,oldest,newest,chatFilters,chatInbox,noteMode,countOptions,noteHint,submit,next,grant);section.append(title,caption,form,status,list);
  let scope='',cursor='',run=0,busy=false;
+ status.after(blueFilter,blueCount,followHint);
+ function filterSearchPage(){
+   const search=select.value==='user_search';
+   blueFilter.hidden=!search;
+   const rows=search?[...list.children]:[];
+   const blue=rows.filter(row=>row.dataset.blue==='yes').length;
+   for(const row of rows)row.hidden=blueOnly.checked&&row.dataset.blue!=='yes';
+   blueCount.hidden=!search||!list.hasAttribute('data-search-page');
+   if(!blueCount.hidden)ui.set(blueCount,'本页蓝标 {0} / {1}',blue,rows.length);
+   followHint.hidden=!search||!blue;
+   if(!followHint.hidden)ui.set(followHint,'搜索结果未核对关注关系。「去 X 关注」使用浏览器登录的账号，请在 X 核对 @{0}。',current()?.username||current()?.account_id);
+ }
+ blueOnly.onchange=filterSearchPage;
  const owner=row=>row?JSON.stringify([row.connection_id,row.account_id,row.binding_revision]):'';
  const missing=()=>{
    const granted=current()?.authorization?.scopes||[];
@@ -202,11 +218,12 @@ function OAXOperations({current, call, authorize, ui}){
    next.hidden=!cursor;next.disabled=busy||!!need;
  }
  function reset(){
-   ++run;cursor='';busy=false;list.replaceChildren();ui.set(status,'');controls();
+   ++run;cursor='';busy=false;list.replaceChildren();delete list.dataset.searchPage;filterSearchPage();ui.set(status,'');controls();
  }
  function refresh(){
    const id=owner(current());
    if(id!==scope){
+     blueOnly.checked=false;
      scope=id;resource.value='';age.value='';mediaLocale.value='';days.value='';streamPartition.value='';spaceState.value='all';streamStatus.value='active';endpoint.value='';ruleIds.value='';activityUser.value='';complianceType.value='tweets';complianceStatus.value='';broadcastIds.value='';oldest.value='';newest.value='';chatFilters.open=false;chatInbox.value='you_may_know';noteMode.value='';
      for(const node of Object.values(chatFields))node.value='';countOptions.open=false;
      for(const control of Object.values(countFields))control.value='';
@@ -258,6 +275,7 @@ function OAXOperations({current, call, authorize, ui}){
    const valid=()=>ticket===run&&owner(current())===identity&&!section.hidden;
    if(!continuation)cursor='';
    busy=true;controls();ui.set(status,'正在从 X 读取…');
+   if(operation==='user_search'){list.replaceChildren();delete list.dataset.searchPage;filterSearchPage();}
    try{
      const reply=await call('OPERATIONS_READ',{connection_id:row.connection_id,operation,
        ...fields,...(minimum?{max_results:Number(pageSize.value)}:{}),
@@ -272,6 +290,15 @@ function OAXOperations({current, call, authorize, ui}){
          [item.text||item.name||item.title,item.username?'@'+item.username:'',item.id===item.name?'':item.id,
           Number.isInteger(item.tweet_count)?item.tweet_count:''].filter(value=>value!==''&&value!=null).join(' · ');
        li.append(text);
+       if(operation==='user_search'){
+         const blue=item.verified_type==='blue'&&(item.verified===true||item.verified===undefined);
+         li.dataset.blue=blue?'yes':'no';
+         if(blue){
+           li.append(document.createTextNode(' · '),make('span','蓝标'));
+           if(item.id!==row.account_id)li.append(OAXBlueFollow({user:item,row,openLink,prepareFollow,ui,
+             valid:()=>valid()&&!busy&&!li.hidden}));
+         }
+       }
        if(operation==='account_activity_webhook_subscription'){
          ui.set(text,'Webhook {0} · {1}',item.id,item.subscribed?'本号已订阅':'本号未订阅');
        }
@@ -444,6 +471,7 @@ function OAXOperations({current, call, authorize, ui}){
        return li;
      }));
      cursor=reply.next_token||'';
+     if(operation==='user_search'){list.dataset.searchPage='true';filterSearchPage();}
      const sampleEmpty={app_sample_activity_stream:'流已连接，本次未收到能核对到本号的事件',
        app_sample_post_label_stream:'流已连接，本次未收到标签事件'};
      const label=reply.sample_scope==='BOUNDED_SAMPLE'&&!reply.items.length?(sampleEmpty[operation]||
@@ -487,7 +515,10 @@ function OAXOperations({current, call, authorize, ui}){
    reset();
  });
  for(const node of [resource,pageSize,age,days,spaceState,streamPartition,streamStatus,endpoint,ruleIds,activityUser,complianceType,complianceStatus,broadcastIds,oldest,newest,chatInbox,noteMode,...Object.values(chatFields),...Object.values(countFields)])node.addEventListener('change',reset);
- return {section,refresh,reset};
+ return {section,refresh,reset,findBlue(){
+   if(!current())return;
+   select.value='user_search';blueOnly.checked=true;resource.value='';reset();resource.focus();
+ }};
 }
 '''.replace('__X_READ_OPTIONS__', OPTIONS).replace('__STREAM_ENDPOINTS__', json.dumps(STREAM_ENDPOINTS)).replace(
     '__STREAM_SAMPLES__',json.dumps(sorted(STREAM_SAMPLES))).replace(

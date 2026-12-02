@@ -46,7 +46,7 @@ SPECS.update({
         'preferences': EDITOR_VALUES}),
     'own.connections.list': schema({}),
     ANALYTICS: schema({'connection_id': ID, 'days': {'type': 'integer', 'enum': [7, 14, 30]}},
-                      {'refresh': {'type': 'boolean'},
+                      {'refresh': {'type': 'boolean'}, 'summary_only': {'type': 'boolean'},
                        'binding_revision': {'type': 'string', 'pattern': '^[a-f0-9]{64}$'}}),
     'own.connections.status': schema({'connection_id': ID}),
     'own.connections.connect': schema({'connection_id': ID}),

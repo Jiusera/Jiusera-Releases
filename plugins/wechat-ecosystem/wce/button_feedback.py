@@ -10,7 +10,8 @@ STYLE = """
   transition: box-shadow 110ms ease-out;
 }
 [data-jiu-pressed]:not(:where(:disabled,[aria-disabled=true],[aria-busy=true],
-    lus-studio > [slot=imw-video] *,lus-studio > [slot=imw-timeline] *,.ob-platform-entry)) {
+    lus-studio > [slot=imw-video] *,lus-studio > [slot=imw-timeline] *,.ob-platform-entry,
+    #openAhoyDockNavigation button)) {
   box-shadow: var(--jiu-pressure) !important;
 }
 .ob-workspace-column:has(.ob-platform-entry[data-jiu-pressed]) {

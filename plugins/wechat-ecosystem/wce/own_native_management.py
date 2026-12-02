@@ -51,15 +51,19 @@ SCRIPT = r'''
  const wechatSide=$('wbWechatTools'),wechatBack=$('wechatWorkspaceBack');
  const wechatActions=$('accountTools').parentElement;
  const accountHeader=wechatActions.parentElement;
- const wechatTabs=$('wechatWorkspaceNavigation'),wechatMain=$('wechatWorkspaceMain');
+ const wechatMain=$('wechatWorkspaceMain');
  const wechatPicker=$('wechatAccountPicker'),wechatRailToggle=$('wechatRailToggle');
  const platformAccountRail=$('platformAccountRail');
  const platformRail=OAAccountRail(platformAccountRail,$('platformAccountRailToggle'),OAUI);
  const wechatRail=OAAccountRail(wechatPicker,wechatRailToggle,OAUI,['展开公众号列表','收起公众号列表']);
  const reduceWechatMotion=matchMedia('(prefers-reduced-motion: reduce)');
  let wechatFade=null,wechatSwitchIntent=0;
- const wechatDock=OAWorkbenchDockDisclosure(document.querySelector('.wb-dock [data-wb-route=openahoy]'),wechatTabs,
-   ()=>wechatTabs.querySelector('[aria-pressed=true]')||$('wechatAllAccountsTab'));
+ const openAhoyToggle=document.querySelector('.wb-dock [data-wb-route=openahoy]');
+ const openAhoyOptions=$('openAhoyDockNavigation');
+ const openAhoyDisclosure=OAWorkbenchDockDisclosure(openAhoyToggle,openAhoyOptions,
+   ()=>openAhoyOptions.querySelector('[data-platform][aria-pressed=true]')||openAhoyOptions.querySelector('[data-platform]'));
+ const dockPlatformButtons=new Map();
+ let openAhoyExpanded=false,inlinePlatform='',lastDockRoute='';
  let wasWechat=false;
  let accountsExpanded=false,renderedAccounts=[];
  const audienceCache=new Map();
@@ -806,7 +810,7 @@ SCRIPT = r'''
    OAUI.attr(element,'title',when,date);
    if(stamp)OAUI.set(stamp,when,date);
  }
- function accountCard(row){
+ function accountCard(row,readAudience){
    const el=document.createElement('div'),pick=document.createElement('button');
    const label=document.createElement('span'),title=document.createElement('strong'),state=document.createElement('small');
    const id=key(row),display=row.recovery?row.label:name(row),wechatCard=row.platform_id===wechatPlatform&&!row.recovery;
@@ -838,7 +842,7 @@ SCRIPT = r'''
      const requiresAction=['ACTION_REQUIRED','DISCONNECTED'].includes(row.state)||Boolean(row.error)||
        row.component_grant?.reason==='WORKSPACE_TRANSFERRED';
      if(requiresAction){state.classList.add('oa-wechat-account-warning');label.append(state);}
-     if(!checkingPlatform())void readWechatAudience(row).then(value=>showAudience(total,value));
+     if(!checkingPlatform()&&readAudience)void readWechatAudience(row).then(value=>showAudience(total,value));
    }else label.append(state);
    const photo=avatar(row);photo.setAttribute('aria-hidden','true');
    if(wechatCard)photo.classList.add('oa-wechat-account-avatar');
@@ -928,7 +932,7 @@ SCRIPT = r'''
      row?.platform_id===activePlatform&&['BOUND','BOUND_IDLE','CONNECTED','BUSY'].includes(row.state);
    analytics?.target(valid?row:null,valid?name(row):'');
  }
- function renderWechatWorkspace(){
+ function renderWechatWorkspace({localOnly=false}={}){
    const inWechat=isWechat();
    const shown=inWechat;
    if(inWechat!==wasWechat){
@@ -956,20 +960,11 @@ SCRIPT = r'''
    $('wechatWorkspaceBack').hidden=!shown;
    wechatPicker.hidden=!shown;wechatRail.show(shown);
    $('wechatAllAccountsBack').setAttribute('aria-current',overview?'page':'false');
-   $('wechatAllAccountsTab').setAttribute('aria-pressed',String(overview));
-   syncWechatDockAccount();
    $('wechatRouteLoading').hidden=!shown||!wechatConnection||!!row;
    $('wechatAllHome').hidden=!overview;
    if(overview&&state==='FAILED')wechatOverview.unavailable();
-   else wechatOverview.target(overview&&allReadable?accounts:null);
-   wechatRecommendations.target(overview?$('wechatAllHome'):home?$('wxHomeData'):null,
-     home&&platform(wechatPlatform)?.settings_supported&&(!component||componentConfigured));
-   wechatDock.show(shown);
-   for(const [id,value] of [['wechatArticlesTab',articles||wechatPage==='article-data'],['wechatMediaTab',wechatPage==='media'],
-       ['wechatReadersTab',['readers','messages','comments'].includes(wechatPage)],
-       ['wechatCommerceTab',['menu','shop','coupons','stores','operations'].includes(wechatPage)],
-       ['wechatConfigTab',configs||profile||monitor||home||['channels','web'].includes(wechatPage)]])
-     $(id).setAttribute('aria-pressed',String(Boolean(row&&value)));
+   else wechatOverview.target(overview&&allReadable?accounts:null,false,localOnly);
+   wechatRecommendations.target(overview?$('wxAllRecommendationsSlot'):null,false);
    $('wechatAnalytics').hidden=!monitor||component;
    $('wechatAccountHome').hidden=!home;
    wechatHome.target(home?row:null);
@@ -1007,10 +1002,10 @@ SCRIPT = r'''
  const articleReader=OAWechatArticles(tool,openXLink,()=>setWechatPage('home'),()=>setWechatPage('profile'),cardContext.bind);
  const wechatHome=OAWechatAccountHome(tool,readAnalytics,readWechatAudience,setWechatPage,(id,index,managed)=>{
    setWechatPage('articles');void articleReader.openPublished(id,index,managed);
- },cardContext.bind);
+ },cardContext.bind,name,openXLink);
  const accountDesk=OAWechatAccountDesk(tool,openXLink,setWechatPage);
  const openWechatOverview=()=>{wechatRail.collapse();return openView(wechatPlatform,{user:true,focus:true});};
- const wechatOverview=OAWechatOverview(tool,readAnalytics,readWechatAudience,name,async(row,page,article)=>{
+ const wechatOverview=OAWechatOverview(tool,name,async(row,page,article)=>{
    if(!isWechat()||wechatConnection||!rows.some(item=>key(item)===key(row)&&item.binding_revision===row.binding_revision&&
       item.component_grant?.generation===row.component_grant?.generation&&item.component_grant?.state===row.component_grant?.state))return;
    const committed=await openView(wechatPlatform,{user:true,connection:row.connection_id,page});
@@ -1023,18 +1018,13 @@ SCRIPT = r'''
    if(!scopedWechat())return;
    setWechatPage('settings',{rules:true});
    if(!$('settingsPanel').hidden)$('settings-templates').click();
- });
- $('wechatAllAccountsBack').onclick=$('wechatAllAccountsTab').onclick=openWechatOverview;
+ },cardContext.bind);
+ $('wechatAllAccountsBack').onclick=openWechatOverview;
  $('wechatProfileArticles').onclick=()=>setWechatPage('articles');
  $('wechatArticlesData').onclick=()=>{
    setWechatPage('article-data',{push:true});
    $('wxOpsArticleBack').focus({preventScroll:true});
  };
- $('wechatArticlesTab').onclick=()=>setWechatPage('articles');
- $('wechatMediaTab').onclick=()=>setWechatPage('media');
- $('wechatReadersTab').onclick=()=>setWechatPage('readers');
- $('wechatCommerceTab').onclick=()=>setWechatPage('menu');
- $('wechatConfigTab').onclick=()=>setWechatPage('settings');
  for(const entry of document.querySelectorAll('[data-wechat-desk]'))
    entry.onclick=()=>setWechatPage(entry.dataset.wechatDesk);
  OAUI.onChange(()=>{if(isWechat()&&wechatPage==='profile')paintOfficialProfile();});
@@ -1166,6 +1156,7 @@ SCRIPT = r'''
    const row=current();
    openAhoyBoard.paintAccountEvidence($('xAccountEvidence'),isXWorkspace()?row:null);
    if(isXWorkspace()){syncXHome();syncXOverview();}
+   syncOpenAhoyAccountDock();
    $('selectedAccount').replaceChildren();
    if(row){const line=document.createElement('p');line.className='account-id';line.textContent=typeof row.account_id==='string'?(platform(row.platform_id)?.account_id_label||'账号标识')+' '+row.account_id:'账号资料暂不可用';$('selectedAccount').append(line);}
    else{const p=document.createElement('p');OAUI.set(p,'选择一个账号，查看所属平台与设置。');$('selectedAccount').append(p);}
@@ -1204,7 +1195,7 @@ SCRIPT = r'''
    else if(p)OAUI.raw(title,p.name);
    else OAUI.set(title,activePlatform?'平台暂不可用':'选择平台');
  }
- async function renderAccounts({preserveSelection=false}={}){
+ async function renderAccounts({preserveSelection=false,localOnly=false}={}){
    const visible=rows.filter(row=>row.platform_id===activePlatform&&
      !(isXWorkspace()&&row.connection_id==='x-unavailable'));
    const addWasFocused=document.activeElement===addWechatAccount;
@@ -1212,7 +1203,7 @@ SCRIPT = r'''
      const samePlatform=renderedAccounts[0]?.platform_id===activePlatform;
      const previousScroll=samePlatform?accountList.scrollTop:0;
      const focused=document.activeElement?.closest('.account')?.dataset.accountKey;
-     accountList.replaceChildren(...visible.map(accountCard));
+     accountList.replaceChildren(...visible.map(row=>accountCard(row,!localOnly)));
      if(!visible.length){const p=document.createElement('p');p.className='empty';OAUI.set(p,'尚未绑定账号');accountList.append(p);}
      if(focused)Array.from(accountList.children).find(el=>el.dataset.accountKey===focused)?.querySelector('.account-select')?.focus({preventScroll:true});
      renderedAccounts=visible;
@@ -1233,6 +1224,25 @@ SCRIPT = r'''
    }
    $('accountCount').textContent=String(visible.length);
    syncCapabilities();
+   if(localOnly){
+     if(selected&&!current()){
+       selected='';selectEpoch++;selectionIntent++;navigationEpoch++;
+       if(isWechat()){wechatConnection='';wechatPage='all';updateAccountURL(wechatPlatform);}
+       else if(isAccountWorkspace()){
+         platformConnection='';xPage='overview';updateAccountURL(activePlatform);
+         if(isXWorkspace())showSettings(xPlatform);
+       }
+       projectContext.target(activePlatform,'',rows);
+     }
+     for(const node of accountList.querySelectorAll(':scope > .account')){
+       const chosen=node.dataset.accountKey===selected;
+       node.classList.toggle('is-selected',chosen);
+       node.querySelector('.account-select').setAttribute('aria-current',String(chosen));
+     }
+     if(isWechat())renderWechatWorkspace({localOnly:true});
+     syncOpenAhoyAccountDock();
+     paintAccountHeader();buttons();return;
+   }
    if(preserveSelection&&pendingSelection?.platform===activePlatform){
      paintSelection();buttons();return;
    }
@@ -1254,7 +1264,7 @@ SCRIPT = r'''
      }
      buttons();return;
    }
-   if(isXWorkspace()&&!platformConnection){
+   if(isAccountWorkspace()&&!platformConnection){
      paintSelection();updateXDeveloper();buttons();return;
    }
    const requestedConnection=isAccountWorkspace()?platformConnection:'';
@@ -1369,7 +1379,8 @@ SCRIPT = r'''
  }
  let refreshTask=null;
  let lastPlatformReads;
- function applyAccountRows(next,platformReads,directoryChanged=false){
+ function applyAccountRows(next,platformReads,directoryChanged=false,localOnly=false){
+   catalogueChanges++;
    const previous=new Map(rows.map(row=>[key(row),row]));
    rows=next.filter(row=>row.state!=='DISCONNECTED'&&!sameBinding(row,confirmedWechatRemovals.get(key(row)))).map(row=>{
      const old=previous.get(key(row));
@@ -1378,13 +1389,14 @@ SCRIPT = r'''
    accountRead=true;newsSources.accountsChanged();
    workbench.paintAccounts(rows,directory,platformReads);
    openAhoyBoard.update(directory,rows,platformReads);
-   if(directoryChanged){renderPlatforms();if(view==='platform')showSettings(activePlatform);}
+   if(directoryChanged){renderPlatforms();if(!localOnly&&view==='platform')showSettings(activePlatform);}
    for(const [id,editor]of editors){
      const own=rows.filter(row=>row.platform_id===id);
      editor.accounts(own,new Map(own.map(row=>[row.connection_id,name(row)])));
    }
    prepareEditors();
-   if(view==='platform')void renderAccounts({preserveSelection:true});
+   if(view==='platform')void renderAccounts({preserveSelection:true,localOnly});
+   syncOpenAhoyDock();
  }
  function refresh({afterWrite=false}={}){
    if(!ready||closed||launching)return Promise.resolve();
@@ -1399,6 +1411,10 @@ SCRIPT = r'''
      initializedEditors.add(id);
    }
  }
+ function validateManagementSnapshot(value){
+   if(!Array.isArray(value.platforms)||value.platforms.some(p=>!p||typeof p.id!=='string'||typeof p.name!=='string'||typeof p.settings_supported!=='boolean'||typeof p.binding_supported!=='boolean')||new Set(value.platforms.map(p=>p.id)).size!==value.platforms.length)throw new Error('PLATFORM_INVALID_DIRECTORY');
+   if(!Array.isArray(value.connections)||value.connections.some(row=>!row||typeof row.platform_id!=='string'||typeof row.connection_id!=='string'||(row.account_id!==undefined&&typeof row.account_id!=='string')||typeof row.state!=='string')||new Set(value.connections.map(key)).size!==value.connections.length)throw new Error('MANAGEMENT_INVALID_SNAPSHOT');
+ }
  async function readAccounts(){
    const origin={view,platformEpoch,platform:activePlatform};
    const sameView=()=>!closed&&view===origin.view&&platformEpoch===origin.platformEpoch;
@@ -1407,8 +1423,7 @@ SCRIPT = r'''
    accountRead=false;guide?.render();refreshing=true;buttons();notice('正在读取账号…');openAhoyBoard.loading();
    try{
      const value=content(await tool('wce.ui.management.overview',{}));if(closed)return;
-     if(!Array.isArray(value.platforms)||value.platforms.some(p=>!p||typeof p.id!=='string'||typeof p.name!=='string'||typeof p.settings_supported!=='boolean'||typeof p.binding_supported!=='boolean')||new Set(value.platforms.map(p=>p.id)).size!==value.platforms.length)throw new Error('PLATFORM_INVALID_DIRECTORY');
-     if(!Array.isArray(value.connections)||value.connections.some(row=>!row||typeof row.platform_id!=='string'||typeof row.connection_id!=='string'||(row.account_id!==undefined&&typeof row.account_id!=='string')||typeof row.state!=='string')||new Set(value.connections.map(key)).size!==value.connections.length)throw new Error('MANAGEMENT_INVALID_SNAPSHOT');
+     validateManagementSnapshot(value);
      const directoryChanged=JSON.stringify(directory)!==JSON.stringify(value.platforms);
      directory=value.platforms;
      lastPlatformReads=value.platform_reads;
@@ -1839,7 +1854,11 @@ SCRIPT = r'''
  };
  $('xWorkspaceHome').onclick=()=>openXWorkspacePage('home',{focus:true});
  $('xHomeSettings').onclick=()=>openXWorkspacePage('settings',{focus:true});
- $('xHomeTools').onclick=()=>{openXWorkspacePage('tools');const panel=$('xNativePublish');panel.open=true;panel.querySelector('summary').focus({preventScroll:true});};
+ function openXPublish(){
+   openXWorkspacePage('tools');
+   const panel=$('xNativePublish');panel.open=true;panel.querySelector('summary').focus({preventScroll:true});
+ }
+ $('xHomeTools').onclick=openXPublish;
  $('xHomeSchedule').onclick=()=>{openXWorkspacePage('tools');const title=$('xScheduleTitle');title.scrollIntoView({block:'nearest'});title.focus({preventScroll:true});};
  $('xHomeDraft').onclick=()=>openXWorkspacePage('drafts');
 
@@ -1969,9 +1988,23 @@ SCRIPT = r'''
    await openXAuthorization(true);
    if(valid())await xManagement.authorize(true,scope,row.connection_id);
  };
- const xToolServices={current:currentXToolAccount,call:xPanelRead,authorize:authorizeXToolScope,ui:OAUI};
+ function showXOperationTools(){
+   if(xPage==='tools'&&document.body.classList.contains('oa-x-tools'))return true;
+   if(xCollections.busy)return false;
+   openXWorkspacePage('tools');
+   return true;
+ }
+ function prepareFollow(target){
+   return xCollections.prepareFollow(target,showXOperationTools);
+ }
+ const xToolServices={current:currentXToolAccount,call:xPanelRead,authorize:authorizeXToolScope,
+   openLink:openXLink,prepareFollow,ui:OAUI};
  const xOperations=OAXOperations(xToolServices);
  const xCollections=OAXCollections(xToolServices);
+ $('xBlueSearchOpen').onclick=event=>{
+   if(!event.isTrusted||!currentXToolAccount()||!showXOperationTools())return;
+   if(xOperations.findBlue()!==false)xOperations.section.scrollIntoView({block:'start'});
+ };
  xRecovery.after(xOperations.section);
  xOperations.section.after(xCollections.section);
  let xRecoveryOwner='';
@@ -2411,7 +2444,6 @@ SCRIPT = r'''
  }
  $('capabilityOpenCurrent').onclick=()=>openCapabilities(activePlatform,current()?.connection_id||'');
  $('xOverviewCapabilities').onclick=()=>openCapabilities(xPlatform);
- $('wechatOverviewCapabilities').onclick=()=>openCapabilities(wechatPlatform);
  function boardAccountContext(node,anchor,row,primary,stale){
    cardContext.bind(node,anchor,()=>{
      const items=[{label:OAUI.format('打开本号'),run:primary}];
@@ -2436,9 +2468,187 @@ SCRIPT = r'''
    accountContext:boardAccountContext,
    checkService:async service=>content(await tool('wce.ui.openahoy.mcp.check',{service})),
    
-   selectDouyin:connection=>{if(view===douyinPlatform)updateAccountURL(douyinPlatform,connection);},
+   selectDouyin:connection=>{
+     if(view!==douyinPlatform)return;
+     douyinDockConnection=connection;updateAccountURL(douyinPlatform,connection);syncOpenAhoyAccountDock();
+   },
    handoff:sendChatRequest,
  });
+
+ const platformRefreshButton=$('openAhoyPlatformRefresh'),platformSettingsButton=$('openAhoyPlatformSettings');
+ const platformDialog=$('openAhoyPlatformDialog'),platformStatus=$('openAhoyPlatformStatus');
+ const accountDock=$('openAhoyAccountTools');
+ let platformRefreshPending=null,catalogueChanges=0,douyinDockConnection='';
+ const currentDockPlatform=()=>view===douyinPlatform?douyinPlatform:view==='platform'&&accountRoutes.has(activePlatform)?activePlatform:'';
+ const inOpenAhoy=()=>view==='openahoy'||Boolean(currentDockPlatform());
+ function toggleOpenAhoyDock(){
+   if(!inOpenAhoy()){
+     openAhoyExpanded=true;
+     return openView('openahoy',{user:true,focus:true});
+   }
+   openAhoyExpanded=!openAhoyExpanded;
+   syncOpenAhoyDock();
+ }
+ function syncOpenAhoyAccountDock(){
+   const id=openAhoyExpanded?currentDockPlatform():'';
+   const account=!id?'':id===douyinPlatform?rows.find(row=>row.platform_id===id&&row.connection_id===douyinDockConnection)?.connection_id:id===wechatPlatform?scopedWechat()?.connection_id:current()?.connection_id;
+   for(const group of accountDock.children)group.hidden=group.dataset.platform!==id;
+   accountDock.hidden=!account||id===wechatPlatform;
+   wechatHome.dockVisible(id===wechatPlatform&&Boolean(account));
+ }
+ function syncOpenAhoyDock(){
+   const id=currentDockPlatform(),dockRoute=inOpenAhoy()?id||'openahoy':'';
+   if(dockRoute!==lastDockRoute){
+     lastDockRoute=dockRoute;
+     inlinePlatform=id;
+     openAhoyExpanded=Boolean(dockRoute);
+     if(platformDialog.open)platformDialog.close();
+   }
+   const registered=openAhoyBoard.workspaceDirectory(directory);
+   for(const [key,button] of dockPlatformButtons){
+     if(!registered.some(item=>item.id===key)){button.remove();dockPlatformButtons.delete(key);}
+   }
+   const controls=Boolean(id&&inlinePlatform===id&&registered.some(item=>item.id===id));
+   for(const item of registered){
+     let button=dockPlatformButtons.get(item.id);
+     if(!button){
+       button=document.createElement('button');button.type='button';button.dataset.platform=item.id;
+       OAPlatformBranding.decorate(button,item.id,item.name,OAUI,'dock');
+       OAUI.attr(button,'aria-label',item.name);OAUI.attr(button,'title',item.name);
+       button.onclick=()=>{
+         if(currentDockPlatform()!==item.id){
+           const navigation=openView(item.id,{user:true});
+           makeDockOptionVisible(button);return navigation;
+         }
+         inlinePlatform=inlinePlatform===item.id?'':item.id;
+         syncOpenAhoyDock();
+         if(inlinePlatform)makeDockOptionVisible(button);
+       };
+       dockPlatformButtons.set(item.id,button);
+     }
+     button.setAttribute('aria-pressed',String(item.id===id));
+     button.setAttribute('aria-expanded',String(controls&&item.id===id));
+     button.setAttribute('aria-controls','openAhoyPlatformRefresh openAhoyPlatformSettings');
+   }
+   const actionNodes=[platformRefreshButton,platformSettingsButton];
+   const ordered=registered.flatMap(item=>[dockPlatformButtons.get(item.id),...(controls&&item.id===id?actionNodes:[])]);
+   if(!controls)ordered.push(...actionNodes);
+   const items=openAhoyOptions.firstElementChild;
+   if(ordered.some((node,index)=>items.children[index]!==node)){
+     const focused=document.activeElement;
+     let cursor=items.firstElementChild;
+     for(const node of ordered){
+       if(node!==cursor)items.insertBefore(node,cursor);
+       cursor=node.nextElementSibling;
+     }
+     if(ordered.includes(focused)&&document.activeElement!==focused&&!focused.hidden)focused.focus({preventScroll:true});
+   }
+   platformRefreshButton.hidden=platformSettingsButton.hidden=!controls;
+   const busy=Boolean(platformRefreshPending);
+   platformRefreshButton.disabled=busy;
+   platformRefreshButton.setAttribute('aria-busy',String(busy));
+   openAhoyDisclosure.size();
+   openAhoyDisclosure.show(openAhoyExpanded);
+   syncOpenAhoyAccountDock();
+ }
+ function makeDockOptionVisible(button){
+   requestAnimationFrame(()=>{
+     const track=$('wbDockEntries'),bounds=track.getBoundingClientRect();
+     const left=button.getBoundingClientRect().left;
+     const right=platformSettingsButton.hidden?button.getBoundingClientRect().right:platformSettingsButton.getBoundingClientRect().right;
+     if(right-left<=bounds.width&&right>bounds.right)
+       track.scrollBy({left:right-bounds.right+4,behavior:'instant'});
+     else if(left<bounds.left)track.scrollBy({left:left-bounds.left-4,behavior:'instant'});
+   });
+ }
+ openAhoyOptions.addEventListener('keydown',event=>{
+   if(event.key!=='Escape'||platformDialog.open)return;
+   event.stopPropagation();event.preventDefault();
+   if(inlinePlatform){
+     const button=dockPlatformButtons.get(inlinePlatform);
+     inlinePlatform='';syncOpenAhoyDock();button?.focus();
+   }else{openAhoyExpanded=false;syncOpenAhoyDock();openAhoyToggle.focus();}
+ });
+ platformRefreshButton.onclick=async()=>{
+   const id=currentDockPlatform();
+   if(!id||platformRefreshPending)return;
+   const intent={id,revision:catalogueChanges};platformRefreshPending=intent;
+   platformRefreshButton.setAttribute('title',OAUI.format('正在刷新平台账号…'));
+   OAUI.set(platformStatus,'正在刷新平台账号…');syncOpenAhoyDock();
+   let message='平台账号已刷新';
+   try{
+     const value=content(await tool('wce.ui.management.overview',{}));
+     validateManagementSnapshot(value);
+     const fresh=value.platforms.find(item=>item.id===id);
+     if((id!==douyinPlatform||fresh)&&(!fresh||value.platform_reads?.[id]?.state!=='READ'))
+       throw new Error('LOCAL_CATALOGUE_UNAVAILABLE');
+     if(closed||intent.revision!==catalogueChanges){message='已保留较新的平台账号清单';return;}
+     if(fresh){
+       directory=directory.map(item=>item.id===id?fresh:item);
+       lastPlatformReads={...lastPlatformReads,[id]:value.platform_reads[id]};
+     }
+     applyAccountRows([...rows.filter(row=>row.platform_id!==id),...value.connections.filter(row=>row.platform_id===id)],
+       lastPlatformReads,false,true);
+   }catch(_){message='平台账号暂无法刷新';}
+   finally{
+     platformRefreshPending=null;
+     if(currentDockPlatform()===id){
+       OAUI.set(platformStatus,message);
+       platformRefreshButton.setAttribute('title',OAUI.format(message));
+       notice(message,message==='平台账号暂无法刷新');
+     }
+     syncOpenAhoyDock();
+   }
+ };
+ platformSettingsButton.onclick=()=>{
+   const id=currentDockPlatform(),item=openAhoyBoard.workspaceDirectory(directory).find(p=>p.id===id);
+   if(!item||platformDialog.open)return;
+   const actions=$('openAhoyPlatformActions');
+   OAUI.raw($('openAhoyPlatformTitle'),OAUI.format('{0}平台设置',item.name));
+   const go=()=>openView(id,{user:true,focus:true});
+   const show=(label,action)=>{
+     const button=document.createElement('button');button.type='button';OAUI.set(button,label);
+     button.onclick=()=>{platformDialog.close();void action();};
+     actions.append(button);
+   };
+   actions.replaceChildren();
+   show('平台总览',go);
+   const bindingLabel={
+     [wechatPlatform]:'添加公众号',[xPlatform]:'绑定 X 账号',[xhsPlatform]:'绑定小红书账号',
+   }[id];
+   if(bindingLabel&&item.binding_supported)show(bindingLabel,async()=>{
+     await go();if(currentDockPlatform()===id)await secure();
+   });
+   if(id===xPlatform||id===wechatPlatform)show('能力检测',()=>openCapabilities(id));
+   if(id===douyinPlatform)show('抖音 MCP 接入',async()=>{
+     await go();const heading=document.querySelector('#obDouyinDetails .ob-service h3');
+     if(heading){heading.tabIndex=-1;heading.focus();}
+   });
+   platformDialog.showModal();
+ };
+ const accountDockActions={
+   x_home:()=>openXWorkspacePage('home',{focus:true}),
+   x_produce:openXPublish,
+   x_posts:()=>{
+     openXWorkspacePage('home');
+     const posts=$('xHomePostsTitle');posts.tabIndex=-1;posts.focus();
+   },
+   x_settings:()=>openXWorkspacePage('settings',{focus:true}),
+   xhs_login:()=>{
+     const button=$('xhsReconnect');
+     if(!button.disabled&&!button.hidden)button.click();
+     else{$('xhsStatus').tabIndex=-1;$('xhsStatus').focus();}
+   },
+   douyin_identity:()=>{
+     const heading=document.querySelector('#obDouyinDetails .ob-douyin-panel h3');
+     if(heading){heading.tabIndex=-1;heading.focus();}
+   },
+ };
+ accountDock.onclick=event=>{
+   const button=event.target.closest('[data-account-dock-action]');
+   if(!button||accountDock.hidden||button.parentElement.hidden)return;
+   accountDockActions[button.dataset.accountDockAction]?.();
+ };
  async function readAnalytics(args){
    const result=await tool('wce.ui.wechat.analytics',args);
    if(result?.isError){
@@ -2455,12 +2665,9 @@ SCRIPT = r'''
    }
    return content(result);
  }
- const xRelations=OAXRelations({current:()=>{
-   const row=isXWorkspace()?current():null;
-   return row?.state==='BOUND_IDLE'&&row.connection_id==='x-'+row.account_id?row:null;
- },call:xPanelRead,openLink:openXLink,refreshAccounts:()=>refresh({afterWrite:true}),ui:OAUI});
+ const xRelations=OAXRelations({...xToolServices,refreshAccounts:()=>refresh({afterWrite:true})});
  const analytics=OAWechatAnalytics(readAnalytics,openXLink);
- const workbench=OAWorkbench({open:target=>openView(target,{user:true,focus:true}),bindCardContext:cardContext.bind,
+ const workbench=OAWorkbench({open:(target,{fromDock=false}={})=>target==='openahoy'&&fromDock?toggleOpenAhoyDock():openView(target,{user:true,focus:true}),bindCardContext:cardContext.bind,
    readAnalytics,readActivity:()=>mediaTool('wce.ui.studio',{action:'home_activity'}),
    openActivity:item=>item.type==='video-request'
      ?openView('jiusera-canvas',{user:true,focus:true,shot:{scope:item.scope}})
@@ -2904,6 +3111,7 @@ SCRIPT = r'''
    if(previous==='l-unify'&&screen!==previous){globalThis.OAIMWVideo?.forgetFolded?.();OAStudio.closeStudio();}
    if(previous!==screen&&['l-unify-home','l-unify-songs'].includes(previous))OAStudio.closeHome(screen);
    workbench.paint(screen,{showCanvas:screen==='canvas'});
+   syncOpenAhoyDock();
    paintStudioNavigation();
    guide?.render();
  }
@@ -3163,6 +3371,7 @@ SCRIPT = r'''
      platformEpoch++;selectionIntent++;selectEpoch++;navigationEpoch++;
      closeXTools();xManagement.deactivate();xhsManagement.deactivate();projectContext.deactivate();
      view=target;
+     douyinDockConnection=target===douyinPlatform?connection:'';
      if(!imwVideo||target!=='l-unify')showMedia('');
      else if(mediaView&&mediaView!=='monitor')showMedia('');
      renderView();renderPlatforms();
@@ -3201,14 +3410,10 @@ SCRIPT = r'''
    }
    await selectPlatform(target,{focus,user,connection,page});
  }
- function syncWechatDockAccount(){
-   const disabled=!scopedWechat()||wechatMain.inert;
-   for(const tab of wechatTabs.querySelectorAll('button:not(#wechatAllAccountsTab)'))tab.disabled=disabled;
- }
  function resetWechatFade(){
    wechatSwitchIntent++;
    wechatFade?.cancel();wechatFade=null;
-   wechatMain.inert=false;wechatMain.removeAttribute('data-transition');syncWechatDockAccount();
+   wechatMain.inert=false;wechatMain.removeAttribute('data-transition');
  }
  async function switchWechatWorkspace(connection,page,{user,focus}){
    const intent=++wechatSwitchIntent;

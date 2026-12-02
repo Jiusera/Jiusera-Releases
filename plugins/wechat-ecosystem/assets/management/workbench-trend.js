@@ -51,11 +51,13 @@ function JiuseraTrend(root,t) {
   const panel=node('div','jtrend-panel'), panelTitle=node('span'), panelDate=node('strong');
   const panelCaption=node('div','jtrend-panel-caption'), close=button('jtrend-close');
   const readings=node('ul','jtrend-values'), status=node('span','jtrend-status');
+  const dailyDetails=node('dl','jtrend-daily-details');
+  dailyDetails.hidden=true;
   status.setAttribute('role','status');
   heading.append(title,range);
   control.append(heading);
   panelCaption.append(panelTitle,panelDate,close);
-  panel.append(panelCaption,readings);
+  panel.append(panelCaption,readings,dailyDetails);
   stage.append(graph,panel);
   root.classList.add('jtrend');
   root.replaceChildren(control,stage,note,status);
@@ -64,6 +66,7 @@ function JiuseraTrend(root,t) {
   let dateIndex=-1,pinned=false,pointedSeries='';
   let wide=false,lastWidth=0,lastHeight=0,restorePopupFocus=false;
   let syncSpotlight=()=>{},clearDate=()=>{};
+  let selectDateForView=()=>{};
   let updateReadings=()=>{},plotKey='';
   let accountDetails=new Map();
   close.onclick=()=>clearDate(true);
@@ -77,7 +80,7 @@ function JiuseraTrend(root,t) {
     note.textContent=model.hint||'';
     const dates=model.dates;
     const period=dates.length?(dates[0]===dates.at(-1)?dates[0]:dates[0]+' — '+dates.at(-1)):t('近 7 天');
-    range.textContent=period+' · '+t('单位：人');
+    range.textContent=model.unit||period+' · '+t('单位：人');
     close.textContent=t('收起明细');
     const nextPlot=JSON.stringify([model.dates,model.title,model.identities,
       model.account.map(({status,...row})=>row)]);
@@ -207,9 +210,15 @@ function JiuseraTrend(root,t) {
     function selectDate(index,lock,announce=false){
       if(dateIndex===index&&pinned===lock&&!announce)return;
       dateIndex=index;pinned=lock;
-      if(announce)status.textContent=dates[index]+' · '+records.map(row=>row.label+' '+format(row.values[index])).join(' · ');
+      if(announce)status.textContent=dates[index]+' · '+[...records,...model.dailyDetails||[]]
+        .map(row=>row.label+' '+format(row.values[index])).join(' · ');
       update();
     }
+    selectDateForView=date=>{
+      if(date===null){clearDate(false);return;}
+      const index=dates.indexOf(date);
+      if(index>=0)selectDate(index,true,true);
+    };
     clearDate=restore=>{
       if(dateIndex===-1&&!pinned)return;
       if(restore){
@@ -240,7 +249,7 @@ function JiuseraTrend(root,t) {
     }
     function update(){
       pointedSeries='';
-      const selected=hasPlot&&dateIndex>=0&&dateIndex<dates.length;
+      const selected=dateIndex>=0&&dateIndex<dates.length;
       const day=selected?dateIndex:dates.length-1;
       const activeDate=dates[day];
       panel.hidden=!records.length;
@@ -250,6 +259,13 @@ function JiuseraTrend(root,t) {
       panel.classList.toggle('has-align',!hasDetails&&wide&&hasPlot&&(records.length-1)*labelGap<=maxLabelOffset-2);
       panelTitle.textContent=selected?t('同日读数'):activeDate?t('期末读数'):t('日读数');
       panelDate.textContent=activeDate?shortDate(activeDate):'';
+      const extra=activeDate?model.dailyDetails||[]:[];
+      dailyDetails.hidden=!extra.length;
+      dailyDetails.replaceChildren(...extra.map(row=>{
+        const item=node('div');
+        item.append(node('dt','',row.label),node('dd','',format(row.values[day])));
+        return item;
+      }));
       close.hidden=!(selected&&pinned);
       const rowsForDay=records.map((row,order)=>({row,order,value:row.values[day]}));
       for(const group of pins.values())group.replaceChildren();
@@ -373,7 +389,7 @@ function JiuseraTrend(root,t) {
     if(graph.clientWidth!==lastWidth||graph.clientHeight!==lastHeight)draw();
   });
   resize.observe(root);resize.observe(graph);
-  return {update(next){
+  return {selectDate(date){selectDateForView(date);},update(next){
     const sameDates=model.dates.join()===next.dates.join();
     model=next;
     accountDetails=new Map(model.account.filter(row=>row.status).map(row=>[row.id,row.status]));

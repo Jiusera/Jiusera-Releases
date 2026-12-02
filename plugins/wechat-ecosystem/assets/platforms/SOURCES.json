@@ -86,6 +86,34 @@
       "extraction": "Publisher App Store artwork in exact 256px PNG rendition. Square color field is part of the mark; board rounds only its corners.",
       "verified_at": "2026-11-23"
     },
+    "official-account-dock.svg": {
+      "sha256": "37e2a735121dadb148af8287f1fcc551bafaff883635154c5c42b6078aa4e643",
+      "derived_from": "official-account.svg",
+      "extraction": "Exact product SVG geometry and viewBox with the recorded official #07c160 rendered as the foreground.",
+      "width": 37,
+      "height": 36
+    },
+    "xiaohongshu-dock.png": {
+      "sha256": "4e0f49032fe983eb7a3ba038dbf860f78f9283592d91c2e8c751333f313d181d",
+      "derived_from": "xiaohongshu-app-icon.png",
+      "extraction": "Publisher wordmark isolated from the red background using the green-channel matte. Rendered in the exact publisher red #ff2442 and cropped to the foreground bounds.",
+      "width": 194,
+      "height": 71
+    },
+    "douyin-dock-light.png": {
+      "sha256": "4e9867c27fed094b705d6bf60a8054cbef8e8eb7a3c71c2fc7e340673dc2ffbc",
+      "derived_from": "douyin.ico",
+      "extraction": "Official favicon note isolated from the black matte and cropped. Neutral note face uses near-black for light surfaces. The cyan and red offsets are retained.",
+      "width": 24,
+      "height": 28
+    },
+    "douyin-dock-dark.png": {
+      "sha256": "b23115da34a7e12a08b04428eda6adff8a12dccc29dcb9b2833dcb33ad54639f",
+      "derived_from": "douyin.ico",
+      "extraction": "Official favicon note isolated from the black matte and cropped. White face and colored offsets match the original dark rendering.",
+      "width": 24,
+      "height": 28
+    },
     "bilibili-tv.svg": {
       "sha256": "b765d3899f1d4ffa4b9be5fb6f4ef41b3d9c5e6905f174c29e92b43409483d24",
       "page": "https://github.com/simple-icons/simple-icons/blob/develop/icons/bilibili.svg",

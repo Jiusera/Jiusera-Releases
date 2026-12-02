@@ -16,6 +16,18 @@ NOTCH_PATH = "M0 0H288Q278 0 278 10V24Q278 38 264 38H24Q10 38 10 24V10Q10 0 0 0Z
 
 
 def chrome(icon):
+    account_actions = {
+        'x': (('x_home', '账号主页', 'person'), ('x_produce', '发帖', 'plus'),
+              ('x_posts', '帖子数据', 'analytics'), ('x_settings', '账号配置', 'gear')),
+        'xiaohongshu': (('xhs_login', '重新登录本号', 'person'),),
+        'douyin': (('douyin_identity', '本号资料', 'person'),),
+    }
+    account_tools = ''.join(
+        f'<div data-platform="{platform}" hidden>' + ''.join(
+            f'<button type="button" data-account-dock-action="{action}">{icon(glyph)}<span>{label}</span></button>'
+            for action, label, glyph in actions
+        ) + '</div>' for platform, actions in account_actions.items()
+    )
     side_icons = ''.join(f'<span data-side-icon="{key}" aria-hidden="true">{icon(key)}</span>'
                          for key in ('refresh', 'settings', 'arrow', 'audio', 'accounts'))
     openahoy_logo = (_PACKAGE / 'assets/openahoy-v1/openahoy-horizontal-color.svg').read_text(encoding='utf-8')
@@ -56,7 +68,8 @@ def chrome(icon):
 <div class="wb-dock-wrap">
  <nav class="wb-dock" aria-label="Jiusera 工作台导航">
   <button class="wb-person" data-wb-route="profile" type="button" aria-label="个人资料" title="个人资料">'''+icon('person')+'''</button>
-  <div class="wb-dock-entries" id="wbDockEntries">
+  <nav id="openAhoyAccountTools" aria-label="本号运营工具" hidden>'''+account_tools+'''</nav>
+ <div class="wb-dock-entries" id="wbDockEntries">
   <button class="wb-dock-brand" data-wb-route="published" type="button" aria-label="Jiusera 作品首页" title="Jiusera 作品首页">'''+jiusera_header(trim=True)+'''</button>
   <div class="wb-canvas-entry">
   <button data-wb-route="jiusera-canvas" type="button" aria-label="画布" title="画布">'''+icon('settings')+'''<span>画布</span></button>
@@ -65,7 +78,7 @@ def chrome(icon):
   <button data-wb-route="l-unify-home" type="button" aria-label="L-unify" title="L-unify" aria-expanded="false" aria-controls="wbLunifyNavigation">'''+l_unify_symbol()+'''<span>L-unify</span></button>
   </div>
   <div class="wb-openahoy-entry">
-  <button class="wb-openahoy" data-wb-route="openahoy" type="button" aria-label="OpenAhoy" title="OpenAhoy" aria-expanded="false" aria-controls="wechatWorkspaceNavigation">'''+openahoy_symbol()+'''<span>OpenAhoy</span></button>
+  <button class="wb-openahoy" data-wb-route="openahoy" type="button" aria-label="OpenAhoy" title="OpenAhoy" aria-expanded="false" aria-controls="openAhoyDockNavigation">'''+openahoy_symbol()+'''<span>OpenAhoy</span></button>
   </div>
   <div class="wb-asset-entry">
   <button data-wb-route="jiusera-assets" type="button" aria-label="资产" title="资产" aria-expanded="false" aria-controls="wbAssetNavigation">'''+icon('accounts')+'''<span>资产</span></button>
@@ -92,19 +105,21 @@ def chrome(icon):
   <button id="imw-settings-toggle" type="button" aria-label="工作站设置" title="工作站设置" aria-expanded="false">'''+icon('gear')+'''</button>
   </div>
  </div>
- <div id="wechatWorkspaceNavigation" class="wb-dock-expansion" role="group" aria-label="公众号工作区" hidden>
+ <div id="openAhoyDockNavigation" class="wb-dock-expansion" role="group" aria-label="OpenAhoy 平台" hidden>
   <div class="wb-dock-expansion-items">
-  '''+dock_option('wechatAllAccountsTab', '全部公众号', 'wechatAccountPicker', 'wechat')+'''
-  '''+dock_option('wechatArticlesTab', '文章与草稿', 'wechatArticlesPage', 'source_library')+'''
-  '''+dock_option('wechatMediaTab', '公众号素材', 'settingsPanel', 'accounts')+'''
-  '''+dock_option('wechatReadersTab', '读者与消息', 'settingsPanel', 'account_permissions')+'''
-  '''+dock_option('wechatCommerceTab', '经营工具', 'wechatAccountDesk', 'analytics')+'''
-  '''+dock_option('wechatConfigTab', '公众号配置', 'settingsPanel', 'gear')+'''
+  <button id="openAhoyPlatformRefresh" type="button" class="wb-platform-action" aria-label="刷新平台账号" hidden>'''+icon('refresh')+'''</button>
+  <button id="openAhoyPlatformSettings" type="button" class="wb-platform-action" aria-label="平台设置" aria-haspopup="dialog" aria-controls="openAhoyPlatformDialog" hidden>'''+icon('gear')+'''</button>
   </div>
  </div>
  </nav>
  <span id="wbDockTip" class="wb-dock-tip" aria-hidden="true" hidden></span>
  <span id="wbHomeUpdateStatus" class="jh-screenreader" role="status"></span>
+ <span id="openAhoyPlatformStatus" class="jh-screenreader" role="status"></span>
+ <dialog id="openAhoyPlatformDialog" aria-labelledby="openAhoyPlatformTitle">
+  <h2 id="openAhoyPlatformTitle"></h2>
+  <div id="openAhoyPlatformActions"></div>
+  <form method="dialog"><button type="submit">关闭</button></form>
+ </dialog>
 </div>'''
 
 
@@ -831,6 +846,54 @@ body.oa-management.oa-native[data-workbench] .wb-dock [data-wb-disclosure][data-
 .wb-dock-expansion-items{
  display:grid;grid-auto-flow:column;grid-auto-columns:var(--wb-group-slot);place-items:center;flex:none
 }
+#openAhoyPlatformStatus{position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip-path:inset(50%)}
+#openAhoyDockNavigation button[hidden]{display:none!important}
+body.oa-management.oa-native[data-workbench] .wb-dock #openAhoyDockNavigation button{
+ --wb-platform-face-size:clamp(32px,calc(var(--wb-dock-edge) - 6px),36px);
+ position:relative;inline-size:var(--wb-group-slot);block-size:var(--wb-dock-edge);
+ min-block-size:var(--wb-dock-edge);background:transparent;box-shadow:none
+}
+#openAhoyDockNavigation button::before{
+ content:"";position:absolute;inset:0;margin:auto;pointer-events:none;
+ inline-size:var(--wb-platform-face-size);block-size:var(--wb-platform-face-size);
+ border-radius:50%;background:var(--wb-dock-group-surface);box-shadow:var(--wb-dock-raised)
+}
+#openAhoyDockNavigation button[data-jiu-pressed]::before{
+ box-shadow:var(--wb-dock-inset)
+}
+#openAhoyDockNavigation button[data-platform][aria-pressed=true]::after{
+ content:"";position:absolute;inset-inline:0;margin-inline:auto;pointer-events:none;
+ inset-block-end:calc((var(--wb-dock-edge) - var(--wb-platform-face-size))/2 + 2px);
+ inline-size:3px;block-size:3px;border-radius:50%;background:var(--wb-dock-active)
+}
+#openAhoyDockNavigation :is(.oa-platform-mark,.oa-icon){position:relative;pointer-events:none}
+#openAhoyDockNavigation .oa-platform-mark{
+ display:grid;place-items:center;inline-size:28px;block-size:24px;flex:0 0 28px;
+ padding:0;border-radius:0;background:transparent;overflow:visible
+}
+#openAhoyDockNavigation .oa-platform-logo{
+ display:block;inline-size:auto;block-size:auto;max-inline-size:22px;max-block-size:19px;
+ object-fit:contain
+}
+#openAhoyDockNavigation [data-brand=x] .oa-platform-logo{max-block-size:20px}
+#openAhoyDockNavigation [data-brand=xiaohongshu] .oa-platform-logo{max-inline-size:26px}
+#openAhoyDockNavigation [data-brand=douyin] .oa-platform-logo{max-block-size:20px}
+#openAhoyDockNavigation .oa-platform-logo--dark,
+body[data-color-scheme=dark] #openAhoyDockNavigation .oa-platform-logo--light{display:none}
+body[data-color-scheme=dark] #openAhoyDockNavigation .oa-platform-logo--dark{display:block}
+#openAhoyDockNavigation .wb-platform-action .oa-icon{inline-size:18px;block-size:18px;flex-basis:18px}
+#openAhoyDockNavigation button[data-jiu-pressed] :is(.oa-platform-mark,.oa-icon){translate:0 1px}
+@media(prefers-reduced-motion:no-preference){
+ #openAhoyDockNavigation button::before{transition:box-shadow 110ms ease}
+}
+@media(forced-colors:active){
+ #openAhoyDockNavigation button::before{outline:1px solid ButtonText;outline-offset:-1px}
+ #openAhoyDockNavigation button[data-platform][aria-pressed=true]::after{background:Highlight;forced-color-adjust:none}
+}
+#openAhoyPlatformDialog{width:min(325px,calc(100vw - 32px))}
+#openAhoyPlatformDialog h2{margin:0 0 10px;font-size:16px}
+#openAhoyPlatformActions{display:flex;flex-wrap:wrap;gap:6px;margin-block:0 12px}
+#openAhoyPlatformDialog button{min-block-size:36px}
 @media(prefers-reduced-motion:no-preference){
  .wb-dock-entries [data-wb-disclosure],
  body.oa-management.oa-native[data-workbench] .wb-dock [data-wb-disclosure]>button{
@@ -860,7 +923,8 @@ function OAWorkbenchDockDisclosure(trigger,options,focusOption){
  const motion=matchMedia('(prefers-reduced-motion: no-preference)');
  const group=trigger.parentElement;
  group.dataset.wbDisclosure='';
- group.style.setProperty('--wb-group-slots',options.querySelectorAll('button').length+1);
+ function size(){group.style.setProperty('--wb-group-slots',options.querySelectorAll('button:not([hidden])').length+1);}
+ size();
  trigger.after(options);
  let collapseTimer;
  function show(open){
@@ -888,7 +952,7 @@ function OAWorkbenchDockDisclosure(trigger,options,focusOption){
      event.preventDefault();focusOption()?.focus();
    }
  });
- return {show};
+ return {show,size};
 }
 
 function OAWorkbench({open, readAnalytics, readActivity, openActivity, openLink, accountName, platformName, platformDirectoryIcon, bindCardContext}){
@@ -1101,7 +1165,7 @@ function OAWorkbench({open, readAnalytics, readActivity, openActivity, openLink,
  document.addEventListener('click',event=>{
    const route=event.target.closest('[data-wb-route]')?.dataset.wbRoute;
    if(route&&surface===dockSurfaces[route]&&!(route==='jiusera-assets'&&!$('directorAssetBack').hidden))return;
-   if(route)open(route);
+   if(route)open(route,{fromDock:Boolean(event.target.closest('.wb-dock [data-wb-route]'))});
  });
 
  function paint(next,{showCanvas=false}={}){

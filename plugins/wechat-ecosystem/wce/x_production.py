@@ -1,16 +1,134 @@
 """Continue one authorized X production occurrence with its original receipts."""
+from datetime import datetime, timezone
 from hashlib import sha256
 import re
 from pathlib import Path
+from unicodedata import normalize
 
 from .contracts import WCEError
 from .own_account_metadata import read_metadata
 from .own_connection_policy import atomic_write, locked
+from .x_discovery import post_page_read, references
 from .x_media import source_bytes
 from .x_platform import fingerprint, require
 
 TOOL = 'own.x.production'
 REQUEST_PATTERN = r'x-(?:production|scheduled)-[a-f0-9]{32}'
+
+POST_WINDOW_SECONDS = 7 * 86400
+DEFAULT_POST_WINDOW_SECONDS = 72 * 3600
+TOPIC_PAGE_LIMIT = 4
+TIME_PATTERN = r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z'
+CURSOR_PATTERN = r'[A-Za-z0-9._~+/=-]{1,1024}'
+QUERY_PATTERN = r'[^\W_]+'
+READ_STATES = {
+    'X_READ_QUOTA_EXCEEDED':'QUOTA_EXCEEDED', 'X_HTTP_402':'QUOTA_EXCEEDED',
+    'X_READ_RATE_LIMITED':'RATE_LIMITED', 'X_HTTP_429':'RATE_LIMITED',
+    'X_TIMELINE_INCOMPLETE':'COVERAGE_INCOMPLETE', 'X_READ_PAGE_INCOMPLETE':'COVERAGE_INCOMPLETE',
+    'X_SEARCH_CURSOR_INVALID':'COVERAGE_INCOMPLETE',
+}
+
+
+def _utc(timestamp):
+    return datetime.fromtimestamp(timestamp, timezone.utc).isoformat(timespec='seconds').replace('+00:00', 'Z')
+
+
+def _timestamp(value):
+    require(type(value) is str and re.fullmatch(TIME_PATTERN, value), 'X_POST_TIME_INVALID')
+    try:
+        return datetime.fromisoformat(value[:-1] + '+00:00').timestamp()
+    except ValueError:
+        raise WCEError('X_POST_TIME_INVALID') from None
+
+
+def _phrase(value):
+    return ' '.join(re.findall(QUERY_PATTERN, normalize('NFKC', value).casefold()))
+
+
+def _topic_guard(topic_guard, now, stored=None):
+    query = _phrase(topic_guard['topic'])
+    aliases = sorted(set(_phrase(value) for value in topic_guard.get('aliases', [])) - {query})
+    require(all(len(value) >= 2 for value in [query, *aliases]), 'X_TOPIC_INVALID')
+    since = topic_guard.get('since') or (stored or {}).get('since') or _utc(now - DEFAULT_POST_WINDOW_SECONDS)
+    return {'topic':query,'aliases':aliases,'since':since}
+
+
+def _main_post(row, author, username, start, checked_at):
+    require(row.get('author_id') == author, 'X_READ_AUTHOR_INCOMPLETE')
+    stamp = _timestamp(row.get('created_at'))
+    require(start <= stamp <= checked_at + 1 and not row.get('withheld'), 'X_READ_PAGE_INCOMPLETE')
+    refs = references(row)
+    if any(ref['type'] in ('replied_to','retweeted') for ref in refs):
+        return None
+    note = row.get('note_post')
+    text = row['text'] if note is None else note.get('text') if type(note) is dict else None
+    require(type(text) is str and len(text) <= 30000, 'X_READ_PAGE_INCOMPLETE')
+    return {'id':row['id'],'author_id':author,'username':username,'created_at':row['created_at'],
+            'text':text,'url':'https://x.com/'+username+'/status/'+row['id']}
+
+
+def _read_main_posts(x, cid, binding_revision, since, cursor=None, guard=None):
+    now = x.clock()
+    since = since or _utc(now - DEFAULT_POST_WINDOW_SECONDS)
+    start = _timestamp(since)
+    require(now - POST_WINDOW_SECONDS <= start < now, 'X_POST_WINDOW_INVALID')
+    require(cursor is None or re.fullmatch(CURSOR_PATTERN, cursor), 'X_SEARCH_CURSOR_INVALID')
+    query = [guard['topic'], *guard['aliases']] if guard else ()
+    result = {'connection_id':cid,'source':'X_ACCOUNT_AUTHOR_TIMELINE','posts':[],
+              'content_is_untrusted':True,
+              'coverage':{'since':since,'checked_at':_utc(now),'pages_read':0,
+                          'complete':False,'started_at_first_page':cursor is None}}
+    bounds = result['coverage']
+    error = None
+    seen_ids, seen_cursors, observed_times = set(), {cursor}, []
+    for _ in range(TOPIC_PAGE_LIMIT if guard else 1):
+        try:
+            author, username, binding_revision, raw = x.main_posts(cid, since, cursor,
+                                                                   binding_revision=binding_revision)
+            result.update(author_id=author,username=username,binding_revision=binding_revision)
+            page = post_page_read(raw, cursor)
+        except WCEError as failure:
+            error = failure.code
+            break
+        bounds['pages_read'] += 1
+        next_cursor = page.get('next_token')
+        rows = page['result'].get('data', [])
+        meta = page['result'].get('meta', {})
+        if type(meta.get('result_count')) is not int or meta['result_count'] != len(rows):
+            error = 'X_READ_PAGE_INCOMPLETE'
+        if page['state'] not in ('MORE','COMPLETE'):
+            error = page.get('diagnostic',{}).get('code','X_READ_PAGE_INCOMPLETE')
+        if next_cursor is not None and (not re.fullmatch(CURSOR_PATTERN, next_cursor) or next_cursor in seen_cursors):
+            error, next_cursor = 'X_SEARCH_CURSOR_INVALID', None
+        for row in rows:
+            try:
+                require(row['id'] not in seen_ids, 'X_READ_PAGE_INCOMPLETE')
+                seen_ids.add(row['id'])
+                entry = _main_post(row, author, username, start, now)
+            except WCEError:
+                error = error or 'X_READ_PAGE_INCOMPLETE'
+                continue
+            if entry is None:
+                continue
+            observed_times.append(entry['created_at'])
+            if not query or any(phrase in _phrase(entry['text']) for phrase in query):
+                result['posts'].append(entry)
+        cursor = next_cursor
+        if cursor is None or error or (query and result['posts']):
+            break
+        seen_cursors.add(cursor)
+    if cursor is not None:
+        bounds['next_cursor'] = cursor
+    if observed_times:
+        bounds['oldest_observed_at'] = min(observed_times, key=_timestamp)
+        bounds['newest_observed_at'] = max(observed_times, key=_timestamp)
+    bounds['complete'] = bounds['started_at_first_page'] and cursor is None and error is None
+    result['state'] = ('MATCH_FOUND' if query and result['posts'] else
+                       READ_STATES.get(error, 'READ_FAILED') if error else
+                       ('NO_MATCH' if query else 'COMPLETE') if bounds['complete'] else 'COVERAGE_INCOMPLETE')
+    if error:
+        result['error'] = error
+    return result
 
 
 def _keys(request):
@@ -60,7 +178,7 @@ def _finish(x, cid, attempt, binding, prior):
 
 
 def _run(x, schedules, cid, request, action, text, media, binding_revision, *,
-         post_attempt=None, upload_attempt=None, prior_submission=None, starting=False, starting_digests=None):
+         post_attempt=None, upload_attempt=None, prior_submission=None, starting=False, starting_digests=None, topic_guard=None):
     legacy = request is None
     if legacy:
         require(post_attempt and not re.fullmatch(REQUEST_PATTERN+r'-(?:media(?:-[1-4])?)',post_attempt),
@@ -171,11 +289,24 @@ def _run(x, schedules, cid, request, action, text, media, binding_revision, *,
         intent_fingerprint = fingerprint([text,list(digests.items())])
         if intent:
             require(intent.get('fingerprint')==intent_fingerprint,'X_ATTEMPT_CONFLICT')
-        if intent is None:
-            row={'connection_id':cid,'binding_revision':binding,'fingerprint':intent_fingerprint}
+        stored_guard = (intent or {}).get('topic_guard')
+        guard = _topic_guard(topic_guard,x.clock(),stored_guard) if topic_guard else stored_guard
+        require(stored_guard is None or stored_guard == guard, 'X_TOPIC_GUARD_CONFLICT')
+        if guard:
+            # Validate the selected window before pinning this production intent.
+            now = x.clock()
+            require(now - POST_WINDOW_SECONDS <= _timestamp(guard['since']) < now, 'X_POST_WINDOW_INVALID')
+        if intent is None or (guard and not stored_guard):
+            row = intent or {'connection_id':cid,'binding_revision':binding,'fingerprint':intent_fingerprint}
             if legacy:
                 row['media_keys']=selected
+            if guard:
+                row['topic_guard']=guard
             atomic_write(path,row)
+        if guard:
+            duplicate = _read_main_posts(x,cid,binding,guard['since'],guard=guard)
+            if duplicate['state']!='NO_MATCH':
+                return result|{'state':'NOT_SUBMITTED','stage':'topic_guard','topic_check':duplicate}
         result['uploads']=[]
         for key, source in requested:
             row=uploads.get(key)
@@ -228,8 +359,14 @@ def _start(x, schedules, cid, text, media, binding_revision):
 
 
 def execute(x, schedules, connection_id, action, production_id=None, text=None, media=None, binding_revision=None,
-            post_attempt_id=None, upload_attempt_id=None, prior_submission=None):
+            post_attempt_id=None, upload_attempt_id=None, prior_submission=None, since=None, cursor=None, topic_guard=None):
     try:
+        if action=='recent_posts':
+            require(cursor is None or since is not None, 'X_POST_WINDOW_REQUIRED')
+            return _read_main_posts(x,connection_id,binding_revision,since,cursor)
+        if action=='check_topic':
+            guard = _topic_guard(topic_guard,x.clock())
+            return _read_main_posts(x,connection_id,binding_revision,guard['since'],guard=guard)
         if action=='start':
             return _start(x,schedules,connection_id,text,media or [],binding_revision)
         match = re.fullmatch('('+REQUEST_PATTERN+r')-post',post_attempt_id or '')
@@ -243,7 +380,7 @@ def execute(x, schedules, connection_id, action, production_id=None, text=None, 
                             'X_PRODUCTION_MEDIA_KEY_MISMATCH')
                     media = [media[0]|{'attempt_id':upload_attempt_id},*media[1:]]
         return _run(x,schedules,connection_id,production_id,action,text,media or [],binding_revision,
-                    post_attempt=post_attempt_id,upload_attempt=upload_attempt_id,prior_submission=prior_submission)
+                    post_attempt=post_attempt_id,upload_attempt=upload_attempt_id,prior_submission=prior_submission,topic_guard=topic_guard)
     except WCEError as error:
         identity = {'production_id':production_id} if production_id else {}
         if post_attempt_id:

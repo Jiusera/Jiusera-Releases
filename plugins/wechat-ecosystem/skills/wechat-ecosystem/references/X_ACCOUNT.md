@@ -40,7 +40,7 @@
 
 本人点击“立即生产并发布”即委托当前聊天完成本轮一条新帖，不再逐项询问选题、图片和发帖许可。使用消息中的 connection_id 和启动请求ID，先原生核身份、读取 own.projects.read effective 及完整适用来源；按已保存的主题/选题/文案配图/其他偏好创作。未关联项目或可选字段为空时，Codex自主选择合适内容与表现，不强制关联开发AGENTS、不擅自改配置，不编造用户经历。需要公开事实时在制作中核官方依据；本轮需要配图时，用已具备的图像生成能力实际制作并查看新 PNG/JPEG，不能用占位图、旧成功稿或图片生成指令文本冒成品。
 
-在原授权聊天按需发现 `own.x.production`。使用已登记的原 `x-production-…`，或 `RUN_BEGIN` 返回的原 `x-scheduled-…` 作为 `production_id`，携带原 `connection_id`。已有稿件直接用 `action=publish` 接原正文 `text`；图片按原序传 `media:[{path:绝对路径}]`，已有原上传回执可传相应 `attempt_id`。一次自动接续上传、发帖和独立读回，无需用户逐次确认。已提交或未知用 `action=verify` 核原帖，`status` 只查本机。仅 `MATCHED` 返回经过当前核对的链接。保持原号、原稿和原请求；宿主禁写时停在原单。
+在原授权聊天按需发现 `own.x.production`。使用已登记的原 `x-production-…`，或 `RUN_BEGIN` 返回的原 `x-scheduled-…` 作为 `production_id`，携带原 `connection_id`。已有稿件直接用 `action=publish` 接原正文 `text`；图片按原序传 `media:[{path:绝对路径}]`，已有原上传回执可传相应 `attempt_id`。一次自动接续上传、发帖和独立读回，无需用户逐次确认。已提交或未知用 `action=verify` 核原帖，`status` 只查本机。仅 `MATCHED` 返回经过当前核对的链接。 查已知发帖任务与查重分开。无人值守发现不了独立查询工具时，从同一 `own.x.production` 用 `recent_posts` 读取本号作者时间线，或用 `check_topic` 按明确题名与别名比对。查重需要的原 `publish` 带 `topic_guard`，详 [定时执行](X_SCHEDULE.md)。保持原号、原稿和原请求；宿主禁写时停在原单。
 - 旧原单只有自定义发帖键/上传键时直接传 `post_attempt_id` 和 `upload_attempt_id`，仍然沿同一正文、图片和本号。只有原回合明确停在提交前，才可对无平台收据的旧原单以 `prior_submission=NOT_SUBMITTED` 接续。若先前结果未知，先用 `status` 和 `verify` 核原单；没有本机回执时保持待核。
 - 用户明确授权一个新的帖子而原来没有任何任务编号时，用 `action=start`，附明确本号、原文和图片绝对路径。插件先保存原任务号码；原动作重复沿同一号码。遇到本号已有未决原任务时，使用返回的原号继续查询。
 

@@ -75,7 +75,8 @@ class BoundAnalytics:
             raise WCEError('CONNECTION_QUEUE_EXPIRED')
         try:
             guard()
-            result = analytics.read(cid, arguments['days'], arguments.get('refresh', False), guard, deadline)
+            result = analytics.read(cid, arguments['days'], arguments.get('refresh', False), guard, deadline,
+                                    summary_only=arguments.get('summary_only', False))
             guard()
             return result | {'binding_revision': revision}
         finally:
@@ -215,11 +216,13 @@ class Analytics:
         self.clock = clock or (lambda: datetime.now(BEIJING))
         self.days = {}
 
-    def read(self, cid, days, refresh, guard, deadline):
+    def read(self, cid, days, refresh, guard, deadline, *, summary_only=False):
         current = self.clock().astimezone(BEIJING)
-        latest = current.date() - (DAY if current.hour >= 8 else 2*DAY)
+        latest_ready = current.date() - (DAY if current.hour >= 8 else 2*DAY)
+        latest = current.date() - DAY if summary_only else latest_ready
         first = latest - (days-1)*DAY
         dates = [first + index*DAY for index in range(days)]
+        ready_dates = [day for day in dates if day <= latest_ready]
         now = current.timestamp()
         fresh = time.monotonic()
         self.days = {key: value for key, value in self.days.items() if key[1] >= latest-29*DAY}
@@ -255,7 +258,7 @@ class Analytics:
                 body = json.dumps({'begin_date': batch[0].isoformat(), 'end_date': batch[-1].isoformat()}).encode('ascii')
                 response = self.sender.send(HTTPRequest('POST', path, {'Content-Type': 'application/json'}, body), left)
                 guard()
-                state, values, code = decode(kind, response, token.token, batch[0], batch[-1], latest)
+                state, values, code = decode(kind, response, token.token, batch[0], batch[-1], latest_ready)
                 ttl = 300 if state == 'READY' else 60
                 affected = batch
                 if state in {'PERMISSION', 'TIMEOUT', 'UNAVAILABLE'} or code == 61503:
@@ -282,18 +285,21 @@ class Analytics:
                         confirmed.append(day.isoformat())
                     if saved[5] is not None:
                         successful.append(saved[5])
-                    if saved[3] is not None:
+                    if saved[3] is not None and (not summary_only or saved[1] == 'READY'):
                         projection[day] = saved[3]
             if kind in {CONTENT, ARTICLE}:
                 coverage[kind] = {'confirmed_dates': confirmed, 'last_success_at': max(successful, default=None)}
             return projection
 
-        fans = fetch(FANS, dates)
-        totals = fetch(TOTAL, dates)
-        content_days = [day for day in dates if day >= CONTENT_START]
+        if summary_only and latest_ready < latest:
+            for kind in (FANS, TOTAL, CONTENT):
+                checks[kind] = [('DELAYED', None)]
+        fans = fetch(FANS, ready_dates)
+        totals = fetch(TOTAL, ready_dates)
+        content_days = [day for day in ready_dates if day >= CONTENT_START]
         content = fetch(CONTENT, content_days)
         published = [day for day in reversed(content_days) if content.get(day, {}).get('send_page_count', 0) > 0]
-        detail_days = sorted((published or list(reversed(content_days)))[:4])
+        detail_days = [] if summary_only else sorted((published or list(reversed(content_days)))[:4])
         if any(state == 'PERMISSION' for state, _ in checks.get(CONTENT, ())):
             detail_days = detail_days[-1:]
         detail = fetch(ARTICLE, detail_days)

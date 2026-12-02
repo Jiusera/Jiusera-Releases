@@ -1,7 +1,7 @@
 """Fixed, generation-bound WeChat maintenance operations for scanned accounts."""
 import base64
 import binascii
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 import re
 from urllib.error import HTTPError
@@ -70,6 +70,7 @@ SPEC = {'oneOf':[
         {'offset':{'type':'integer','minimum':0,'maximum':999999999},
          'count':{'type':'integer','minimum':1,'maximum':20}}),
     _action('overview'),
+    _action('overview', {'begin_date':statistics.DAY, 'end_date':statistics.DAY}),
     *operator.specs(_action, REF_SPEC, KEY, ACK),
     *(_action(action) for action in ('menu_current','menu_api','reader_tags','reply_config','service_accounts')),
     _action('publish_ordinary',PUBLISH,{'retry_from':REF_SPEC,'fallback_from':REF_SPEC}),
@@ -270,7 +271,7 @@ def _request(binding, linked, path, *, method='GET', data=None, headers=None, op
         'Accept':'application/json','Authorization':'Bearer '+bearer,
         'X-Jiusera-Grant-Generation':str(linked['generation']),**(headers or {})})
     network=opener or build_opener(_NoRedirect()).open
-    overview=method=='GET' and path=='/operations/overview'
+    overview=method=='GET' and path.partition('?')[0]=='/operations/overview'
     max_bytes=256*1024 if overview or path.startswith(('/operations/article-summary?','/operations/article-daily-readers?','/operations/article-daily-shares?','/operations/article-account-summary?')) else MAX_REPLY
     # The site can return 1,000 catalogue rows or 100 selected reader profiles in one bounded read.
     if method=='GET' and path.partition('?')[0] in {
@@ -462,7 +463,18 @@ def _execute(binding,linked,args,opener=None):
         return base|{'state':HTTP_FAILURES.get(status,'WECHAT_READ_UNAVAILABLE'),
                      **({'error_code':code} if type(code) is int and 0<=code<1000000 else {})}
     if action=='overview':
-        status,value=_request(binding,linked,'/operations/overview',opener=opener)
+        path='/operations/overview'
+        if 'begin_date' in args:
+            try:
+                begin,end=(date.fromisoformat(args[key]) for key in ('begin_date','end_date'))
+            except ValueError:
+                return base|{'state':'INVALID_DATE_RANGE'}
+            if not 1<=(end-begin).days+1<=7 or end>=datetime.now(statistics.CST).date():
+                return base|{'state':'INVALID_DATE_RANGE'}
+            path+='?'+urlencode({'begin_date':begin.isoformat(),'end_date':end.isoformat()})
+        status,value=_request(binding,linked,path,opener=opener)
+        if status==400 and 'begin_date' in args:
+            return base|{'state':'INVALID_DATE_RANGE'}
         if status!=200 or value.get('state')!='OBSERVED' or value.get('generation')!=linked['generation']:
             return base|_statistics_read_failure(status,value)
         return base|_overview(value)
@@ -645,6 +657,7 @@ def _publication(linked,args,http,value):
 
 def _article_summary(items):
     from datetime import date, timedelta
+    from .publication_wire import article_url_supported
     from .wechat_engagement import STATS_METRICS
 
     if items and all('article_stat_ref' not in item for item in items):
@@ -679,6 +692,9 @@ def _article_summary(items):
                 metrics[name]=point
             latest={'stat_date':stamp,'metrics':metrics}
         row={'date':pub_day,'article_stat_ref':ref,'index':index,'title':title,'latest':latest}
+        url=item.get('content_url')
+        if article_url_supported(url):
+            row['content_url']=url
         if rows.setdefault(ref,row)!=row:
             return None
     return list(rows.values()),True
@@ -698,7 +714,7 @@ def _overview(value):
     def section(raw):
         if type(raw) is not dict:
             return {'state':'UPSTREAM_FAILED'}
-        fields=('date','total','count','fetched_at','latest_observed_date','pending','links_pending',
+        fields=('date','total','count','fetched_at','latest_observed_date','pending','links_pending','errcode',
                 'result_unknown','acknowledged','received','matched')
         result={'state':raw.get('state') if raw.get('state') in allowed_states else 'UPSTREAM_FAILED'}
         for field in fields:

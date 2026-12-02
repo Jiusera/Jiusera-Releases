@@ -333,6 +333,15 @@ class XHTTP:
         return self.request('GET', '/2/users/' + identifier(user_id) + '/tweets', token=token, query=query,
                             user_post_read=user_post_read)
 
+    def main_posts(self, token, user_id, start_time, cursor=None):
+        query = {'max_results': 25, 'start_time': start_time, 'exclude': 'replies,retweets',
+                 'post.fields': 'id,text,created_at,note_post,withheld',
+                 'expansions': 'author_id,referenced_posts'}
+        if cursor:
+            query['pagination_token'] = cursor
+        return self.request('GET', '/2/users/' + identifier(user_id) + '/tweets', token=token,
+                            query=query, user_post_read=True)
+
     def post(self, token, post_id, *, user_post_read=False, include_note=False):
         query = self.post_query()
         query['expansions'] += ',referenced_posts'

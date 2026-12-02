@@ -118,14 +118,23 @@ def x_production_descriptor():
     sources={'media':{'type':'array','minItems':1,'maxItems':4,'items':item}}
     publish={'action':{'type':'string','const':'publish'},'text':dict(TEXT,minLength=0)}
     read={'action':{'type':'string','enum':['status','verify']}}
+    timestamp={'type':'string','pattern':'^'+x_production.TIME_PATTERN+'$'}
+    phrase={'type':'string','minLength':2,'maxLength':160}
+    topic_guard={'topic_guard':schema({'topic':phrase}, {'since':timestamp,
+                'aliases':{'type':'array','maxItems':4,'items':phrase}})}
+    recent={'connection_id':CID,'action':{'type':'string','const':'recent_posts'}}
+    topic={'connection_id':CID,'action':{'type':'string','const':'check_topic'}}
     previous={'prior_submission':{'type':'string','enum':['NOT_SUBMITTED','UNKNOWN']}}
     return {'name':x_production.TOOL,'title':'自动接续并发布原 X 稿',
-            'description':'Run one authorized X post for its already selected account. For existing work use production_id, or the exact original post_attempt_id and upload_attempt_id, even older keys. status reads local and verify checks only the original post. publish uses the exact original text and original media paths or attempt IDs. For legacy keys use prior_submission=NOT_SUBMITTED only when the prior turn was confirmed to stop before X submitted; unknown remains read-only. For a clearly authorized new post with no original IDs use start with connection_id, text and original media paths. The product stores the request before any X writes. Respect all host denials.',
+            'description':'Run one authorized X post for its already selected account. For existing work use production_id, or the exact original post_attempt_id and upload_attempt_id, even older keys. status reads local and verify checks only the original post. publish uses the exact original text and original media paths or attempt IDs. For legacy keys use prior_submission=NOT_SUBMITTED only when the prior turn was confirmed to stop before X submitted; unknown remains read-only. For a clearly authorized new post with no original IDs use start with connection_id, text and original media paths. The product stores the request before any X writes. For manual or API posts by this bound account use recent_posts, never the home feed: a cursor continuation needs the same coverage.since. If the task calls for prior-topic duplicate checks, use check_topic with topic_guard {topic, aliases?, since?}; this checks literal phrases in at most four pages of main posts (default 72h, up to 7 days). Only NO_MATCH is clear for that window and those phrases, never a historical or semantic guarantee. For an authorized publish that requires this check, pass the same topic_guard on the original production_id. The product pins it and checks again before any upload or post. MATCH_FOUND, COVERAGE_INCOMPLETE, READ_FAILED, QUOTA_EXCEEDED and RATE_LIMITED preserve the original request. Never fall back to unguarded publication if the check is inconclusive. Respect all host denials.',
             'inputSchema':{'type':'object','oneOf':[
+                schema(recent,BOUND_WRITE|{'since':timestamp,
+                    'cursor':{'type':'string','pattern':'^'+x_production.CURSOR_PATTERN+'$'}}),
+                schema(topic|topic_guard,BOUND_WRITE),
                 schema(production|read,BOUND_WRITE),
                 schema(old|read,BOUND_WRITE|{'upload_attempt_id':ID}),
-                schema(production|publish,BOUND_WRITE|sources|previous),
-                schema(old|publish,BOUND_WRITE|sources|previous|{'upload_attempt_id':ID}),
+                schema(production|publish,BOUND_WRITE|sources|previous|topic_guard),
+                schema(old|publish,BOUND_WRITE|sources|previous|topic_guard|{'upload_attempt_id':ID}),
                 schema({'connection_id':CID,'action':{'type':'string','const':'start'},'text':dict(TEXT,minLength=0)},
                        BOUND_WRITE|sources)]},
             'annotations':{'readOnlyHint':False,'destructiveHint':False,'idempotentHint':True,'openWorldHint':True}}

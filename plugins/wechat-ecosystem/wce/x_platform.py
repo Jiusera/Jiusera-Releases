@@ -565,6 +565,16 @@ class XPlatform:
                 return {'connection_id': cid, 'source': 'X_API'} | single_post_read(result, post_id)
             return {'connection_id': cid, 'source': 'X_API', 'result': result}
 
+    def main_posts(self, cid, start_time, cursor=None, *, binding_revision=None):
+        with locked(self.root / 'connection.lock'):
+            snapshot = self._load()
+            account = self._connection(cid, snapshot, binding_revision=binding_revision)
+            owner = identifier(account['profile']['id'])
+            require(cid == 'x-' + owner, 'X_IDENTITY_CHANGED')
+            require({'users.read', 'tweet.read'} <= set(account['scope']), 'X_READ_PERMISSION_DENIED')
+            raw = self.api.main_posts(self._access(snapshot, cid), owner, start_time, cursor)
+            return owner, account['profile']['username'], self._binding_revision(account), raw
+
     def _home_feed_path(self,cid):
         return self.root / ('home-feed-' + fingerprint(cid) + '.json')
 

@@ -466,7 +466,8 @@ class AccountService:
                     self.guard(deadline)
                 return self.analytics.read(arguments['connection_id'], arguments['days'],
                                            arguments.get('refresh', False), guard,
-                                           min(deadline, time.monotonic()+48))
+                                           min(deadline, time.monotonic()+48),
+                                           summary_only=arguments.get('summary_only', False))
             if name == 'own.drafts.inventory':
                 from .current_draft_inventory import execute
                 return execute(self, arguments, deadline, cancel_guard)

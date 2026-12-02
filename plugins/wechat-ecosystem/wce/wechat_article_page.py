@@ -70,6 +70,17 @@ STYLE = r'''
 
 SCRIPT = r'''
 function wechatPublishedArticleId(value){return typeof value==='string'&&/^[A-Za-z0-9_+./=-]{1,512}$/.test(value);}
+function wechatPublishedURL(value){
+  if(typeof value!=='string'||value.length>4096||/[\s\\]/.test(value)||
+     !/^https?:\/\/mp\.weixin\.qq\.com(?::(?:80|443))?\/s(?:[/?#]|$)/.test(value))return null;
+  try{
+    const target=new URL(value);
+    if(!['http:','https:'].includes(target.protocol)||target.hostname!=='mp.weixin.qq.com'
+      ||target.username||target.password||target.port||!/^\/s(?:\/[A-Za-z0-9_-]+)?$/.test(target.pathname)
+      ||(target.hash&&target.hash!=='#rd'))return null;
+    return value;
+  }catch(_){return null;}
+}
 function OAWechatArticles(call,openLink,back,accountStatus,bindContext){
  const $=id=>document.getElementById(id),ui=globalThis.OAUI,make=tag=>document.createElement(tag);
  const page=$('wechatArticlesPage'),columns=$('wechatArticleColumns'),detail=$('wechatArticleDetail'),reader=$('wechatArticlesReader');
@@ -128,17 +139,7 @@ function OAWechatArticles(call,openLink,back,accountStatus,bindContext){
      return target.hostname==='mp.weixin.qq.com'&&/^\/s(?:\/|$)/.test(target.pathname)?target.href:null;
    }catch(_){return null;}
  }
- function publicationLink(value){
-   if(typeof value!=='string'||value.length>4096||/[\s\\]/.test(value)||
-      !/^https?:\/\/mp\.weixin\.qq\.com(?::(?:80|443))?\/s(?:[/?#]|$)/.test(value))return null;
-   try{
-     const target=new URL(value);
-     if(!['http:','https:'].includes(target.protocol)||target.hostname!=='mp.weixin.qq.com'
-       ||target.username||target.password||target.port||!/^\/s(?:\/[A-Za-z0-9_-]+)?$/.test(target.pathname)
-       ||(target.hash&&target.hash!=='#rd'))return null;
-     return value;
-   }catch(_){return null;}
- }
+
  function previewImage(url){return link(typeof url==='string'&&url.startsWith('http:')?'https:'+url.slice(5):url,true);}
  function cover(url,alt){
    const src=previewImage(url);if(!src)return null;
@@ -236,7 +237,7 @@ function OAWechatArticles(call,openLink,back,accountStatus,bindContext){
    try{
      if(!managed&&index!==null){
        const result=await allContent('own.wechat.content',cid,{action:'read_published',article_id:id,index:index+1});
-       if(current()){status('');show(result.article?.title||ui.format('已发表作品'),result.content,publicationLink(result.article?.url),false,result.article);}
+       if(current()){status('');show(result.article?.title||ui.format('已发表作品'),result.content,wechatPublishedURL(result.article?.url),false,result.article);}
        return;
      }
      if(!managed){listBack();return;}
@@ -246,7 +247,7 @@ function OAWechatArticles(call,openLink,back,accountStatus,bindContext){
      const render=article=>{
        if(!current())return;
        if(article.deleted){reader.replaceChildren();status('微信已删除此篇文章');return;}
-       status('');show(article.title,article.content,publicationLink(article.url),false,article);
+       status('');show(article.title,article.content,wechatPublishedURL(article.url),false,article);
      };
      if(index!==null&&group.articles[index])render(group.articles[index]);
      else{
@@ -309,7 +310,7 @@ function OAWechatArticles(call,openLink,back,accountStatus,bindContext){
          };
          const render=article=>{
            if(article.deleted){status('微信已删除此篇文章');return;}
-           show(article.title||ui.format('已发表作品'),article.content,publicationLink(article.url),false,article);
+           show(article.title||ui.format('已发表作品'),article.content,wechatPublishedURL(article.url),false,article);
          };
          const cards=group.articles||[{title:ui.format('查看已发表图文组')}];
          cards.forEach((article,index)=>renderListItem(pane,{
@@ -335,7 +336,7 @@ function OAWechatArticles(call,openLink,back,accountStatus,bindContext){
            title:article.title||ui.format('已发表作品'),timestamp:group.update_time,image:article.thumb_url,
            position:i,total:articles.length,load:async valid=>{
              const observed=await allContent('own.wechat.content',cid,{action:'read_published',article_id:group.article_id,index:i+1});
-             if(valid())show(article.title,observed.content,publicationLink(article.url),false,observed.article||article);
+             if(valid())show(article.title,observed.content,wechatPublishedURL(article.url),false,observed.article||article);
            },
          }));
        }
@@ -505,7 +506,7 @@ function OAWechatArticles(call,openLink,back,accountStatus,bindContext){
      actions.querySelector('[data-oa-publication-links]')?.remove();
      const links=make('div');links.dataset.oaPublicationLinks='';
      for(const [index,url] of (result.article_urls||[]).entries()){
-       const official=publicationLink(url);
+       const official=wechatPublishedURL(url);
        if(official)links.append(button(ui.format('微信原文 {0}',[index+1]),()=>void openLink(official)));
      }
      if(links.childElementCount)actions.append(links);

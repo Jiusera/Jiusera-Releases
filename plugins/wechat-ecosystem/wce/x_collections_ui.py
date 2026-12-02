@@ -34,13 +34,13 @@ function OAXCollections({current,call,authorize,ui}){
  const viewer=make('a','打开直播观看页');viewer.target='_blank';viewer.rel='noopener noreferrer';viewer.hidden=true;
  const results=make('ul');results.hidden=true;results.style.overflowWrap='anywhere';
  const lookup=make('div');lookup.className='oa-x-recovery oa-x-collection-receipt';
- const attempt=make('input','','text');attempt.pattern='[A-Za-z0-9_\-]{1,128}';attempt.maxLength=128;
+ const attempt=make('input','','text');attempt.pattern='(?:[A-Za-z0-9_]|-){1,128}';attempt.maxLength=128;
  attempt.required=true;ui.attr(attempt,'aria-label','操作原任务 ID');ui.attr(attempt,'placeholder','操作原任务 ID');
  const check=make('button','查询本地回执','button');
  const verify=make('button','向 X 核对原对象','button');
  lookup.append(attempt,check,verify);form.append(operation,settingsHint,inputs,confirmation,submit,grant);
  section.append(title,owner,form,lookup,status,viewer,results);
- let scope='',serial=0,busy=false;
+ let scope='',serial=0,busy=false,preparedFollow=null;
  const accountKey=row=>row?JSON.stringify([row.connection_id,row.binding_revision]):'';
  const last=row=>'jiusera-x-collection-attempt-v1:'+row.connection_id;
  const labels={tweet_id:'帖子 ID',tweet_ids:'帖子 ID 列表（逗号分隔）',folder_id:'收藏文件夹 ID',
@@ -117,6 +117,7 @@ function OAXCollections({current,call,authorize,ui}){
  formOptions.live_chat_option=formOptions.chat_option;
  const fields=new Map();
  function draw(){
+   preparedFollow=null;
    const [,required,optional]=specs[operation.value];inputs.replaceChildren();fields.clear();
    const live=operation.value.endsWith('_live_schedule')||operation.value.endsWith('_live_source')||
       operation.value.endsWith('_live_broadcast')||operation.value==='start_scheduled_live'||operation.value.endsWith('_live_chat_message')||operation.value==='set_media_metadata'||operation.value==='set_chat_privacy';
@@ -280,6 +281,26 @@ function OAXCollections({current,call,authorize,ui}){
    if(row)ui.set(owner,'当前账号 @{0}',row.username||row.account_id);
    controls();
  }
+ function prepareFollow(target,showTools){
+   const row=current();
+   if(busy||!row||typeof target?.id!=='string'||!/^[1-9][0-9]{0,18}$/.test(target.id)||
+       target.id===row.account_id||typeof target.username!=='string'||!/^[A-Za-z0-9_]{1,15}$/.test(target.username))return false;
+   const origin=accountKey(row);
+   if(!showTools()||busy||accountKey(current())!==origin)return false;
+   refresh();
+   operation.value='follow_user';draw();
+   const field=fields.get('user_id');field.value=target.id;field.readOnly=true;
+   preparedFollow={origin,id:target.id};
+   ui.set(confirmText,'确认以 @{0} 关注 @{1}（ID {2}）',row.username||row.account_id,target.username,target.id);
+   ui.set(status,'');viewer.hidden=true;viewer.removeAttribute('href');showItems();
+   queueMicrotask(()=>{
+     if(fields.get('user_id')===field&&accountKey(current())===origin){
+       confirm.scrollIntoView({block:'center'});
+       confirm.focus({preventScroll:true});
+     }
+   });
+   return true;
+ }
  function readFields(){
    const out={};
    for(const [key,input] of fields){
@@ -306,6 +327,8 @@ function OAXCollections({current,call,authorize,ui}){
    const row=current(),id=accountKey(row);
    if(!row||busy)return;
    if(action==='submit'&&(!confirm.checked||need()||!form.reportValidity()))return;
+   if(action==='submit'&&preparedFollow&&(id!==preparedFollow.origin||operation.value!=='follow_user'||
+       fields.get('user_id')?.value!==preparedFollow.id))return;
    if(action!=='submit'&&!attempt.reportValidity())return;
    const currentAttempt=action==='submit'?'x-collection-'+crypto.randomUUID():attempt.value;
    const input=action==='submit'?readFields():null;
@@ -331,6 +354,15 @@ function OAXCollections({current,call,authorize,ui}){
      const states={MATCHED:'独立读回匹配',NOT_VISIBLE:'原对象目前不可见',NO_PROVIDER_ID:'缺少可信的原对象 ID',
        DIFFERENT:'原对象当前状态不同',UNVERIFIED:'现有读回不足以确认'};
      let outcome=messages[result.state]||result.state;
+     if(result.operation==='follow_user'){
+       const checked=result.readback?.state;
+       if(checked==='MATCHED')outcome=ui.format('当前已关注');
+       else if(checked==='DIFFERENT')outcome=ui.format('当前未关注');
+       else if(checked)outcome=ui.format('当前关注状态待核对');
+       else if(result.state==='SUCCEEDED'&&result.result?.following===true&&result.result.pending_follow===false)
+         outcome=ui.format('已关注');
+       if(result.input?.user_id)outcome=ui.format('目标 ID {0} 的关注回执 · {1}',[result.input.user_id,outcome]);
+     }
      if(result.state==='SUCCEEDED'&&result.result?.dm_event_id)outcome='X 已接受发送 · 原私信事件 '+result.result.dm_event_id;
      if(result.state==='SUCCEEDED'&&result.operation==='delete_dm_event')outcome='X 已接受从本号删除私信';
      if(result.state==='REJECTED'&&result.result?.failed_ids?.length)outcome='本批收藏全部失败';
@@ -416,6 +448,7 @@ function OAXCollections({current,call,authorize,ui}){
  form.onsubmit=e=>{e.preventDefault();if(e.isTrusted)void invoke('submit');};
  check.onclick=e=>{if(e.isTrusted)void invoke('status');};verify.onclick=e=>{if(e.isTrusted)void invoke('verify');};
  grant.onclick=e=>{const row=current(),missing=need();if(e.isTrusted&&missing&&row)void authorize(row,missing);};
- return {section,refresh,reset,choose(name){if(specs[name]){operation.value=name;draw();operation.focus();}}};
+ return {section,refresh,reset,prepareFollow,get busy(){return busy;},
+   choose(name){if(specs[name]){operation.value=name;draw();operation.focus();}}};
 }
 '''.replace('__X_OPTIONS__', OPTIONS).replace('__NOTE_TAGS__',json.dumps(NOTE_TAGS)).replace('__X_STREAM_ENDPOINTS__',json.dumps(STREAM_ENDPOINTS)).replace('__X_REGIONS__', json.dumps(SOURCE_REGIONS))
