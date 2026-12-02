@@ -1,10 +1,12 @@
-# X 运营配置与创作 Skill
+# X 本号内容偏好
 
-在 X 平台设置的“X 运营配置与创作 Skill”选择真实目标账号。可新建空白、加载 JSON、按四个分类编辑、预览完整方法、保存并应用本号、下载配置或 Skill。导入只填写待保存草稿；核对目标及变更后保存才生效。保存不启用定时、不发表、不自动互动。原项目、AGENTS、选用 Skills 和五项补充偏好仍保留。
+账号设置展示本号正在生效的非空偏好。普通对话里的持续要求，例如“这个号以后用短句，配现场照片”，由 Codex 更新。只用于这篇帖子或这期栏目的要求不保存。
 
-格式为 `openahoy.x-operating`，`schema_version:1`，`platform:x`；不接受公众号八字段配置冒充 X 配置。随包 `configurations/x/blank.json`、`example.json` 是空白和虚构通用示例，`account_name` 留空，在页面加载时绑定当前显示名。个人配置导出保留实际显示名，其他账号名称不符时拒绝误写。未知版本/额外字段/重复JSON键/秘密/错误时区或时刻拒绝；配置不是凭据或授权载体。未知保存查询原 `operation_id`，版本冲突保留当前填写并读取最新版本后再决定保存。
+先确认实际账号，用 `own.x.configuration action=read` 读取该 `connection_id` 的配置与绑定版本。按用户明确提出的字段调用 `action=update`，传同号、读回的 `binding_revision`、`expected_revision`、稳定的 `operation_id`（`project-` 加 32 个十六进制字符）及非空 `changes`。未提及的值、项目关联、Skills 和其他账号保留。短句对应 `changes.positioning.voice`，现场照片按用户本意对应 `changes.images.subject` 或 `style`。无目标唯一证据时先核同号，不能从页面浏览位置猜账号。
 
-## 可填写内容
+保存后重新用 `own.x.configuration read` 比对同号和配置指纹再向用户汇报。不要展示内部操作编号。版本冲突先读新值，再核原用户要求；不明结果沿同一操作查回。设置偏好不发表、不调整排期或授权。
+
+## 存储字段
 
 - `profile.positioning`：topics、readers、language、background、allowed、excluded、voice、facts，均为字符串。主题和语言任用户选择；背景不等于亲历。
 - `profile.growth`：methods 字符串数组（多选可组合），reason、custom、cta 字符串。说明希望吸引谁、为何值得关注、如何开场和邀请行动；自定义方式完整保留。不承诺增长，不由此执行点赞/回复等互动。

@@ -116,6 +116,11 @@ STYLE = r'''
   transform:var(--wb-card-projection) translateZ(var(--wb-card-depth,0px));
   transition:transform 135ms ease-out
  }
+ #wbModelGrid .wb-model-card[data-card-press-rest]::after,
+ #wbModelGrid .wb-model-card[data-card-press-rest]>.wb-model-face,
+ #wbModelGrid .wb-model-card[data-card-press-rest] :is(.wb-model-tile,.wb-model-link)>span{
+  transform:none;transition:none
+ }
  #wbModelGrid .wb-model-card[data-card-hover] .wb-model-tile-top{--wb-card-depth:25px}
  #wbModelGrid .wb-model-card[data-card-hover] .wb-model-tile-main{--wb-card-depth:21px}
  #wbModelGrid .wb-model-card[data-card-hover] :is(.wb-model-tile-foot,.wb-model-link>span){--wb-card-depth:4px}

@@ -94,6 +94,15 @@ HOME_HTML = """<style>
 </section>"""
 
 HTML = '''<style>
+.oa-management.oa-native.oa-x-workspace:has(#xOverview:not([hidden])) .oa-content{
+ padding:calc(var(--wb-top) - 7px) max(50px,2.2vw) var(--wb-dock,64px) clamp(12px,2.2vw,32px)
+}
+body.oa-management.oa-native.oa-x-workspace:has(#xOverview:not([hidden])) #nativeWorkspace:not([hidden]){
+ width:100%;margin-inline:0
+}
+.oa-x-workspace:has(#xOverview:not([hidden])) #nativeWorkspace>.oa-account-header{
+ width:min(100%,1100px);margin-inline:auto;padding-inline:4px;box-sizing:border-box
+}
 #xOverview{--wx-summary-rule:color-mix(in srgb,var(--ink) 14%,transparent);
  min-width:0;width:min(100%,1100px);margin-inline:auto;box-sizing:border-box;padding:4px 4px 21px}
 #xOverview:not([hidden]){display:grid;gap:17px}
@@ -114,6 +123,7 @@ HTML = '''<style>
 #xPlatformOverviewBack[aria-current="page"]{color:var(--wb-active);font-weight:700}
 #xPlatformOverviewBack .oa-platform-label{justify-content:center}
 @media(max-width:699px){
+ .oa-management.oa-native.oa-x-workspace:has(#xOverview:not([hidden])) .oa-content{padding-inline:8px 36px}
  #xPlatformOverviewBack:not([hidden]){flex-direction:column;gap:0}
  #xPlatformOverviewBack .oa-x-overview-return{font-size:10px}
 }
@@ -166,13 +176,13 @@ HTML = '''<style>
 <p id="xAppBearerState" class="help" role="status"></p>
 </form></section>
 <section aria-label="X 内容生产与发布" class="oa-x-production"><h3>内容生产与发布</h3>
-<p id="xProductionAccount" class="help">选择已绑定的 X 账号。</p>
+<p id="xProductionAccount" class="help" hidden>选择已绑定的 X 账号。</p>
 <div id="xProductionPreferences" class="oa-x-production-preferences"></div>
 <p id="xProductionConfigStatus" class="help" role="status"></p>
-<div class="actions"><button id="xProduceNow" class="primary" disabled>立即生产并发布</button><button id="xProductionResult" hidden>查看原任务结果</button><button id="xProductionSchedule" disabled>配置定时生产发布</button><button id="xProductionEdit">编辑内容配置</button></div>
+<div class="actions"><button id="xProduceNow" class="primary" disabled>立即生产并发布</button><button id="xProductionResult" hidden>查看原任务结果</button><button id="xProductionSchedule" disabled>配置定时生产发布</button><button id="xProductionEdit">查看生效偏好</button></div>
 <p id="xProductionStatus" class="notice" role="status">一次启动由当前 Codex 完成新文字、新配图、公开发布及真实链接读回。</p>
 <section id="xProductionResume" hidden><h3 class="oa-content-heading">接续原 X 请求</h3>
- <dl><dt>X 账号</dt><dd><span id="xResumeAccount"></span> <code id="xResumeConnection"></code></dd>
+ <dl hidden><dt>X 账号</dt><dd><span id="xResumeAccount"></span> <code id="xResumeConnection"></code></dd>
  <dt>原上传 ID</dt><dd><code id="xResumeUpload"></code></dd>
  <dt>原发帖 ID</dt><dd><code id="xResumePost"></code></dd></dl>
  <p class="help">从本号原生入口查询并接续原稿。需要时可复制原请求信息。</p>

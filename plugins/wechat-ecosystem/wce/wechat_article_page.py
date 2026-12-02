@@ -69,7 +69,8 @@ STYLE = r'''
 '''
 
 SCRIPT = r'''
-function OAWechatArticles(call,openLink,back,accountStatus){
+function wechatPublishedArticleId(value){return typeof value==='string'&&/^[A-Za-z0-9_+./=-]{1,512}$/.test(value);}
+function OAWechatArticles(call,openLink,back,accountStatus,bindContext){
  const $=id=>document.getElementById(id),ui=globalThis.OAUI,make=tag=>document.createElement(tag);
  const page=$('wechatArticlesPage'),columns=$('wechatArticleColumns'),detail=$('wechatArticleDetail'),reader=$('wechatArticlesReader');
  const status=(text,...args)=>ui.set($('wechatArticlesStatus'),text,...args);
@@ -125,6 +126,17 @@ function OAWechatArticles(call,openLink,back,accountStatus){
      if(target.protocol!=='https:'||target.username||target.password||target.port)return null;
      if(image)return ['mmbiz.qpic.cn','mmbiz.qlogo.cn'].includes(target.hostname)?target.href:null;
      return target.hostname==='mp.weixin.qq.com'&&/^\/s(?:\/|$)/.test(target.pathname)?target.href:null;
+   }catch(_){return null;}
+ }
+ function publicationLink(value){
+   if(typeof value!=='string'||value.length>4096||/[\s\\]/.test(value)||
+      !/^https?:\/\/mp\.weixin\.qq\.com(?::(?:80|443))?\/s(?:[/?#]|$)/.test(value))return null;
+   try{
+     const target=new URL(value);
+     if(!['http:','https:'].includes(target.protocol)||target.hostname!=='mp.weixin.qq.com'
+       ||target.username||target.password||target.port||!/^\/s(?:\/[A-Za-z0-9_-]+)?$/.test(target.pathname)
+       ||(target.hash&&target.hash!=='#rd'))return null;
+     return value;
    }catch(_){return null;}
  }
  function previewImage(url){return link(typeof url==='string'&&url.startsWith('http:')?'https:'+url.slice(5):url,true);}
@@ -216,7 +228,7 @@ function OAWechatArticles(call,openLink,back,accountStatus){
    official.onclick=()=>void openLink(url).catch(()=>status('当前宿主无法打开链接'));
  }
  async function openPublished(id,index,managed){
-   if(!row)return;
+   if(!row||!wechatPublishedArticleId(id))return;
    const cid=row.connection_id,issued=++detailRun;
    const current=()=>issued===detailRun&&row?.connection_id===cid;
    focusOrigin=null;activeState=null;detail.hidden=false;columns.hidden=true;
@@ -224,7 +236,7 @@ function OAWechatArticles(call,openLink,back,accountStatus){
    try{
      if(!managed&&index!==null){
        const result=await allContent('own.wechat.content',cid,{action:'read_published',article_id:id,index:index+1});
-       if(current()){status('');show(result.article?.title||ui.format('已发表作品'),result.content,link(result.article?.url),false,result.article);}
+       if(current()){status('');show(result.article?.title||ui.format('已发表作品'),result.content,publicationLink(result.article?.url),false,result.article);}
        return;
      }
      if(!managed){listBack();return;}
@@ -234,7 +246,7 @@ function OAWechatArticles(call,openLink,back,accountStatus){
      const render=article=>{
        if(!current())return;
        if(article.deleted){reader.replaceChildren();status('微信已删除此篇文章');return;}
-       status('');show(article.title,article.content,link(article.url),false,article);
+       status('');show(article.title,article.content,publicationLink(article.url),false,article);
      };
      if(index!==null&&group.articles[index])render(group.articles[index]);
      else{
@@ -252,6 +264,10 @@ function OAWechatArticles(call,openLink,back,accountStatus){
       catch(error){if(nav===detailRun)status('文章未能读取，请返回列表重试。');}
    });
    card.className='wx-article-card';
+   bindContext?.(card,card,()=>[
+     {label:ui.format('查看文章'),run:card.onclick},
+     ...(link(url)?[{label:ui.format('打开微信原文'),run:()=>void openLink(link(url)).catch(()=>status('无法打开微信原文。'))}]:[])
+   ]);
    const thumb=cover(image,'');
    const caption=make('span'),heading=make('strong'),meta=make('small');
    heading.textContent=title;caption.append(heading);
@@ -293,7 +309,7 @@ function OAWechatArticles(call,openLink,back,accountStatus){
          };
          const render=article=>{
            if(article.deleted){status('微信已删除此篇文章');return;}
-           show(article.title||ui.format('已发表作品'),article.content,link(article.url),false,article);
+           show(article.title||ui.format('已发表作品'),article.content,publicationLink(article.url),false,article);
          };
          const cards=group.articles||[{title:ui.format('查看已发表图文组')}];
          cards.forEach((article,index)=>renderListItem(pane,{
@@ -319,7 +335,7 @@ function OAWechatArticles(call,openLink,back,accountStatus){
            title:article.title||ui.format('已发表作品'),timestamp:group.update_time,image:article.thumb_url,
            position:i,total:articles.length,load:async valid=>{
              const observed=await allContent('own.wechat.content',cid,{action:'read_published',article_id:group.article_id,index:i+1});
-             if(valid())show(article.title,observed.content,link(article.url),false,observed.article||article);
+             if(valid())show(article.title,observed.content,publicationLink(article.url),false,observed.article||article);
            },
          }));
        }
@@ -489,7 +505,7 @@ function OAWechatArticles(call,openLink,back,accountStatus){
      actions.querySelector('[data-oa-publication-links]')?.remove();
      const links=make('div');links.dataset.oaPublicationLinks='';
      for(const [index,url] of (result.article_urls||[]).entries()){
-       const official=link(url);
+       const official=publicationLink(url);
        if(official)links.append(button(ui.format('微信原文 {0}',[index+1]),()=>void openLink(official)));
      }
      if(links.childElementCount)actions.append(links);

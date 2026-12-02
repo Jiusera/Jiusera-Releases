@@ -5,7 +5,7 @@ from .contracts import WCEError
 from .tools import schema
 from .project_context import ProjectStore, FIELDS, PLATFORMS, require, text
 from .x_operating_config import OperatingConfig
-from . import x_production
+from . import x_operating_config, x_production
 
 SYNC, READ, UI = 'own.projects.sync', 'own.projects.read', 'wce.ui.projects.action'
 INITIALIZE = 'own.projects.initialize'
@@ -150,7 +150,7 @@ class ProjectContextRouter:
         self.inner._inline_probe_meta = value
 
     def list_tools(self):
-        return self.inner.list_tools() + descriptors() + [x_production_descriptor()]
+        return self.inner.list_tools() + descriptors() + [x_production_descriptor(), x_operating_config.descriptor()]
 
     def _scope(self, args):
         platform, cid = args['platform_id'], args['connection_id']
@@ -165,6 +165,8 @@ class ProjectContextRouter:
                 raise WCEError('PROJECT_ACCOUNT_MISMATCH')
 
     def call(self, name, args):
+        if name==x_operating_config.TOOL:
+            return x_operating_config.call(self.inner.x,self.projects,args)
         if name==x_production.TOOL:
             from .prepared_contracts import strict_validate
             strict_validate(args,x_production_descriptor()['inputSchema'])

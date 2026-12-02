@@ -143,7 +143,22 @@ function wechatHomeCoverURL(value){
  }catch(_){}
  return '';
 }
-function OAWechatAccountHome(tool,readAnalytics,readAudience,go,published){
+function wechatStatisticsFailure(value){
+ const state=value?.state||value?.code||value?.error;
+ if(state==='WECHAT_REJECTED'&&[48001,50001].includes(value?.error_code))return 'WORKSPACE_ACCESS_DENIED';
+ return ['WORKSPACE_ACCESS_DENIED','WORKSPACE_AUTH_REQUIRED','READ_UNAVAILABLE','RATE_LIMITED','GRANT_CHANGED',
+  'DELAYED','NOT_COVERED','UPSTREAM_FAILED','WECHAT_REJECTED','WECHAT_AUTHORIZED_DRAFTS_NOT_GRANTED'].includes(state)
+  ?state:'WECHAT_READ_UNAVAILABLE';
+}
+function wechatStatisticsMessage(reason){
+ return ({WORKSPACE_ACCESS_DENIED:'本号缺少此项统计权限。',WORKSPACE_AUTH_REQUIRED:'扫码授权需重新核实。',
+   WECHAT_AUTHORIZED_DRAFTS_NOT_GRANTED:'本号缺少此项统计权限。',
+   READ_UNAVAILABLE:'此连接的受管站统计入口不可用。',RATE_LIMITED:'微信读取受限，请稍后刷新。',
+   GRANT_CHANGED:'账号授权已变化，请刷新后查看。',DELAYED:'微信统计尚未就绪。',
+   NOT_COVERED:'这段日期没有可用统计。',WECHAT_REJECTED:'微信拒绝了此项统计读取。'
+ })[reason]||'统计暂时无法读取。';
+}
+function OAWechatAccountHome(tool,readAnalytics,readAudience,go,published,bindContext){
  const get=id=>document.getElementById(id),ui=OAUI,make=tag=>document.createElement(tag);
  const section=get('wechatAccountHome'),stats=get('wxHomeMetrics'),recent=get('wxHomeRecent');
  let current=null,identity=null,epoch=0,audienceEpoch=0,audienceTimer=0;
@@ -181,9 +196,12 @@ function OAWechatAccountHome(tool,readAnalytics,readAudience,go,published){
      const reply=await tool('own.wechat.authorized_write',{action:'overview',connection_id:row.connection_id});
      data=reply?.structuredContent;
      if(reply?.isError||data?.connection_id!==row.connection_id||data?.grant_generation!==grant.generation||
-       data.state!=='OBSERVED')throw Error('unavailable');
+       data.state!=='OBSERVED'){
+       if(isCurrent())received('wxHomeStatsState',wechatStatisticsMessage(wechatStatisticsFailure(data)));
+       return;
+     }
    }catch(_){
-     if(isCurrent())received('wxHomeStatsState','当前扫码链路尚未提供本号统计。');
+     if(isCurrent())received('wxHomeStatsState',wechatStatisticsMessage());
      return;
    }
    if(!isCurrent())return;
@@ -206,18 +224,43 @@ function OAWechatAccountHome(tool,readAnalytics,readAudience,go,published){
      }
    }
    get('wxHomeTodo').replaceChildren(...notes);
-   const range=current?.requested,stamp=Math.max(0,...[current?.readers,current?.articles].map(value=>value?.fetched_at||0));
+   const range=current?.requested,prior=previous?.requested;
+   if(!current?.articles&&!current?.readers){received('wxHomeStatsState',wechatStatisticsMessage());return;}
+   let daily=null,dailyReason='';
+   if(range?.begin_date&&range?.end_date&&grant.permissions?.includes(7)){
+     try{
+       const reply=await tool('own.wechat.authorized_write',{action:'article_account_summary',connection_id:row.connection_id,
+         begin_date:prior?.begin_date||range.begin_date,end_date:range.end_date});
+       daily=reply?.structuredContent;
+       if(reply?.isError||daily?.connection_id!==row.connection_id||daily?.grant_generation!==grant.generation||
+          daily.state!=='OBSERVED'||!Array.isArray(daily.items)){
+         dailyReason=wechatStatisticsFailure(daily);daily=null;
+       }else if(daily.delayed===true)dailyReason='DELAYED';
+     }catch(_){daily=null;dailyReason='WECHAT_READ_UNAVAILABLE';}
+   }else if(!grant.permissions?.includes(7))dailyReason='WORKSPACE_ACCESS_DENIED';
+   if(!isCurrent())return;
+   const sum=(window,field)=>{
+     if(!window||!daily||daily.delayed===true||Date.parse(window.end_date)-Date.parse(window.begin_date)!==6*86400000)return null;
+     const days=daily.items.filter(item=>item.date>=window.begin_date&&item.date<=window.end_date);
+     return new Set(days.map(item=>item.date)).size===7?measurement(days,[field]):null;
+   };
+   const stamp=Math.max(0,...[current.readers,current.articles,daily].map(value=>value?.fetched_at||0));
    if(range?.begin_date&&range?.end_date)received('wxHomeRange',stamp?'统计区间 {0} · 查询于 {1}':'统计区间 {0}',
      range.begin_date+' – '+range.end_date,date(stamp));
-   if(!current?.articles&&!current?.readers){received('wxHomeStatsState','当前扫码链路尚未提供本号统计。');return;}
-   metric('发表篇数',count(current.articles),count(previous?.articles));
-   metric('日阅读人次合计',null,null);
-   metric('日分享人次合计',null,null);
-   metric('净增关注',net(current.readers),net(previous?.readers));
+   const readings=[['发表篇数',sum(range,'send_page_count')??count(current.articles),
+       sum(prior,'send_page_count')??count(previous?.articles)],
+     ['日阅读人次合计',sum(range,'read_user'),sum(prior,'read_user')],
+     ['日分享人次合计',sum(range,'share_user'),sum(prior,'share_user')],
+     ['净增关注',net(current.readers),net(previous?.readers)]];
+   for(const values of readings)metric(...values);
    const status=[current.articles?.state,current.readers?.state,...(current.articles?.days||[]).map(item=>item.state)];
-   received('wxHomeStatsState',status.includes('UNAUTHORIZED')?'部分统计接口权限不足。':
-     status.includes('DELAYED')?'微信统计尚未就绪。':
-     status.includes('UPSTREAM_FAILED')?'部分统计暂时无法读取。':'部分指标缺少完整日期。');
+   const statusNotes=new Set();
+   if(status.includes('UNAUTHORIZED'))statusNotes.add('部分统计接口权限不足。');
+   if(status.includes('DELAYED')||dailyReason==='DELAYED')statusNotes.add('微信统计尚未就绪。');
+   if(status.includes('UPSTREAM_FAILED'))statusNotes.add('部分统计暂时无法读取。');
+   if(dailyReason&&dailyReason!=='DELAYED')statusNotes.add(wechatStatisticsMessage(dailyReason));
+   if(!statusNotes.size&&readings.some(([,value])=>value===null))statusNotes.add('部分指标缺少完整日期。');
+   received('wxHomeStatsState',Array.from(statusNotes).join(' '));
    stats.hidden=false;
  }
  async function statistics(row,isCurrent,refresh){
@@ -262,7 +305,7 @@ function OAWechatAccountHome(tool,readAnalytics,readAudience,go,published){
      if(!isCurrent())return;
      const value=reply?.structuredContent;
      if(reply?.isError||!Array.isArray(value?.items)||value.error_code!==undefined||managed&&value.state!=='OBSERVED')throw Error('load');
-     const items=value.items.filter(group=>typeof group.article_id==='string'&&/^[A-Za-z0-9_-]{1,256}$/.test(group.article_id));
+     const items=value.items.filter(group=>wechatPublishedArticleId(group.article_id));
      received('wxHomeRecentState',items.length?'':value.items.length?'近期发表详情暂不可读。':'本号暂无已发表文章。');
      // Platform order is authoritative. A group update time is not its publication time.
      for(const group of items.slice(0,3)){
@@ -306,6 +349,10 @@ function OAWechatAccountHome(tool,readAnalytics,readAudience,go,published){
          image.src=source;cover.append(image);lead.append(cover);
        }
        lead.append(copy);row.append(lead);
+       bindContext?.(row,title,()=>[
+         {label:ui.format('查看文章'),run:open(primary?0:null)},
+         ...(entries?.length>1?[{label:ui.format('查看已发表图文组'),run:open(null)}]:[])
+       ]);
        recent.append(row);
      }
    }catch(_){if(isCurrent())received('wxHomeRecentState','近期发表暂时无法读取。');}
@@ -355,15 +402,18 @@ function OAWechatAccountHome(tool,readAnalytics,readAudience,go,published){
    void readAudience(row,force).then(value=>{
      if(!applies())return;
      const counter=get('wxHomeAudience');
-     if(!value){
+     if(!Number.isSafeInteger(value?.total)){
        if(counter.dataset.observed===undefined)received('wxHomeAudience','粉丝数暂不可用');
        counter.dataset.unavailable='';
-       received('wxHomeAudienceStamp','');
+       received('wxHomeAudienceStamp',wechatStatisticsMessage(value?.reason));
        return;
      }
      counter.removeAttribute('data-unavailable');
      paintAudience(counter,value);
-     received('wxHomeAudienceStamp',value.stale?'上次成功读取 {0} · 当前暂不可读':'数据截至 {0}',date(value.asOf/1000));
+     if(value.asOf&&value.stale)received('wxHomeAudienceStamp','上次成功读取 {0} · {1}',date(value.asOf/1000),ui.message(wechatStatisticsMessage(value.reason)));
+     else if(value.asOf)received('wxHomeAudienceStamp','数据截至 {0}',date(value.asOf/1000));
+     else if(value.stale)received('wxHomeAudienceStamp','上次统计时间未返回 · {0}',ui.message(wechatStatisticsMessage(value.reason)));
+     else received('wxHomeAudienceStamp','微信未返回统计时间');
    }).catch(()=>{}).finally(()=>{
      if(applies())audienceTimer=setTimeout(()=>refreshAudience(true),60000);
    });

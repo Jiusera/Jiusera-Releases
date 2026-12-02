@@ -166,7 +166,7 @@ UI_SPEC = {'oneOf': [schema({'operation': {'type': 'string', 'const': op},
     ('SETUP_BEGIN', schema({}, {'connection_id': CID})),
     ('SETUP_READ', schema({'panel_key': SETUP_KEY}, {'connection_id': CID})),
     ('SETUP_CANCEL', schema({'panel_key': SETUP_KEY})),
-    ('HOME_LOCAL_POSTS', schema(APP_BEARER_TARGET)),
+    ('HOME_LOCAL_POSTS', schema(APP_BEARER_TARGET,{'after_receipt_revision':{'type':'string','pattern':'^[0-9]{1,24}$'}})),
     ('HOME_LOCAL_OVERVIEW', schema({})),
     ('CAPABILITY_EVIDENCE', schema(APP_BEARER_TARGET,{'verify_profile':{'type':'boolean','const':True},
                                              'check_application':{'type':'boolean','const':True}})),
@@ -329,7 +329,7 @@ class XPlatformRouter:
             if op == 'HOME_LOCAL_OVERVIEW':
                 return self.x.home_local_overview()
             if op == 'HOME_LOCAL_POSTS':
-                return self.x.home_local_posts(a['connection_id'],a['binding_revision'])
+                return self.x.home_local_posts(a['connection_id'],a['binding_revision'],a.get('after_receipt_revision'))
             if op.startswith('APP_BEARER_'):
                 return self.x.app_access.panel(op, **a)
             if op == 'BILLING':

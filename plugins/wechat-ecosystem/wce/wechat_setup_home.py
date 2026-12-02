@@ -41,10 +41,10 @@ def html(*,templates):
     return f'''
 <section id="wechatSetupHome" aria-labelledby="wechatSetupHeading">
  <div class="wx-setup-heading">
-  <div><h2 id="wechatSetupHeading">公众号配置</h2><p id="wechatSetupAccount"></p></div>
-  <button type="button" class="primary" id="wechatSetupCodex">和 Codex 调整</button>
+  <div><h2 id="wechatSetupHeading">公众号配置</h2><p id="wechatSetupAccount" hidden></p></div>
+  <button type="button" class="primary" id="wechatSetupCodex" hidden>和 Codex 调整</button>
  </div>
- <p class="wx-setup-intro">平时和 Codex 说清楚栏目、节奏、文风或回复口径。明确以后都这么做时，它会更新这个公众号的运营偏好。</p>
+ <p class="wx-setup-intro" hidden>平时和 Codex 说清楚栏目、节奏、文风或回复口径。明确以后都这么做时，它会更新这个公众号的运营偏好。</p>
  <nav hidden id="wechatDeskEntryPoints" class="wx-desk-entrypoints" aria-label="公众号运营">
   <button type="button" data-wechat-desk="monitor">数据监控</button>
   <button type="button" data-wechat-desk="profile">资料与渠道</button>
@@ -52,14 +52,12 @@ def html(*,templates):
  </nav>
  <div class="wx-setup-summary">
   <h3>当前生效</h3><p id="wechatSetupCurrent" aria-live="polite">选择公众号后读取配置。</p>
-  <div class="actions"><button id="wechatSetupHistory" type="button" aria-controls="wechatSetupChanges" aria-expanded="false">查看最近更改</button>
+  <div class="actions" hidden><button id="wechatSetupHistory" type="button" aria-controls="wechatSetupChanges" aria-expanded="false">查看最近更改</button>
    <button id="wechatSetupFiles" type="button">配置文件</button>
    <button id="wechatSetupReload" type="button">重新读取</button></div>
-  <details id="wechatEffectiveRules" hidden>
-   <summary>查看生效的生产规则</summary>
-   <dl id="wechatEffectiveRuleValues"></dl>
-   <button type="button" id="wechatEffectiveRuleEdit" data-wechat-manual="position">修改生产规则</button>
-  </details>
+  <div id="wechatEffectiveRules" hidden>
+   <dl id="wechatEffectiveRuleValues" class="oa-effective-preferences"></dl>
+  </div>
   <p id="wechatSetupChanges" role="status" hidden></p>
  </div>
  <section id="r10Box" class="wx-audience-setting" aria-labelledby="r10Title">
@@ -108,7 +106,7 @@ def html(*,templates):
   </div>
   <p id="wxAudienceNote" role="status" aria-live="polite"></p>
  </section>
- <div class="wx-setup-features">
+ <div class="wx-setup-features" hidden>
   <article class="wx-setup-feature wx-setup-profile">
    <div class="wx-setup-art wx-setup-layout" aria-hidden="true"><i></i><i></i><i></i></div>
    <div class="wx-setup-feature-copy">
@@ -129,6 +127,8 @@ def script():
 
 
 STYLE=r'''
+#wechatSetupHome [hidden],#wechatManualIndex [hidden]{display:none!important}
+#wechatSetupCurrent:empty{display:none}
 #wechatSetupHome{display:grid;gap:12px;max-inline-size:1140px;flex:none}
 .wx-setup-heading{display:flex;align-items:center;gap:16px;justify-content:flex-start}
 .wx-setup-heading h2,.wx-setup-feature h3,#wechatSetupChanges{grid-column:1/-1}
@@ -679,40 +679,29 @@ function OAWechatSetup(rules,templates,host,selectAdvanced){
    if(cid!==identity){
      identity=cid;sequence++;busy=false;status('');
      $('wechatSetupChanges').hidden=true;$('wechatSetupHistory').setAttribute('aria-expanded','false');
-     $('wechatEffectiveRules').open=false;
    }
    $('wechatSetupAccount').textContent=picked?.name||'';
    const snapshot=rules.compactSummary(cid);
-   if(snapshot){
-     const names={audience_topics:'内容定位',voice:'表达',author:'作者'};
-     const values=Object.entries(names).map(([field,label])=>{
-       const text=snapshot.combined[field]?.split(String.fromCharCode(10))[0]?.trim();
-       return text?[ui.message(label),' '+text.slice(0,70)]:null;
-     }).filter(Boolean).map(([label,text])=>ui.format(label.key)+text);
-     const configured=Object.values(snapshot.combined).filter(value=>value.trim()).length;
-     ui.set($('wechatSetupCurrent'),configured?'{0}':'尚未设置创作偏好',
-       [...values,ui.format('已配置 {0} 项',[configured])].join(' · '));
-   }else ui.set($('wechatSetupCurrent'),cid?'当前配置等待读取':'选择公众号后读取配置。');
    const details=$('wechatEffectiveRules'),values=$('wechatEffectiveRuleValues');
-   details.hidden=!snapshot;
+   const labels={audience_topics:'选题与受众',author:'署名',voice:'文风',image_preferences:'配图',
+     visual_layout:'版式',content_qa:'内容要求',delivery_publication:'交付偏好',additional_notes:'其他偏好',
+     columns:'栏目',cadence:'更新节奏',engagement_reply:'互动口径',goals_metrics:'运营目标',broadcast_grouping:'组稿'};
    values.replaceChildren();
    if(snapshot){
-     const labels={audience_topics:'选题与受众',author:'作者署名',voice:'文风与结构',
-       image_preferences:'图源与图片内容',visual_layout:'视觉与版式',broadcast_grouping:'群推组稿策略'};
-     const sources={account:'本号覆盖',global:'平台默认','legacy-editor':'本号旧编辑偏好',default:'未设置'};
      for(const [field,label] of Object.entries(labels)){
-       const name=document.createElement('dt'),value=document.createElement('dd');
+       const value=(snapshot.combined[field]||'').trim();
+       if(!value)continue;
+       const name=document.createElement('dt'),description=document.createElement('dd');
        name.dataset.field=field;ui.set(name,label);
-       const text=snapshot.combined[field]||'';
-       const visible=field==='broadcast_grouping'?ui.format(text==='full_eight'?'满八篇时组稿':'不启用满八篇组稿',[]):
-         text.trim().replace(/\s+/g,' ');
-       const compact=Array.from(visible);
-       const origin=sources[snapshot.effective[field]?.source]||'未设置';
-       ui.raw(value,[compact.slice(0,100).join('')+(compact.length>100?'…':''),ui.format(origin,[])].filter(Boolean).join(' · '));
-       values.append(name,value);
+       const text=field==='broadcast_grouping'&&value==='full_eight'?ui.format('满八篇时组稿'):value;
+       const chars=Array.from(text);
+       description.textContent=chars.slice(0,140).join('')+(chars.length>140?'…':'');
+       values.append(name,description);
      }
-     $('wechatEffectiveRuleEdit').disabled=busy||snapshot.pending;
    }
+   details.hidden=!values.children.length;
+   ui.set($('wechatSetupCurrent'),values.children.length?'':snapshot?
+     '还没有为这个号设定内容偏好，可以在对话里告诉 Codex。':cid?'正在读取本号偏好…':'选择公众号后读取配置。');
    for(const id of ['wechatSetupHistory','wechatSetupFiles','wechatSetupCodex','wechatSetupReload','wechatFeatureStarter','wechatFeatureTemplate','wechatFeaturePreview']){
      const button=$(id);
      if(button)button.disabled=!ready||busy||(id!=='wechatFeaturePreview'&&!cid)||(id==='wechatSetupFiles'&&!snapshot);

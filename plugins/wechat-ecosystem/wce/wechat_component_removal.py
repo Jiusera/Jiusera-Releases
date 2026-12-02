@@ -2,11 +2,35 @@
 from hashlib import sha256
 
 from .contracts import WCEError
-from .own_connection_policy import locked
-from .own_connection_registry import container
+from .own_connection_policy import atomic_write, locked, read_registry, resolve
+from .own_connection_registry import container, local_removal_path, locally_removed
 from .project_context_protocol import DISCONNECT, SPECS, validate
+from .service import digest
 
 GENERATION = 'expected_grant_generation'
+LEGACY = 'legacy_local_only'
+
+
+def remove_legacy(registry, args):
+    from .own_bootstrap_security import path_check
+
+    cid, appid, revision = (args[name] for name in ('connection_id', 'account_id', 'binding_revision'))
+    with locked(registry.parent / 'connections.lock'):
+        entry = read_registry(registry).get('entries', {}).get(cid)
+        if not entry or entry['appid'] != appid or digest(entry) != revision:
+            raise WCEError('PROJECT_ACCOUNT_MISMATCH')
+        fingerprint = entry['policy_digest']
+        if not locally_removed(registry, cid, fingerprint):
+            try:
+                resolve(cid, registry, active=False, readonly=True)
+            except (WCEError, OSError, EOFError):
+                pass
+            else:
+                raise WCEError('PROJECT_ACCOUNT_MISMATCH')
+            atomic_write(local_removal_path(registry, cid, fingerprint),
+                         {'schema': 1, 'connection_id': cid, 'policy_digest': fingerprint},
+                         expected_parent=path_check(registry.parent, True))
+    return {'state': 'DISCONNECTED', 'connection_id': cid, 'remote_revocation': 'NOT_REQUESTED'}
 
 
 def _direct_rows(inner, appid, cid):
@@ -32,8 +56,12 @@ def _direct_rows(inner, appid, cid):
 
 def disconnect(binding, inner, args):
     from .wechat_component_binding import ACTIVE, _cid
-    base = {key: value for key, value in args.items() if key != GENERATION}
+    base = {key: value for key, value in args.items() if key not in (GENERATION, LEGACY)}
     validate(base, SPECS[DISCONNECT])
+    if LEGACY in args:
+        if args[LEGACY] is not True or GENERATION in args:
+            raise WCEError('PROJECT_ACCOUNT_MISMATCH')
+        return remove_legacy(binding.registry, base)
     generation = args.get(GENERATION)
     if GENERATION in args and (type(generation) is not int or not 0 < generation < 2**53):
         raise WCEError('PROJECT_ACCOUNT_MISMATCH')

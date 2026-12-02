@@ -177,6 +177,52 @@ async function json(url, options) {
   return response.json();
 }
 
+function bindSongMenuHold(list) {
+  let hold, consumed;
+  function cancel() {
+    hold = null;
+  }
+  list.addEventListener("pointerdown", event => {
+    cancel();
+    consumed = null;
+    if (event.pointerType !== "touch" || !event.isPrimary) return;
+    const card = event.target.closest(".song-card");
+    const more = card?.querySelector(".song-more");
+    if (!more || more.contains(event.target)) return;
+    hold = { x: event.clientX, y: event.clientY, time: event.timeStamp, card, more };
+  });
+  list.addEventListener("pointermove", event => {
+    if (hold && Math.hypot(event.clientX - hold.x, event.clientY - hold.y) > 8) cancel();
+  });
+  // An auto popover opened before this release is light-dismissed by the same touch.
+  list.addEventListener("pointerup", event => {
+    if (hold && (hold.nativeMenu || event.timeStamp - hold.time >= 550)
+        && hold.card.contains(event.target) && hold.more.getClientRects().length) {
+      consumed = hold.card;
+      hold.more.click();
+    }
+    cancel();
+  });
+  for (const name of ["pointercancel", "scroll"]) list.addEventListener(name, cancel, true);
+  list.addEventListener("touchend", event => {
+    if (event.cancelable && consumed?.contains(event.target)) event.preventDefault();
+  }, { passive: false });
+  list.addEventListener("contextmenu", event => {
+    if (hold?.card.contains(event.target) || consumed?.contains(event.target)) {
+      if (hold) hold.nativeMenu = true;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+  }, true);
+  list.addEventListener("click", event => {
+    if (event.isTrusted && event.detail && consumed?.contains(event.target)) {
+      consumed = null;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+  }, true);
+}
+
 class Studio extends HTMLElement {
   connectedCallback() {
     const root = this.attachShadow({ mode: "open" });
@@ -192,6 +238,7 @@ class Studio extends HTMLElement {
       root.getElementById("songs").addEventListener("scroll", this.songCardMotion.clear, { passive: true });
     }
     this.$ = id => root.getElementById(id);
+    if (this.cardContext) bindSongMenuHold(this.$("song-list"));
     const savedScale = read("timeline-scale", null);
     this.selectedRulerScale = rulerScales.some(([key]) => key === savedScale) ? savedScale : null;
     this.rulerButtons = Array.from(this.$("ruler-scales").querySelectorAll("button"));
@@ -349,6 +396,7 @@ class Studio extends HTMLElement {
   }
 
   disconnectedCallback() {
+    this.cardContext?.closeWithin(this.$("song-list"));
     this.songCardMotion?.dispose();
     this.load?.abort();
     this.timelineSelection.dispose();
@@ -467,13 +515,17 @@ class Studio extends HTMLElement {
       this.$("songs-close").focus();
       if (this.project) void this.refreshCatalog();
     }
-    if (!open) this.songCardMotion?.clear();
+    if (!open) {
+      this.songCardMotion?.clear();
+      this.cardContext?.closeWithin(this.$("song-list"));
+    }
     if (!open && previous && restore) button.focus();
   }
 
   async change(projectId, songId, versionId, userSelected = false) {
     if (this.switching) return;
     this.switching = true;
+    this.cardContext?.closeWithin(this.$("song-list"));
     this.$("master-aac-player").pause();
     this.stopAndRemember();
     if (!await this.save()) {
@@ -754,6 +806,7 @@ class Studio extends HTMLElement {
 
   renderSongCards() {
     const list = this.$("song-list");
+    this.cardContext?.closeWithin(list);
     const focus = this.shadowRoot.activeElement;
     const focusSong = focus?.closest(".song-card")?.dataset.song;
     const focusControl = focus?.dataset.cardControl;
@@ -849,6 +902,27 @@ class Studio extends HTMLElement {
       };
       card.append(adopt);
     }
+    if (this.cardContext) {
+      const more = document.createElement("button");
+      more.type = "button";
+      more.className = "song-more";
+      more.dataset.cardControl = "more";
+      more.setAttribute("aria-label", song.name + " · 更多操作");
+      more.setAttribute("aria-haspopup", "menu");
+      more.textContent = "⋯";
+      card.append(more);
+      this.cardContext.bind(card, select, () => {
+        if (this.switching) return [];
+        const items = [{ label: "打开歌曲 · " + song.name, run: () => select.click() }];
+        const canAudition = !current || this.canPlayAudio || version.mastered || this.imw.enabled();
+        if (!cover.disabled && !this.startup && canAudition) {
+          items.push({ label: cover.title, run: () => cover.click() });
+        }
+        const adopt = card.querySelector(".adopt-take");
+        if (adopt && !this.adopting) items.push({ label: adopt.textContent, run: () => adopt.click() });
+        return items;
+      }, more);
+    }
     return card;
   }
 
@@ -861,6 +935,7 @@ class Studio extends HTMLElement {
       const state = button.disabled ? "音频不可用" : playing ? "暂停试听" : warm ? "正在准备试听" : "试听";
       const label = state + " " + button.dataset.label;
       if (button.title === label) continue;
+      this.cardContext?.closeWithin(card);
       button.title = label;
       button.setAttribute("aria-label", label);
       button.setAttribute("aria-pressed", String(Boolean(playing)));
@@ -2146,7 +2221,7 @@ globalThis.OAStudio = {
     studio.homeFeature = null;
     studio.transport.deactivate();
   },
-  open(container, call, selection, feature) {
+  open(container, call, selection, feature, navigation) {
     connectStudio(call);
     const homeFeature = feature ? { key: feature, selection } : null;
     const mounted = container.querySelector("lus-studio");
@@ -2160,6 +2235,7 @@ globalThis.OAStudio = {
       return;
     }
     const studio = document.createElement("lus-studio");
+    studio.cardContext = navigation?.cardContext;
     studio.homeTarget = selection;
     studio.homeFeature = homeFeature;
     studio.dataset.decodeRate = "48000";

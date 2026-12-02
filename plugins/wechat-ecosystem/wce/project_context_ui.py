@@ -117,7 +117,7 @@ const OAProjectContext=(()=>{
   const row=productionTarget();ui.set($('xProductionAccount'),row?'目标账号：{0}':'选择已绑定的 X 账号后启动。',row?(row.presentation?.display_name||row.connection_id)+(row.username?' · @'+row.username:''):'');
   $('xProductionPreferences').replaceChildren();
   const cfg=productionEffective?.x_configuration?.configuration?.profile;
-  for(const [title,value]of [['关注主题',cfg?.positioning.topics||productionEffective?.settings?.preferences?.topics],['目标读者',cfg?.positioning.readers],['文案与配图',cfg?.positioning.voice||productionEffective?.settings?.preferences?.writing],['运营配置',cfg?cfg.columns.length+' 个栏目 · '+cfg.growth.methods.join('、'):productionEffective?.settings?.preferences?.notes]]){
+  for(const [title,value]of [['选题',cfg?.positioning.topics||productionEffective?.settings?.preferences?.topics],['目标读者',cfg?.positioning.readers],['文案与配图',cfg?.positioning.voice||productionEffective?.settings?.preferences?.writing],['运营配置',cfg?cfg.columns.length+' 个栏目 · '+cfg.growth.methods.join('、'):productionEffective?.settings?.preferences?.notes]]){
    const p=document.createElement('p'),label=document.createElement('strong');ui.set(label,title);p.append(label,value?document.createTextNode(value):ui.label('未设置 · 由 Codex 自主创作'));$('xProductionPreferences').append(p);
   }
   $('xProductionConfigStatus').textContent=productionConfigError||(!row?'无需填写 API Key。':productionEffective?(productionEffective.inherited_from==='account'?'本号配置':'继承平台默认')+' · '+(productionEffective.project?.name||'未关联项目，沿用默认方法')+' · 规则来源：'+productionEffective.sources.map(s=>s.name).join('、'):'正在读取已保存的本号内容配置…');
@@ -249,7 +249,6 @@ const OAProjectContext=(()=>{
    if(!request||finishedProduction(request)||request.cid!==row.connection_id)return;
    void openOriginal(productionIDs(request),request.id);
   });
-  $('xProductionEdit').addEventListener('click',()=>{$('xOperatingPanel').scrollIntoView({block:'nearest'});});
   $('projectLink').addEventListener('click',async()=>{if(!message||!ready||linkState!=='NOT_SENT')return;linkState='SENDING';buttons();try{await message('请将当前聊天实际工作区的 AGENTS.md 与项目 Skills 关联到 Jiusera。使用 own.projects.read catalog 读取版本，再用 own.projects.sync 登记本聊天真实 project_root 与明确可用的 Skills；不从插件 cwd 猜路径、不扫描其他聊天或历史目录。不修改原文件、账号、权限、调度或发帖。登记后告知我已关联的项目，我会在页面选择应用范围。');linkState='SENT';say('关联请求已发到当前聊天；登记完成后点击本页刷新。');}catch(error){linkState='UNKNOWN';say('宿主未确认关联请求，请先查看当前聊天，避免重复发送。',true);}finally{buttons();}});
   $('projectInitialize').addEventListener('click',async()=>{
    if(!message||!ready||initialization.state!=='NOT_SENT')return;
@@ -258,7 +257,7 @@ const OAProjectContext=(()=>{
     initialization.state='SENT';$('projectInitializationStatus').textContent='初始化请求已交给当前 Codex，尚未确认文件落盘；完成后点击刷新核对实际项目来源。';
    }catch(error){initialization.state='UNKNOWN';$('projectInitializationStatus').textContent='宿主未确认初始化请求，请先查看当前聊天；本页不会重复发送。';}finally{buttons();}
   });
-  buttons();return {setReady(value,canMessage){ready=value;scheduleUI.ready(value,canMessage);operatingUI.ready(value);if(!canMessage)message=null;if(ready){void loadProduction();if(active)load();}buttons();},target:changeTarget,activate(){active=true;load();},deactivate(){active=false;epoch++;clearPreview();if(ready)void loadProduction();},dispose(){scheduleUI.dispose();operatingUI.dispose();closed=true;active=false;epoch++;productionEpoch++;clearPreview();ready=false;buttons();}};
+  buttons();return {setReady(value,canMessage){ready=value;scheduleUI.ready(value,canMessage);operatingUI.ready(value);if(!canMessage)message=null;if(ready){void loadProduction();if(active)load();}buttons();},target:changeTarget,showXSummary(value){operatingUI.shown(value);},activate(){active=true;load();},deactivate(){active=false;epoch++;clearPreview();if(ready)void loadProduction();},dispose(){scheduleUI.dispose();operatingUI.dispose();closed=true;active=false;epoch++;productionEpoch++;clearPreview();ready=false;buttons();}};
  }};
 })();
 '''

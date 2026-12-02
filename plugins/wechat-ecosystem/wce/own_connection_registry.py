@@ -179,7 +179,25 @@ def revocation_path(policy):
     return policy.root / ('connection-revoked-' + policy.fingerprint + '.json')
 
 
+def local_removal_path(registry, connection_id, policy_digest):
+    key = digest({'connection_id': connection_id, 'policy_digest': policy_digest})
+    path = registry_path() if registry is None else Path(registry)
+    return path.parent / ('connection-removed-' + key + '.json')
+
+
+def locally_removed(registry, connection_id, policy_digest):
+    value = read_optional(local_removal_path(registry, connection_id, policy_digest))
+    if value is None:
+        return False
+    if value != {'schema': 1, 'connection_id': connection_id, 'policy_digest': policy_digest}:
+        raise WCEError('CONNECTION_REVOCATION_INVALID')
+    return True
+
+
 def revoked(policy):
+    registry = policy.value.get('registry_path')
+    if registry and locally_removed(registry, policy.data['connection_id'], policy.fingerprint):
+        return True
     value = read_optional(revocation_path(policy))
     if value is None:
         return False

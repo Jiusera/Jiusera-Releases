@@ -384,6 +384,7 @@ def native_page_body(logo, platform_settings, *, x_home_html="", capability_html
 <p id="accountRecoveryTarget"></p>
 <p id="accountRecoveryReason"></p>
 <div class="actions"><button id="accountRecoveryClose" type="button" autofocus>关闭</button>
+<button id="accountRecoveryRemove" type="button" hidden>移除此旧账号</button>
 <button id="accountRecoveryAsk" type="button" class="primary" hidden>在 macOS 中确认恢复</button></div>
 <p id="accountRecoveryStatus" role="status"></p>
 </dialog>

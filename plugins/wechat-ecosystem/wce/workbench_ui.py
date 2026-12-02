@@ -891,7 +891,7 @@ function OAWorkbenchDockDisclosure(trigger,options,focusOption){
  return {show};
 }
 
-function OAWorkbench({open, readAnalytics, readActivity, openActivity, openLink, accountName, platformName, platformDirectoryIcon}){
+function OAWorkbench({open, readAnalytics, readActivity, openActivity, openLink, accountName, platformName, platformDirectoryIcon, bindCardContext}){
  const $=id=>document.getElementById(id),body=document.body,home=$('wbBrand');
  const dock=document.querySelector('.wb-dock');
  const side=$('wbSideActions'),sideTool=$('wbSideTool'),boardRefresh=$('openAhoyBoardRefresh');
@@ -1307,6 +1307,7 @@ function OAWorkbench({open, readAnalytics, readActivity, openActivity, openLink,
      const link=newElement('button','打开原文');link.type='button';link.className='jh-work-action';
      link.onclick=async()=>{try{await openLink(row.url);}catch(_){OAUI.set(state,'宿主暂时无法打开原文。');state.hidden=false;}};
      copy.append(link);
+     bindCardContext?.(card,link,()=>[{label:link.textContent,run:link.onclick}]);
    }
    card.append(copy);
    return card;

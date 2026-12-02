@@ -521,6 +521,7 @@ function OADirector(tool, send, canSend, navigation){
      pick.setAttribute('aria-pressed',String(context?.shot_id===shot.id));pick.dataset.shotId=shot.id;
      const cover=label('div',shot.cover_revision?'载入图片…':'文字分镜','dd-shot-cover');
      pick.append(cover,raw('strong',rev.title),raw('small',[range(rev),shot.adopted_revision?txt('已采用'):''].filter(Boolean).join(' · ')));
+     navigation.bindCardContext?.(pick,pick,()=>[{label:txt('查看分镜'),run:pick.onclick}]);
      list.append(pick);
      if(shot.cover_revision)void media('image',{...workScope(),scene_id:scene.id,shot_id:shot.id,
        revision_id:shot.cover_revision,thumbnail:true}).then(value=>{
@@ -1456,6 +1457,10 @@ function OADirector(tool, send, canSend, navigation){
      const row=button('',()=>{cardID=card.id;renderCards();});
      row.setAttribute('aria-pressed',String(card.id===cardID));
      row.append(raw('strong',card.title),raw('span',' · '+txt(cardKinds[card.category])));
+     navigation.bindCardContext?.(row,row,()=>[
+       {label:txt('查看提示词卡'),run:row.onclick},
+       {label:txt('复制写法与示例'),run:()=>copy(card.writing+'\n\n'+card.example)}
+     ]);
      list.append(row);
    }
    if(!chosen){detail.append(label('p','没有找到匹配的提示词卡。'));return;}

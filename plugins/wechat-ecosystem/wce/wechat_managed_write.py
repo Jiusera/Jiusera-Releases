@@ -464,7 +464,7 @@ def _execute(binding,linked,args,opener=None):
     if action=='overview':
         status,value=_request(binding,linked,'/operations/overview',opener=opener)
         if status!=200 or value.get('state')!='OBSERVED' or value.get('generation')!=linked['generation']:
-            return base|{'state':HTTP_FAILURES.get(status,'WECHAT_READ_UNAVAILABLE')}
+            return base|_statistics_read_failure(status,value)
         return base|_overview(value)
     if action=='reader_cumulative':
         return base | _cumulative(binding, linked, args, opener)
@@ -508,7 +508,7 @@ def _execute(binding,linked,args,opener=None):
             return base|{'state':'OBSERVED','total':total,
                          'fetched_at':stamp if type(stamp) is int and stamp>0 else None,
                          'source':'WECHAT_FOLLOWER_TOTAL'}
-        return base|{'state':HTTP_FAILURES.get(status,'WECHAT_READ_UNAVAILABLE')}
+        return base|_statistics_read_failure(status,value)
     writes={'upload':args.get('kind'),'create':'create','update':'update',
             'publish_ordinary':'publish_ordinary','publish_broadcast':'publish_broadcast'}
     if action in writes or action == 'capabilities':
@@ -682,6 +682,14 @@ def _article_summary(items):
         if rows.setdefault(ref,row)!=row:
             return None
     return list(rows.values()),True
+
+
+def _statistics_read_failure(status, value):
+    code = value.get('errcode')
+    if status == 200 and value.get('state') == 'WECHAT_REJECTED' and type(code) is int and code != 0:
+        return {'state':'WECHAT_REJECTED','error_code':code,'http_status':status}
+    return {'state':HTTP_FAILURES.get(status,'WECHAT_READ_UNAVAILABLE'),
+            **({'http_status':status} if status else {})}
 
 
 def _overview(value):

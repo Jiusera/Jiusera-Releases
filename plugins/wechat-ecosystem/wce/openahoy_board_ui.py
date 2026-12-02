@@ -52,6 +52,16 @@ STYLE = '''
  border-radius:14px;background:var(--wb-float);overflow-wrap:anywhere;max-height:100%;overflow:auto;
  overscroll-behavior-block:contain;scrollbar-width:thin}
 .ob-column>*{flex:none}
+.oa-card-context:not(:popover-open){display:none}
+.oa-card-context{
+ position:fixed;inset:auto;margin:0;padding:5px;min-width:min(176px,calc(100vw - 16px));
+ max-width:calc(100vw - 16px);max-height:calc(100dvh - 16px);overflow:auto;
+ color:var(--ink);background:var(--oh-surface,var(--surface));border:1px solid var(--line);
+ border-radius:9px;box-shadow:var(--oa-popover-shadow,0 6px 18px #0003)
+}
+.oa-card-context>button{display:block;width:100%;min-height:36px;padding:6px 9px;
+ border:0;border-radius:5px;background:none;box-shadow:none;color:inherit;text-align:start}
+.oa-card-context>button:is(:hover,:focus-visible){background:var(--tint);outline-offset:-2px}
 .ob-column-head{display:grid;align-content:start;gap:7px}
 .ob-title{display:grid;place-items:center;min-height:54px;margin:0}
 .oa-management.oa-native[data-workbench=openahoy] #wbOpenAhoy button.ob-platform-entry{
@@ -384,6 +394,58 @@ body.oa-management.oa-native .oa-account-rail :is(#accounts,.oa-account-rail-lis
 '''
 
 SCRIPT = r'''
+function OACardContext(ui){
+ const menu=document.createElement('div');menu.className='oa-card-context';
+ menu.setAttribute('popover','auto');menu.setAttribute('role','menu');
+ menu.setAttribute('aria-label',ui.format('更多操作'));document.body.append(menu);
+ let trigger=null;
+ function close(restore=false){
+   const target=trigger;trigger=null;
+   if(menu.matches(':popover-open'))menu.hidePopover();
+   if(restore&&target?.isConnected)target.focus({preventScroll:true});
+ }
+ function show(event,anchor,items,atPointer){
+   if(!items.length||typeof menu.showPopover!=='function')return;
+   event.preventDefault();event.stopPropagation();close();
+   trigger=anchor;
+   const buttons=items.map(({label,run,danger})=>{
+     const button=document.createElement('button');button.type='button';
+     button.setAttribute('role','menuitem');ui.raw(button,label);
+     if(danger)button.classList.add('danger');
+     button.onclick=event=>{
+       if(trigger!==anchor||!menu.matches(':popover-open')||!menu.contains(button))return;
+       close();if(anchor.isConnected)run(event);
+     };
+     return button;
+   });
+   menu.replaceChildren(...buttons);menu.showPopover();
+   const rect=anchor.getBoundingClientRect(),m=menu.getBoundingClientRect();
+   const x=atPointer?event.clientX:rect.left,y=atPointer?event.clientY:rect.bottom;
+   const doc=document.documentElement;
+   menu.style.left=Math.max(8,Math.min(x,doc.clientWidth-m.width-8))+'px';
+   menu.style.top=Math.max(8,Math.min(y,doc.clientHeight-m.height-8))+'px';
+   buttons[0].focus({preventScroll:true});
+ }
+ menu.addEventListener('keydown',event=>{
+   if(event.key==='Escape'){event.preventDefault();event.stopPropagation();close(true);return;}
+   const buttons=[...menu.children],i=buttons.indexOf(document.activeElement);
+   const offset={ArrowUp:-1,ArrowDown:1}[event.key];
+   if(offset||event.key==='Home'||event.key==='End'){
+     event.preventDefault();
+     buttons[event.key==='Home'?0:event.key==='End'?buttons.length-1:(i+offset+buttons.length)%buttons.length]?.focus();
+   }
+ });
+ menu.addEventListener('toggle',()=>{if(!menu.matches(':popover-open'))trigger=null;});
+ addEventListener('resize',()=>close());
+ return {close,closeWithin(node){if(trigger&&node.contains(trigger))close();},bind(node,anchor,items,more){
+   node.addEventListener('contextmenu',event=>show(event,anchor,items(),event.button===2));
+   (more?node:anchor).addEventListener('keydown',event=>{
+     if(event.key==='ContextMenu'||event.shiftKey&&event.key==='F10')
+       show(event,more?(event.target.closest('button')||anchor):anchor,items(),false);
+   });
+   more?.addEventListener('click',event=>show(event,more,items(),false));
+ }};
+}
 function OAAccountRail(root,toggle,ui,labels=['展开账号列表','收起账号列表']){
  const narrow=matchMedia('(max-width:699px)');
  let visible=false;
@@ -412,7 +474,7 @@ function OAAccountRail(root,toggle,ui,labels=['展开账号列表','收起账号
  });
  return {show,collapse:()=>setExpanded(false)};
 }
-function OAOpenAhoyBoard({ui,decorate,avatar,manage,reload,openLink,checkService,selectDouyin,handoff,wechatName,detect}){
+function OAOpenAhoyBoard({ui,decorate,avatar,manage,reload,openLink,checkService,selectDouyin,handoff,wechatName,detect,accountContext}){
  const wechat='wechat_official_account',douyin='douyin';
  const workspaces={
    [wechat]:['nativeWorkspace','打开公众号配置','打开公众号账号 {0}'],
@@ -577,7 +639,7 @@ function OAOpenAhoyBoard({ui,decorate,avatar,manage,reload,openLink,checkService
      ui.attr(action,'aria-label','查看账号 {0}',display+' · '+ui.format(label));
      action.onclick=()=>accountDetails(row,stale);
    }
-   node.append(action);return node;
+   node.append(action);accountContext?.(node,action,row,action.onclick,stale);return node;
  }
  function appendAccountEvidence(node,row,stale){
    const auth=row.authorization?.state;
@@ -654,7 +716,7 @@ function OAOpenAhoyBoard({ui,decorate,avatar,manage,reload,openLink,checkService
      pick.setAttribute('aria-pressed',String(row===item));pick.setAttribute('aria-controls','obDouyinDetails');
      const image=avatar(item);image.setAttribute('aria-hidden','true');pick.append(image,copy);
      pick.onclick=()=>{douyinRail.collapse();douyinSelection=item.connection_id;selectDouyin(douyinSelection);paintDouyin();};
-     account.append(pick);douyinList.append(account);
+     account.append(pick);accountContext?.(account,pick,item,pick.onclick,stale);douyinList.append(account);
    }
    if(focus)[...douyinList.querySelectorAll('button')].find(node=>node.dataset.connection===focus)?.focus({preventScroll:true});
    douyinIdentity.replaceChildren(el('h3','账号身份'));

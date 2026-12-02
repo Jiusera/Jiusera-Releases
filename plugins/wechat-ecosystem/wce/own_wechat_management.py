@@ -21,16 +21,16 @@ def settings_html(*, templates=False):
     return ('<section id="wechatSettings" hidden data-platform-id="' + WECHAT + '">'
         '<div id="wechatConfigurationSurface"><div id="wechatSetupColumn">'
         + setup_html(templates=templates)
-        + '<section id="wechatSetupAdvanced" aria-labelledby="wechatManualTitle"><details id="wechatManualDisclosure"><summary id="wechatManualTitle">手动配置与工具</summary>'
+        + '<section id="wechatSetupAdvanced" aria-labelledby="wechatManualTitle"><details id="wechatManualDisclosure"><summary id="wechatManualTitle">工具与管理</summary>'
         '<div id="wechatManualIndex" class="wx-manual-index">'
-        '<button type="button" data-wechat-manual="position"><strong>写什么、写给谁</strong><span>选题和读者</span></button>'
-        '<button type="button" data-wechat-manual="voice"><strong>改文风和署名</strong><span>文章怎么写、署谁的名</span></button>'
-        '<button type="button" data-wechat-manual="visual"><strong>改配图和排版</strong><span>用什么图、文章怎么排</span></button>'
+        '<button type="button" data-wechat-manual="position" hidden><strong>写什么、写给谁</strong><span>选题和读者</span></button>'
+        '<button type="button" data-wechat-manual="voice" hidden><strong>改文风和署名</strong><span>文章怎么写、署谁的名</span></button>'
+        '<button type="button" data-wechat-manual="visual" hidden><strong>改配图和排版</strong><span>用什么图、文章怎么排</span></button>'
         '<button type="button" data-wechat-manual="content"><strong>管理素材与发布</strong><span>素材、草稿、发布和留言</span></button>'
         '<section class="wx-manual-more" aria-labelledby="wechatMoreTitle"><h3 id="wechatMoreTitle">更多工具</h3><div>'
-        '<button type="button" data-wechat-manual="operating">设置运营偏好</button>'
-        '<button type="button" data-wechat-manual="delivery">设置交付偏好</button>'
-        '<button type="button" data-wechat-manual="notes">补充写作要求</button>'
+        '<button type="button" data-wechat-manual="operating" hidden>设置运营偏好</button>'
+        '<button type="button" data-wechat-manual="delivery" hidden>设置交付偏好</button>'
+        '<button type="button" data-wechat-manual="notes" hidden>补充写作要求</button>'
         '<button type="button" data-wechat-manual="pictures">制作图片消息</button>'
         + ('<button type="button" data-wechat-manual="templates">浏览文章模板</button>' if templates else '')
         + '<button type="button" data-wechat-manual="routes">查看微信官方通路</button>'
@@ -79,7 +79,7 @@ const OAPlatformSettings = {
      const panel=$('wechatSettings'),ruleNav=$('wechatRuleNavigation');
      const ruleButtons=[...ruleNav.querySelectorAll('button')];
      let manualOrigin=null;
-     let preview=null;
+     let preview=null,summaryTarget='';
      const groups=['position','voice','visual','delivery','notes','operating'];
      const inRules=selected=>groups.includes(selected);
      const rules=WCEProductionRules.mount((name,args)=>{
@@ -154,7 +154,15 @@ const OAPlatformSettings = {
          if(name&&panel.dataset.deskView!==name){enter('content',{read:false});panel.dataset.deskView=name;content?.show(name);}
          else if(!name&&panel.dataset.deskView){delete panel.dataset.deskView;content?.show('');overview(false);}
        },
-       async loadAccountScope(cid){const result=await rules.loadAccountScope(cid);setup.sync();preview.render();return result;},
+       leaveAccountSummary(){summaryTarget='';},
+       async loadAccountScope(cid){
+         if(summaryTarget===cid)return;
+         summaryTarget=cid;
+         const known=rules.compactSummary(cid);
+         const result=await (known?rules.load(true,{navigation:true}):rules.loadAccountScope(cid));
+         if(summaryTarget===cid){setup.sync();preview.render();}
+         return result;
+       },
        panelId:'wechatSettings',showRules(){enter('position');},
        showCreator(){enter('creator');},
        openBackend(){return host.openLink('https://mp.weixin.qq.com/');}};

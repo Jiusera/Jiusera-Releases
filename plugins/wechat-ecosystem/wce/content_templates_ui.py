@@ -125,6 +125,9 @@ window.OACreativeTemplates={mount(rules,host){
      const b=document.createElement('button');set(b,text);b.dataset.apply=String(apply);if(apply)b.className='primary';b.addEventListener('click',()=>run(action));actions.append(b);
     }
     body.append(title,desc,change,state,actions);card.append(cover,body);$('templateCards').append(card);
+    host.bindCardContext?.(card,actions.firstElementChild,()=>[...actions.children].filter(button=>
+      !button.disabled&&!button.hidden&&button.dataset.apply==='false').map(button=>({
+        label:button.textContent,run:()=>button.click()})));
    }
    say(materials.length?'模板随插件发布更新；升级不自动覆盖本号设置。应用前请核对下方变更范围。':'当前没有可用模板。');
   }catch(e){if(captured===epoch)say('模板暂不可用：{0}；现有生产规则及发文通路不受影响。',e.message);}

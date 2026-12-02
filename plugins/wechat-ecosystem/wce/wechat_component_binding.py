@@ -790,7 +790,7 @@ class ComponentBindingRouter:
         from .wechat_authorized_drafts import descriptor
         from .wechat_managed_write import descriptor as managed_descriptor
         from .project_context_protocol import DISCONNECT
-        from .wechat_component_removal import GENERATION
+        from .wechat_component_removal import GENERATION, LEGACY
         from .wechat_broadcast_review import descriptor as review_descriptor
         from .wechat_daily_delivery import descriptor as daily_policy_descriptor
         rows = self.inner.list_tools()
@@ -802,7 +802,7 @@ class ComponentBindingRouter:
                 return row
             spec = row['inputSchema']
             return row | {'inputSchema':spec | {'properties':spec['properties'] | {
-                GENERATION:{'type':'integer','minimum':1}}}}
+                GENERATION:{'type':'integer','minimum':1}, LEGACY:{'const':True}}}}
         return [describe(row) for row in rows] + [descriptor(), managed_descriptor(), review_descriptor(), daily_policy_descriptor(), {
             'name': TOOL, 'title': '公众号管理员扫码绑定', 'inputSchema': SPEC,
             'description': 'Start, check or cancel the administrator QR authorization and its transfer challenge.',

@@ -167,7 +167,7 @@ STYLE = '''
 '''
 
 SCRIPT = r'''
-function OAWechatOverview(tool,readAnalytics,readAudience,displayName,open){
+function OAWechatOverview(tool,readAnalytics,readAudience,displayName,open,bindContext){
  const $=id=>document.getElementById(id),ui=OAUI,node=tag=>document.createElement(tag);
  let scope=null,run=0,report=null,visibleUpdates=4,paintFrame=0;
  const accountReports=new Map();
@@ -192,8 +192,8 @@ function OAWechatOverview(tool,readAnalytics,readAudience,displayName,open){
      {action:'list_published',connection_id:row.connection_id,offset:0,...(managed?{}:{count:20})});
    const result=reply?.structuredContent;
    if(reply?.isError||!Array.isArray(result?.items)||result.error_code!==undefined||managed&&result.state!=='OBSERVED')return null;
-   if(result.items.length&&!result.items.some(group=>typeof group.article_id==='string'&&/^[A-Za-z0-9_-]{1,256}$/.test(group.article_id)))return null;
-   return result.items.slice(0,20).filter(group=>typeof group.article_id==='string'&&/^[A-Za-z0-9_-]{1,256}$/.test(group.article_id))
+   if(result.items.length&&!result.items.some(group=>wechatPublishedArticleId(group.article_id)))return null;
+   return result.items.slice(0,20).filter(group=>wechatPublishedArticleId(group.article_id))
      .map(group=>({row,managed,ref:group.article_id,entries:(managed?group.articles:group.content?.news_item)||[],
        published:group.published_at,updated:group.update_time}));
  }
@@ -266,9 +266,14 @@ function OAWechatOverview(tool,readAnalytics,readAudience,displayName,open){
      image.addEventListener('error',()=>{cover.remove();item.setAttribute('data-cover-missing','');},{once:true});
      cover.append(image);image.src=sourceURL;item.append(cover);
    }else item.setAttribute('data-cover-missing','');
-   copy.append(source,button('wx-overview-title',title,select(main?0:null)),stamp);
+   const primary=button('wx-overview-title',title,select(main?0:null));
+   copy.append(source,primary,stamp);
    if(group.entries.length>1)copy.append(button('wx-overview-secondary',
      ui.format('查看本组 {0} 篇',[group.entries.length]),select(null)));
+   bindContext?.(item,primary,()=>[
+     {label:ui.format('查看文章'),run:select(main?0:null)},
+     ...(group.entries.length>1?[{label:ui.format('查看已发表图文组'),run:select(null)}]:[])
+   ]);
    item.append(copy);return item;
  }
  function roundRobin(groups){
@@ -289,7 +294,9 @@ function OAWechatOverview(tool,readAnalytics,readAudience,displayName,open){
    const when=date(group.published||group.updated,false);
    if(when){ui.raw(stamp,when);ui.attr(stamp,'title',group.published?'发表于 {0}':'组更新于 {0}',when);}
    const act=()=>open(group.row,'articles',{id:group.ref,index:main?0:null,managed:group.managed});
-   item.append(source,stamp,button('wx-overview-title',main?.title||ui.message('查看已发表图文组'),act));
+   const title=button('wx-overview-title',main?.title||ui.message('查看已发表图文组'),act);
+   item.append(source,stamp,title);
+   bindContext?.(item,title,()=>[{label:ui.format('查看文章'),run:act}]);
    return item;
  }
  function paint(){
@@ -320,11 +327,12 @@ function OAWechatOverview(tool,readAnalytics,readAudience,displayName,open){
      paint();
      list.children[next]?.querySelector('button')?.focus();
    };
-   const fresh=audience.filter(value=>!value.stale);
+   const fresh=audience.filter(value=>!value.stale&&Number.isSafeInteger(value.total));
    putTotal('wxAllFollowers',fresh.map(value=>value.total));
    countCoverage('wxAllFollowerCoverage',fresh.length,count);
-   if(fresh.length){
-     const earliest=date(Math.min(...fresh.map(value=>value.asOf))/1000),latest=date(Math.max(...fresh.map(value=>value.asOf))/1000);
+   const times=fresh.map(value=>value.asOf).filter(Number.isFinite);
+   if(times.length){
+     const earliest=date(Math.min(...times)/1000),latest=date(Math.max(...times)/1000);
      state('wxAllFollowerStamp',earliest===latest?'查询于 {0}':'查询于 {0} – {1}',earliest,latest);
    }else state('wxAllFollowerStamp','');
    const windows=successes.map(result=>result.stats).filter(value=>value?.begin&&value?.end&&(Number.isSafeInteger(value.published)||Number.isSafeInteger(value.net)));
@@ -357,12 +365,9 @@ function OAWechatOverview(tool,readAnalytics,readAudience,displayName,open){
      }
    };
    slot.pending=Promise.all([
-     collectField('audience',()=>readAudience(row,refresh)),collectField('releases',()=>releases(row))
-   ]).then(async()=>{
-     if(!visible())return;
-     await collectField('stats',()=>statistics(row));
-     slot.at=Date.now();
-   }).finally(()=>{slot.pending=null;});
+     collectField('audience',()=>readAudience(row,refresh)),collectField('releases',()=>releases(row)),
+     collectField('stats',()=>statistics(row))
+   ]).then(()=>{slot.at=Date.now();}).finally(()=>{slot.pending=null;});
    return slot.pending;
  }
  function target(rows,refresh=false){

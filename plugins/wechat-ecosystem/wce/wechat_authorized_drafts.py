@@ -99,6 +99,7 @@ def _draft(value, titles, *, include_cover=False):
 
 def _published_articles(values, *, detail):
     from .wechat_article_safety import image_url
+    from .publication_wire import article_url_supported
     if values is None and not detail:
         return None
     if type(values) is not list or not 1<=len(values)<=8:
@@ -113,6 +114,8 @@ def _published_articles(values, *, detail):
         deleted=any(flags)
         fields=('title',) if deleted else ('title','author','digest','url','content_source_url','content') if detail else ('title','url')
         article={key:row[key] for key in fields if type(row.get(key)) is str}
+        if 'url' in article and not article_url_supported(article['url']):
+            article.pop('url')
         if detail and not deleted and 'content' not in article:
             raise WCEError('WECHAT_AUTHORIZED_PUBLISHED_UNVERIFIED')
         thumb=image_url(row.get('cover_url') or row.get('thumb_url'))

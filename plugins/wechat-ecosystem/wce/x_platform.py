@@ -568,13 +568,17 @@ class XPlatform:
     def _home_feed_path(self,cid):
         return self.root / ('home-feed-' + fingerprint(cid) + '.json')
 
-    def home_local_posts(self, cid, binding_revision):
+    def home_local_posts(self, cid, binding_revision, after_receipt_revision=None):
         """Read the newest local receipts without accessing credentials or X."""
         with locked(self.root / 'connection.lock'):
             snapshot = self._load()
             account = self._connection(cid, snapshot, local=True)
             if self._binding_revision(account) != binding_revision:
                 raise WCEError('X_HOME_BINDING_CHANGED')
+            revision=str(self.root.stat().st_mtime_ns)
+            if after_receipt_revision==revision:
+                return {'state':'UNCHANGED','connection_id':cid,'binding_revision':binding_revision,
+                        'receipt_revision':revision}
             attempts=[]
             items=self._home_post_items(snapshot,{cid:account},attempts)
             try:
@@ -584,7 +588,7 @@ class XPlatform:
             feed=cached.get('feed') if isinstance(cached,dict) and cached.get('binding_revision')==binding_revision else None
             profile={k:v for k,v in account['profile'].items() if k in ('id','name','username','profile_image_url','followers_count','read_at')}
             return {'state':'OBSERVED','connection_id':cid,'binding_revision':binding_revision,
-                    'observed_at':self.clock(),'profile':profile,'home_feed':feed,
+                    'observed_at':self.clock(),'receipt_revision':revision,'profile':profile,'home_feed':feed,
                     'attempts':sorted(attempts,key=lambda row:row['recorded_at'],reverse=True)[:6],
                     'items':[{k:v for k,v in item.items() if k not in ('connection_id','binding_revision')}
                              for item in items]}

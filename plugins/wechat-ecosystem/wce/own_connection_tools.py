@@ -153,9 +153,13 @@ class ConnectionRouter:
             # Global owner/resource conflicts remain fatal. A bad local policy
             # or broker only affects its own item; listing never starts tokens.
             registered = read_registry(self.registry)
+            from .own_connection_registry import locally_removed
             results = []
             for cid in registered['connections']:
+                entry = registered.get('entries', {}).get(cid)
                 try:
+                    if entry and locally_removed(self.registry, cid, entry['policy_digest']):
+                        continue
                     results.append(status(cid, self.registry))
                 except (WCEError, OSError, EOFError):
                     results.append({'connection_id': cid, 'provider_kind': 'OWN_DIRECT',

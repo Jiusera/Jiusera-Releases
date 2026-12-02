@@ -13,6 +13,7 @@ from .project_context import require, text
 from .service import digest
 from .tools import schema
 
+TOOL = 'own.x.configuration'
 FORMAT = 'openahoy.x-operating'
 QUALITY = ('先确定内容要传达的信息、主体关系、场景动作、具体细节和构图，再写生图提示。'
            '区分真实资料与概念图，不伪造截图或实测。生成后实际查看成图和发布裁切，核对主题、文字可读性、'
@@ -31,6 +32,41 @@ SPEC = schema({'format': {'type': 'string', 'const': FORMAT},
     'schema_version': {'type': 'integer', 'const': 1}, 'platform': {'type': 'string', 'const': 'x'},
     'account_name': TEXT, 'profile': PROFILE_SPEC})
 
+
+
+def descriptor():
+    from .x_protocol import BOUND_WRITE, CID
+    changes = schema({}, PROFILE_SPEC['properties'] | {
+        'positioning':schema({},PROFILE_SPEC['properties']['positioning']['properties']),
+        'growth':schema({},PROFILE_SPEC['properties']['growth']['properties']),
+        'images':schema({},PROFILE_SPEC['properties']['images']['properties'])})
+    return {'name':TOOL,'title':'读取或更新本号 X 创作偏好',
+            'description':'Read the uniquely identified X account and its revision. Update only fields with a clear '
+            'ongoing instruction in this chat. One-post hints, draft suggestions, account authorization, '
+            'publication and schedules must not change. Reuse operation_id if the save result is uncertain '
+            'and independently read the effective settings after saving.',
+            'inputSchema':{'type':'object','oneOf':[
+              schema({'action':{'type':'string','const':'read'},'connection_id':CID}),
+              schema({'action':{'type':'string','const':'update'},'connection_id':CID,**BOUND_WRITE,
+                      'expected_revision':{'type':'integer','minimum':0},
+                      'operation_id':{'type':'string','pattern':'^project-[a-f0-9]{32}$'},'changes':changes})]},
+            'annotations':{'readOnlyHint':False,'idempotentHint':True,'openWorldHint':False}}
+
+
+def call(x, store, args):
+    from .own_connection_policy import locked
+    from .prepared_contracts import strict_validate
+    strict_validate(args,descriptor()['inputSchema'])
+    cid=args['connection_id']
+    operating=OperatingConfig(store)
+    with locked(x.root/'connection.lock'):
+        account=x._connection(cid,binding_revision=args.get('binding_revision'),local=True)
+        revision=x._binding_revision(account)
+        profile=account['profile']
+        label=profile.get('name') or profile['username']
+        if args['action']=='read':
+            return operating.read(cid)|{'binding_revision':revision,'username':profile['username']}
+        return operating.patch(cid, label, revision, args['changes'], args['expected_revision'], args['operation_id'])
 
 def blank(name=''):
     return {'format': FORMAT, 'schema_version': 1, 'platform': 'x', 'account_name': name,
@@ -136,3 +172,25 @@ class OperatingConfig:
                     'skill_sha256': sha256(skill(value).encode()).hexdigest(), 'schedules_changed': False}
         return self.projects._change(operation_id, {'x_operating': key, 'configuration': value},
                                      expected_revision, mutate)
+
+
+    def patch(self, connection_id, label, binding_revision, changes, expected_revision, operation_id):
+        key = self.key(connection_id)
+        leaf_groups = {'positioning','growth','images'}
+        fields = [name+'.'+field for name,group in changes.items() if name in leaf_groups for field in group]
+        fields.extend(name for name in changes if name not in leaf_groups)
+        require(bool(fields))
+        def mutate(state):
+            value = deepcopy(state['bindings'].get(key) or blank(label))
+            profile = value['profile']
+            for name, group in changes.items():
+                if name in leaf_groups:
+                    profile[name].update(group)
+                else:
+                    profile[name] = group
+            value, _ = configuration(json.dumps(value, ensure_ascii=False))
+            state['bindings'][key] = value
+            return {'connection_id':connection_id,'changed_fields':sorted(fields),
+                    'configuration_sha256':digest(value),'schedules_changed':False}
+        return self.projects._change(operation_id, {'x_operating':key,'binding_revision':binding_revision,
+                                                     'changes':changes}, expected_revision, mutate)

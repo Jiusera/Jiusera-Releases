@@ -140,7 +140,7 @@ def native_overview(registry):
     import os
     from pathlib import Path
     from .own_connection_policy import read_registry, registry_path, resolve
-    from .own_connection_registry import MembershipProofError, revoked
+    from .own_connection_registry import MembershipProofError, locally_removed, revoked
     from .own_connection_broker import RUNTIME, SOCKET
     from .own_presentation import project
     from .wechat_official_profile import read_official_profile
@@ -153,6 +153,8 @@ def native_overview(registry):
         entry = registered.get('entries', {}).get(cid)
         row = {'connection_id': cid, 'label': entry['label'] if entry else cid}
         try:
+            if entry and locally_removed(registry, cid, entry['policy_digest']):
+                continue
             policy = resolve(cid, registry, active=False, readonly=True)
             enabled = policy.value['enabled'] and (policy.value['schema'] != 2 or not revoked(policy))
         except (WCEError, OSError, EOFError) as error:
@@ -170,6 +172,7 @@ def native_overview(registry):
                 recovery['diagnostic'] = code
             if entry:
                 recovery['registered_appid'] = entry['appid']
+                recovery['local_revision'] = digest(entry)
             if check:
                 recovery['proof_check'] = check
             row.update(state='ACTION_REQUIRED', error='CONNECTION_ENTRY_UNAVAILABLE', recovery=recovery)

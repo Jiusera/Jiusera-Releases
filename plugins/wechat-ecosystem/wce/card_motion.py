@@ -17,6 +17,7 @@ SHARED_STYLE = r'''
  .jiu-card-motion-host[data-card-hover]>.jiu-card-motion-plane{
   transform:var(--jiu-card-motion-projection)
  }
+ [data-card-press-rest]>.jiu-card-motion-plane{transform:none;transition:none}
  .jiu-card-motion-plane>.jiu-card-motion-face{
   position:absolute;inset:0;z-index:2;display:block;pointer-events:none;border-radius:inherit
  }
@@ -127,7 +128,7 @@ SCRIPT = (
   const hover=matchMedia(guard),forced=matchMedia('(forced-colors:active)'),signals=new AbortController();
   const options={passive:true,signal:signals.signal};
   const selection=rules.map(rule=>rule.selector).join(',');
-  let active=null,pending=null,frame=0;
+  let active=null,pending=null,frame=0,resting=null;
   const eligible=()=>hover.matches&&!forced.matches;
   const find=node=>node instanceof Element?node.closest(selection):null;
   function reset(){
@@ -154,6 +155,20 @@ SCRIPT = (
    pending=null;
    frame=0;
    reset();
+  }
+  function clearRest(){
+   resting?.card.removeAttribute('data-card-press-rest');
+   resting=null;
+  }
+  function restOnPress(event){
+   if(event.pointerType!=='mouse'||!eligible())return;
+   const card=find(event.target);
+   clearRest();
+   if(card&&root.contains(card)){
+    resting={card,x:event.clientX,y:event.clientY};
+    card.setAttribute('data-card-press-rest','');
+   }
+   clear();
   }
   const lifecycle=new MutationObserver(changes=>{
    const card=active?.card,modal=document.querySelector('dialog:modal');
@@ -233,8 +248,16 @@ SCRIPT = (
    card.style.setProperty('--wb-card-y',(y*100).toFixed(1)+'%');
    card.setAttribute('data-card-hover','');
   }
+  root.addEventListener('pointerdown',restOnPress,{...options,capture:true});
+  root.addEventListener('pointerup',event=>{
+   if(resting&&event.pointerType==='mouse'){
+    resting.x=event.clientX;resting.y=event.clientY;
+   }
+  },{...options,capture:true});
   root.addEventListener('pointermove',event=>{
-   if(event.pointerType!=='mouse'||!eligible())return;
+   if(event.pointerType!=='mouse'||!eligible()||event.buttons)return;
+   if(resting&&resting.x===event.clientX&&resting.y===event.clientY)return;
+   clearRest();
    const card=find(event.target);
    if(!card||!root.contains(card))return;
    pending={card,clientX:event.clientX,clientY:event.clientY};
@@ -245,12 +268,12 @@ SCRIPT = (
    if(card&&event.pointerType==='mouse'&&find(event.target)===card&&find(event.relatedTarget)!==card)clear();
   },options);
   for(const name of ['pointerleave','pointercancel','lostpointercapture'])root.addEventListener(name,clear,options);
-  for(const mode of [hover,forced])mode.addEventListener('change',()=>{if(!eligible())clear();},options);
+  for(const mode of [hover,forced])mode.addEventListener('change',()=>{if(!eligible()){clear();clearRest();}},options);
   root.addEventListener('scroll',clear,{...options,capture:true});
   window.addEventListener('blur',clear,options);
   window.addEventListener('pagehide',clear,options);
   document.addEventListener('visibilitychange',()=>{if(document.hidden)clear();},options);
-  return {clear,dispose(){clear();signals.abort();}};
+  return {clear,dispose(){clear();clearRest();signals.abort();}};
  }
  return {mount,style};
 })();

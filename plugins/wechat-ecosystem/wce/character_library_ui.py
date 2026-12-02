@@ -603,7 +603,7 @@ STYLE = RULER_STYLE + r'''
 '''
 
 SCRIPT = RULER_SCRIPT + r'''
-function OACharacterLibrary(tool,openProjectSettings,sendChat,canSend){
+function OACharacterLibrary(tool,openProjectSettings,sendChat,canSend,bindContext){
  const $=id=>document.getElementById(id);
  const page=$('characterLibrary'),picker=$('characterPicker'),detail=$('characterDetail'),importer=$('characterImport');
  const useText={full_body:'标准全身',face:'人脸',expression:'表情',pose:'动作',style:'风格／质感',
@@ -949,6 +949,7 @@ function OACharacterLibrary(tool,openProjectSettings,sendChat,canSend){
      const {cover,initial}=person;
      const card=button(undefined,()=>showDetail(view,person,initial,card));
      card.className='cl-card';card.dataset.character=person.character.id;card.dataset.version=cover?.id||'';
+     if(!view.picking)bindContext?.(card,card,()=>[{label:OAUI.format('查看人物'),run:card.onclick}]);
      card.dataset.exact=person.key;
      if(names.get(person.character.name)>1){
        card.setAttribute('aria-label',[person.character.name,person.projectName,person.character.series].join(' · '));
