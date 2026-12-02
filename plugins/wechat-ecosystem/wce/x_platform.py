@@ -597,6 +597,13 @@ class XPlatform:
     def _home_feed_path(self,cid):
         return self.root / ('home-feed-' + fingerprint(cid) + '.json')
 
+    def _bound_home_feed(self, cid, binding_revision):
+        try:
+            saved = read_metadata(self._home_feed_path(cid))
+        except WCEError:
+            return None
+        return saved.get('feed') if isinstance(saved,dict) and saved.get('binding_revision')==binding_revision else None
+
     def home_local_posts(self, cid, binding_revision, after_receipt_revision=None):
         """Read the newest local receipts without accessing credentials or X."""
         with locked(self.root / 'connection.lock'):
@@ -610,11 +617,7 @@ class XPlatform:
                         'receipt_revision':revision}
             attempts=[]
             items=self._home_post_items(snapshot,{cid:account},attempts)
-            try:
-                cached=read_metadata(self._home_feed_path(cid))
-            except WCEError:
-                cached=None
-            feed=cached.get('feed') if isinstance(cached,dict) and cached.get('binding_revision')==binding_revision else None
+            feed=self._bound_home_feed(cid,binding_revision)
             profile={k:v for k,v in account['profile'].items() if k in ('id','name','username','profile_image_url','followers_count','read_at')}
             return {'state':'OBSERVED','connection_id':cid,'binding_revision':binding_revision,
                     'observed_at':self.clock(),'receipt_revision':revision,'profile':profile,'home_feed':feed,
@@ -623,11 +626,68 @@ class XPlatform:
                              for item in items]}
 
     def home_local_overview(self):
-        """Aggregate the same bounded receipt window across currently bound accounts."""
+        """Order local posts by verified creation time, falling back to recording time."""
         with locked(self.root / 'connection.lock'):
             snapshot=self._load()
             accounts={cid:row for cid,row in snapshot['connections'].items() if row['state'] in _BOUND_LOCAL}
-            return {'state':'OBSERVED','items':self._home_post_items(snapshot,accounts) if accounts else []}
+            items=self._home_post_items(snapshot,accounts,overview_metadata=True) if accounts else []
+            feeds={}
+            for item in items:
+                cid=item['connection_id']
+                if cid not in feeds:
+                    feed=self._bound_home_feed(cid,item['binding_revision'])
+                    entries=feed.get('items') if isinstance(feed,dict) else None
+                    posts={post['id']:post for post in entries[:6] if isinstance(post,dict)
+                           and isinstance(post.get('id'),str)} if isinstance(entries,list) else {}
+                    feeds[cid]=(posts,feed)
+                posts,feed=feeds[cid]
+                saved=posts.get(item['id'])
+                if saved:
+                    details=self._home_overview_metadata(saved)
+                    if 'created_at' in details:
+                        item.setdefault('created_at',details['created_at'])
+                    metrics=details.get('public_metrics',{})|item.get('public_metrics',{})
+                    if metrics:
+                        item['public_metrics']=metrics
+                    attachments=saved.get('attachments')
+                    keys=attachments.get('media_keys') if isinstance(attachments,dict) else None
+                    if isinstance(keys,list) and 0<len(keys)<=4 and all(isinstance(key,str) for key in keys):
+                        media=post_display_media(feed,keys)
+                        known={part['media_key']:part for part in item.get('display_media',[])}
+                        for key in keys:
+                            if key in media:
+                                known.setdefault(key,media[key])
+                        if known:
+                            item['display_media']=list(known.values())[:4]
+                            item['thumbnail_urls']=[part.get('url') or part['preview_image_url'] for part in item['display_media']]
+            items.sort(key=lambda item:(self._home_overview_time(item) if 'created_at' in item else item['recorded_at'],
+                                       item['recorded_at']),reverse=True)
+            return {'state':'OBSERVED','items':items[:6]}
+
+    @staticmethod
+    def _home_overview_time(item):
+        try:
+            return datetime.fromisoformat(item.get('created_at','')).timestamp()
+        except (ValueError,OverflowError,OSError):
+            return None
+
+    @staticmethod
+    def _home_overview_metadata(post):
+        data={}
+        stamp=post.get('created_at')
+        if (isinstance(stamp,str) and re.fullmatch(r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?(?:Z|[+-]\d\d:\d\d)',stamp)
+                and XPlatform._home_overview_time(post) is not None):
+            data['created_at']=stamp
+        counts=post.get('public_metrics')
+        if isinstance(counts,dict):
+            metrics={key:value for key,value in counts.items()
+                     if key in ('like_count','repost_count','retweet_count','reply_count','quote_count')
+                     and type(value) is int and 0<=value<=2**53-1}
+            if 'retweet_count' in metrics:
+                metrics.setdefault('repost_count',metrics.pop('retweet_count'))
+            if metrics:
+                data['public_metrics']=metrics
+        return data
 
     def _recent_receipt_paths(self):
         candidates = []
@@ -706,7 +766,7 @@ class XPlatform:
                     result['profile_probe']={'state':'X_PROFILE_INVALID','dispatched':True}
             return result
 
-    def _home_post_items(self,snapshot,accounts,attempts=None):
+    def _home_post_items(self,snapshot,accounts,attempts=None,*,overview_metadata=False):
         posts = {}
         for path in self._recent_receipt_paths():
             try:
@@ -741,18 +801,27 @@ class XPlatform:
             fields = receipt.get('input')
             text = fields.get('text',fields.get('title','')) if isinstance(fields,dict) else ''
             matched = receipt.get('native_readback',receipt.get('readback_state',result.get('readback_state'))) == 'MATCHED'
-            item = {'id':post_id,'recorded_at':stamp,'text':text[:500] if isinstance(text,str) else '',
+            item = {'id':post_id,'recorded_at':stamp,'text':text[:25000 if overview_metadata else 500] if isinstance(text,str) else '',
                     'readback_matched':matched}
             if matched and receipt['kind']=='post':
-                thumbs = self._receipt_thumbnails(receipt, account, post_id)
-                if thumbs:
-                    item['thumbnail_urls'] = thumbs
+                media = self._receipt_display_media(receipt, account, post_id)
+                if media:
+                    item['thumbnail_urls'] = [part.get('url') or part['preview_image_url'] for part in media]
+                    if overview_metadata:
+                        item['display_media'] = media
+                if overview_metadata:
+                    actual=receipt.get('actual')
+                    post=actual.get('data') if isinstance(actual,dict) and not actual.get('errors') else None
+                    if isinstance(post,dict) and post.get('id')==post_id and post.get('author_id')==account['profile']['id']:
+                        item.update(self._home_overview_metadata(post))
             key=(cid,post_id)
             if key not in posts or posts[key]['recorded_at']<stamp:
                 posts[key]=item | {'connection_id':cid,'binding_revision':self._binding_revision(account)}
+        if overview_metadata:
+            return list(posts.values())
         return sorted(posts.values(),key=lambda row:row['recorded_at'],reverse=True)[:6]
 
-    def _receipt_thumbnails(self, receipt, account, post_id):
+    def _receipt_display_media(self, receipt, account, post_id):
         actual = receipt.get('actual')
         if not isinstance(actual, dict) or actual.get('errors'):
             return []
@@ -768,7 +837,7 @@ class XPlatform:
         except (KeyError, TypeError):
             return []
         media = post_display_media(actual.get('includes'), keys)
-        return [media[key].get('url') or media[key]['preview_image_url'] for key in keys if key in media]
+        return [media[key] for key in keys if key in media]
 
     def _attempt_path(self, cid, kind, attempt_id):
         if type(attempt_id) is not str or re.fullmatch(r'[A-Za-z0-9_-]{1,128}', attempt_id) is None:

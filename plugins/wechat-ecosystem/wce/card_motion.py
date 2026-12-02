@@ -67,6 +67,7 @@ FAMILIES = [
          focus=[":self .oa-account-copy"]),
     dict(selector="body.oa-wechat-overview #wechatAccountPicker #accounts>.account:not(:has(details[open]))", parts=[], whole=True),
     dict(selector="#wechatAllHome :is(.wx-issue-update,.wx-issue-feature,.wx-recommendation-card)", parts=[], whole=True),
+    dict(selector="#xOverview .x-media-card", parts=[], whole=True),
     dict(selector="#wechatAccountHome .wx-home-group", parts=[], whole=True),
     dict(selector="#wxHomeData #wxRecommendations .wx-recommendation-card", parts=[(":scope>img", 9), (":scope>span", 13)],
          clipped=True, focus=[":self strong"]),

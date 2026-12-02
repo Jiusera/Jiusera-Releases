@@ -199,8 +199,11 @@ window.OASoftwareUpdates={mount(rpc,installed){
   if(face.dataset.drawing!==drawing){
    face.dataset.drawing=drawing;
    if(shownPercent!==null)face.textContent=shownPercent+'%';
-   else face.innerHTML=icons[state]?
-    '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">'+icons[state]+'</svg>':'';
+   else{
+    const viewBox=state==='available'?'0 -.5 16 16':state==='recovery'?'.1 .27 16 16':'0 0 16 16';
+    face.innerHTML=icons[state]?'<svg viewBox="'+viewBox+
+      '" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">'+icons[state]+'</svg>':'';
+   }
   }
   const phase=visible?(state==='error'?job+':'+box.dataset.discovery:state):job==='LOADED'?'loaded':'idle';
   if(homeStatus&&homeStatus.dataset.phase!==phase){

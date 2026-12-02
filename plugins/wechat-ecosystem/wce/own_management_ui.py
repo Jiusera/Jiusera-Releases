@@ -71,7 +71,8 @@ def icon(name):
         'account_permissions':'<path d="M12 3 5 6v5c0 4.6 2.8 7.7 7 10 4.2-2.3 7-5.4 7-10V6l-7-3Zm-3 9 2 2 4-4"/>',
         'image':'<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="9" r="1.4"/><path d="m3 16 5-4 4 3 3-4 6 5"/>',
         'video':'<rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9 5 3-5 3z"/>'}
-    return '<svg class="oa-icon" viewBox="0 0 24 24" aria-hidden="true">'+paths[name]+'</svg>'
+    view_box = '0 -.65 24 24' if name == 'refresh' else '0 0 24 24'
+    return '<svg class="oa-icon" viewBox="'+view_box+'" aria-hidden="true">'+paths[name]+'</svg>'
 
 
 JIUSERA_MARK = '<span class="oa-jiusera-mark" aria-hidden="true"></span>'
@@ -297,10 +298,10 @@ def native_page_body(logo, platform_settings, *, x_home_html="", capability_html
 '''+platform_sidebar(logo, '<p class="help">正在读取平台…</p>', localized=True)+'''
 <main class="oa-content">'''+guide_html+SURFACES+home+models+'''<div id="nativeWorkspace" hidden><header class="oa-account-header">
 <div id="wechatWorkspaceBack" hidden><button id="wechatBack" type="button" aria-label="返回 OpenAhoy" title="返回 OpenAhoy">'''+icon('arrow')+'''<span>返回 OpenAhoy</span></button></div>
-<button id="xPlatformBack" type="button" hidden>'''+icon('arrow')+'''<span>返回 OpenAhoy</span></button>
+<button id="xPlatformBack" type="button" aria-label="返回 OpenAhoy" title="返回 OpenAhoy" hidden>'''+icon('arrow')+'''<span>返回 OpenAhoy</span></button>
 <div class="oa-heading"><div id="accountCurrent"><span id="xAccountHeaderAvatar" hidden></span><div><h1 id="pageTitle" data-oa-overflow>选择平台</h1><small id="accountCaption" hidden></small></div></div></div>
 <div class="actions"><div id="accountTools" class="oa-account-tools"><details class="oa-more-settings"><summary aria-label="更多设置" title="更多设置">'''+icon('gear')+'''<span>更多设置</span></summary><div class="oa-more-popover"><button id="accountRules" disabled>编辑本号配置</button><button id="accountCreate" disabled>快速创建配置</button><button id="accountImport" disabled>加载并保存配置</button><div><button id="accountBackend" disabled>打开公众号后台</button></div><p id="wechatBackendHelp" class="help">使用浏览器现有登录，请核对账号。</p><details><summary>账号信息</summary><div id="selectedAccount"></div></details></div></details></div>
-<button id="xWorkspaceHome" type="button" hidden>返回账号主页</button><button id="capabilityOpenCurrent" type="button" hidden>能力检测</button><button id="xRelationsOpen" type="button" hidden>关系管理</button><button id="xBlueSearchOpen" type="button" hidden>找蓝标账号</button><button id="refresh" aria-label="刷新账号" title="刷新账号">'''+icon('refresh')+'''<span>刷新</span></button><button id="showAdd" class="primary" aria-label="绑定账号">'''+icon('plus')+'''<span>绑定账号</span></button></div></header>
+<div class="oa-account-secondary-actions"><button id="xWorkspaceHome" type="button" hidden>返回账号主页</button><button id="capabilityOpenCurrent" type="button" hidden>能力检测</button><button id="xRelationsOpen" type="button" hidden>关系管理</button><button id="xBlueSearchOpen" type="button" hidden>找蓝标账号</button></div><button id="refresh" aria-label="刷新账号" title="刷新账号">'''+icon('refresh')+'''<span>刷新</span></button><button id="showAdd" class="primary" aria-label="绑定账号">'''+icon('plus')+'''<span>绑定账号</span></button></div></header>
 <div id="wechatAccountPicker" hidden>
 <div class="wx-rail-tools">
 <button id="wechatAllAccountsBack" type="button" aria-label="全部公众号" title="全部公众号" aria-controls="wechatAllHome">'''+platform_label('wechat_official_account', '公众号')+'''</button>

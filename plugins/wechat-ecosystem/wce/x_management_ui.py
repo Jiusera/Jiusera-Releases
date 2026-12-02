@@ -30,7 +30,7 @@ HOME_HTML = """<style>
 #xHomePostsState{font-size:12px;color:var(--muted)}
 #xHomePostRows{list-style:none;display:grid;grid-template-columns:repeat(12,minmax(0,1fr));grid-auto-flow:dense;
  gap:clamp(9px,1.6vw,16px);margin:0;padding:0}
-#xHomePostRows li{grid-column:span 6;min-width:0;border:1px solid var(--line);border-radius:13px;
+#xHomePostRows li{grid-column:span 6;min-width:0;container-type:inline-size;border:1px solid var(--line);border-radius:13px;
  overflow:hidden;background:var(--surface);display:flex;flex-direction:column}
 #xHomePostRows li:first-child{grid-column:span 8;border-color:color-mix(in srgb,var(--wb-active) 42%,var(--line))}
 #xHomePostRows li:nth-child(2){grid-column:span 4}
@@ -51,21 +51,22 @@ HOME_HTML = """<style>
  #xHomePostRows li,#xHomePostRows li:first-child,#xHomePostRows li:nth-child(2){grid-column:auto}
 }
 </style>
-<section id="xOverview" aria-labelledby="xOverviewTitle" hidden>
- <header class="wx-issue-heading"><h2 id="xOverviewTitle">X 平台总览</h2><p id="xOverviewAccountCount"></p><button id="xOverviewCapabilities" type="button">能力检测</button></header>
+<section id="xOverview" aria-label="各号近期帖子" hidden>
  <div id="xOverviewBody">
-  <section aria-labelledby="xOverviewRecentTitle">
-   <h3 id="xOverviewRecentTitle">各号近期帖子</h3>
-   <p id="xOverviewStatus" role="status"></p>
-   <ol id="xOverviewPostRows"></ol>
-  </section>
-  <section class="wx-overview-stats" aria-label="X 帖子汇总">
-   <div><h3>本机近期发布回执</h3><strong id="xOverviewReceiptCount">—</strong>
-    <p>只含本机可查的近期发布记录。</p></div>
-   <div><h3>所绑定账号的 X 帖子总数</h3><strong>—</strong>
-    <p>本页未查询平台总数。</p></div>
-  </section>
+  <ol id="xOverviewPostRows" aria-label="近期帖子"></ol>
+  <nav id="xOverviewPager" aria-label="帖子翻页" hidden>
+   <button id="xOverviewPrev" type="button" aria-label="上一页">‹</button>
+   <span id="xOverviewPage" aria-live="polite"></span>
+   <button id="xOverviewNext" type="button" aria-label="下一页">›</button>
+  </nav>
+  <p id="xOverviewStatus" role="status"></p>
  </div>
+ <dialog id="xOverviewReader" aria-labelledby="xOverviewReaderAuthor">
+  <header><div class="x-timeline-identity" id="xOverviewReaderAuthor"></div>
+   <button id="xOverviewReaderClose" type="button" aria-label="关闭" autofocus>×</button></header>
+  <div id="xOverviewReaderText" tabindex="0"></div>
+  <footer><button id="xOverviewReaderOpen" type="button">打开原帖 ↗</button></footer>
+ </dialog>
 </section>
 <section id="xHome" class="oa-x-home" aria-label="X 本号首页" hidden>
  <header class="oa-x-home-top">
@@ -93,19 +94,38 @@ HOME_HTML = """<style>
 </section>"""
 
 HTML = '''<style>
-.oa-management.oa-native.oa-x-workspace:has(#xOverview:not([hidden])) .oa-content{
- padding:calc(var(--wb-top) - 7px) max(50px,2.2vw) var(--wb-dock,64px) clamp(12px,2.2vw,32px)
+.oa-management.oa-native.oa-x-workspace:has(#xOverview:not([hidden]),#xHome:not([hidden])) .oa-content{
+ padding:calc(var(--wb-top) - 7px) max(50px,2.2vw) var(--wb-dock,64px) clamp(12px,2.2vw,32px);
+ scrollbar-gutter:stable
 }
-body.oa-management.oa-native.oa-x-workspace:has(#xOverview:not([hidden])) #nativeWorkspace:not([hidden]){
+body.oa-management.oa-native.oa-x-workspace:has(#xOverview:not([hidden]),#xHome:not([hidden])) #nativeWorkspace:not([hidden]){
  width:100%;margin-inline:0
 }
-.oa-x-workspace:has(#xOverview:not([hidden])) #nativeWorkspace>.oa-account-header{
+.oa-x-workspace:has(#xOverview:not([hidden]),#xHome:not([hidden])) #nativeWorkspace>:is(.oa-account-header,#wechatWorkspaceMain){
  width:min(100%,1100px);margin-inline:auto;padding-inline:4px;box-sizing:border-box
 }
-#xOverview{--wx-summary-rule:color-mix(in srgb,var(--ink) 14%,transparent);
- min-width:0;width:min(100%,1100px);margin-inline:auto;box-sizing:border-box;padding:4px 4px 21px}
-#xOverview:not([hidden]){display:grid;gap:17px}
-#xOverviewBody{display:grid;gap:17px;min-width:0}
+body.oa-management.oa-native.oa-x-workspace:has(#xOverview:not([hidden]),#xHome:not([hidden])) #nativeWorkspace>.oa-account-header{
+ display:grid;min-block-size:48px;column-gap:8px;row-gap:0;align-items:center;
+ grid-template-columns:max-content minmax(0,1fr) max-content max-content max-content;
+ grid-template-areas:"back identity account-actions refresh bind"
+}
+.oa-account-secondary-actions{display:contents}
+body.oa-management.oa-native.oa-x-workspace:has(#xOverview:not([hidden]),#xHome:not([hidden])) #nativeWorkspace>.oa-account-header>.actions{display:contents}
+.oa-x-workspace:has(#xOverview:not([hidden]),#xHome:not([hidden])) #xPlatformBack{grid-area:back;justify-self:start}
+.oa-x-workspace:has(#xOverview:not([hidden]),#xHome:not([hidden])) #nativeWorkspace>.oa-account-header>.oa-heading{grid-area:identity;min-width:0}
+.oa-x-workspace:has(#xOverview:not([hidden]),#xHome:not([hidden])) #accountCurrent :is(#pageTitle,#accountCaption){
+ display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap
+}
+.oa-x-workspace:has(#xOverview:not([hidden]),#xHome:not([hidden])) #nativeWorkspace .oa-account-secondary-actions{
+ display:flex;grid-area:account-actions;align-items:center;justify-content:end;gap:6px
+}
+.oa-x-workspace:has(#xOverview:not([hidden]),#xHome:not([hidden])) .oa-account-secondary-actions:not(:has(>button:not([hidden]))){display:none!important}
+.oa-x-workspace:has(#xOverview:not([hidden]),#xHome:not([hidden])) .oa-account-secondary-actions button{min-height:36px;padding:6px 10px;line-height:1.3}
+.oa-x-workspace:has(#xOverview:not([hidden]),#xHome:not([hidden])) .oa-account-header #refresh{grid-area:refresh}
+.oa-x-workspace:has(#xOverview:not([hidden]),#xHome:not([hidden])) .oa-account-header #showAdd{grid-area:bind}
+#xOverview{container-type:inline-size;min-width:0;box-sizing:border-box;padding-block:4px}
+#xOverview:not([hidden]),#xOverviewBody{display:grid;gap:8px;min-width:0}
+.oa-native.oa-x-workspace #nativeWorkspace:has(#xOverview:not([hidden]))>.oa-footer{display:none}
 .oa-management.oa-native.oa-x-workspace:has(#xCreditsOverview) .oa-content{
  padding-block-end:calc(var(--wb-dock) + 66px);scroll-padding-block-end:calc(var(--wb-dock) + 66px)}
 .oa-management.oa-native.oa-x-workspace:has(#xCreditsOverview):has(#wbDockTip:not([hidden])) .oa-content{
@@ -134,36 +154,110 @@ body.oa-management.oa-native.oa-x-workspace:has(#xOverview:not([hidden])) #nativ
 #xCreditDetails time{display:block;margin-bottom:8px;font-size:12px}
 #xCreditDetails :is(p,time):empty{display:none}
 .oa-native .wb-dock #xCreditDetails button{inline-size:auto;padding-inline:16px;border-radius:999px}
-#xOverview h2,#xOverview h3,#xOverview p,#xOverview ol{margin:0}
-#xOverview h3{font-size:14px}#xOverview p{font-size:12px;color:var(--muted)}
-#xOverviewStatus{padding-block:4px 9px}
-#xOverviewPostRows{padding:0;list-style:none;display:grid;gap:9px 15px;
- grid-template-columns:repeat(auto-fit,minmax(min(100%,215px),1fr))}
-#xOverviewPostRows li{display:flex;gap:9px;align-items:flex-start;min-width:0;padding:10px 12px;border-block-start:2px solid var(--wb-active);
- border-radius:0 0 10px 10px;background:color-mix(in srgb,var(--wb-active) 6%,var(--oh-surface));overflow-wrap:anywhere}
-#xOverviewPostRows .x-post-body{min-width:0;flex:1}
-#xOverviewPostRows .x-post-body>p:nth-child(2){color:var(--ink);font-size:14px;font-weight:650;white-space:pre-wrap}
-#xOverviewPostRows .x-post-square{inline-size:clamp(54px,6cqw,74px)}
-#xHomePostRows li{flex-direction:row;align-items:flex-start}
-#xHomePostRows .x-post-square{inline-size:clamp(74px,16cqw,156px);margin:10px 0 10px 10px}
+#xOverviewStatus{margin:0;padding-block:8px;color:var(--muted);font-size:13px}
+#xOverviewStatus:empty,#xOverviewPostRows:empty{display:none}
+#xOverviewPostRows{display:grid;grid-template-columns:repeat(var(--x-overview-columns,1),minmax(0,1fr));
+ align-items:start;gap:10px;margin:0;padding:0;list-style:none}
+#xOverviewPager:not([hidden]){display:flex;justify-content:center;align-items:center;gap:8px}
+#xOverviewPager span{min-inline-size:46px;text-align:center;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+.oa-native #xOverviewPager button{width:38px;min-height:34px;padding:0;font-size:20px;line-height:1}
+#xOverview .x-media-card{position:relative;isolation:isolate;min-width:0;overflow:hidden;backface-visibility:hidden;
+ display:grid;gap:7px;padding:clamp(10px,1.25cqw,15px);border-radius:13px;cursor:pointer;
+ background:color-mix(in srgb,var(--ink) 3.5%,var(--oh-surface,var(--surface)))}
+#xOverview .x-media-card[hidden]{display:none}
+#xOverview .x-media-card>.jiu-card-motion-face::before{display:none}
+#xOverview .x-media-card[data-card-hover]{z-index:2;
+ box-shadow:0 9px 23px -12px color-mix(in srgb,var(--ink) 55%,transparent),
+  0 -6px 17px -11px color-mix(in srgb,var(--oh-highlight,white) 80%,transparent)}
+#xOverview .x-media-card[data-card-press-rest]{transform:none;transition:none;box-shadow:none}
+#xOverview .x-timeline-header{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:9px}
+#xOverview .x-timeline-header .avatar{width:31px;height:31px;min-width:31px;border-radius:50%;overflow:hidden}
+#xOverview .x-timeline-header .avatar img{display:block;object-fit:cover}
+#xOverview .x-timeline-identity{display:flex;align-items:baseline;gap:2px 8px;flex-wrap:wrap;min-width:0;overflow-wrap:anywhere}
+#xOverview .x-timeline-identity strong{font-size:14px;font-weight:690}
+#xOverview .x-timeline-identity :is(span,time){font-size:12px;color:var(--muted)}
+#xOverview .x-timeline-text{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;
+ margin:0;font-size:clamp(14px,1.35cqw,15px);line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;cursor:text}
+.oa-native #xOverview :is(.x-timeline-open,.x-timeline-toggle){display:inline-grid;place-items:center;
+ min-block-size:32px;padding:0 6px;background:none!important;box-shadow:none!important;border:0;color:var(--ink)}
+.oa-native #xOverview .x-timeline-open{min-inline-size:32px;font-size:16px}
+.oa-native #xOverview .x-timeline-toggle{margin-inline-start:auto;color:var(--wb-active);font-size:12px}
+#xOverview .x-timeline-toggle[hidden],#xOverview .x-timeline-footer:not(:has(span,button:not([hidden]))){display:none}
+#xOverview .x-timeline-footer{display:flex;align-items:center;justify-content:space-between;gap:5px}
+#xOverview :is(.x-timeline-open,.x-timeline-toggle):focus-visible{outline:2px solid currentColor;outline-offset:-2px}
+#xOverview .x-timeline-media{display:flex;gap:4px;align-items:start}
+#xOverview .x-timeline-media:empty{display:none}
+#xOverview .x-timeline-media figure{position:relative;flex:0 1 102px;height:66px;
+ margin:0;min-width:0;border-radius:8px;overflow:hidden;
+ background:color-mix(in srgb,var(--ink) 4%,var(--oh-surface,var(--surface)))}
+#xOverview .x-timeline-media img{display:block;width:100%;height:100%;object-fit:cover}
+#xOverview .x-timeline-media figcaption{position:absolute;inset:auto auto 3px 3px;padding:2px 4px;
+ border-radius:5px;color:#fff;background:#182226d9;font-size:10px}
+#xOverview .x-media-metrics{display:flex;gap:3px 10px;flex-wrap:wrap;color:var(--muted);
+ font-size:12px;line-height:1.35;font-variant-numeric:tabular-nums}
+#xOverview .x-media-metrics span{overflow-wrap:anywhere}
+#xOverviewReader{inline-size:min(610px,calc(100vw - 32px));max-block-size:calc(100dvh - 36px);
+ box-sizing:border-box;padding:16px;border:0;border-radius:15px;background:var(--oh-surface,var(--surface));
+ color:var(--ink);box-shadow:var(--wb-floating);overflow:hidden}
+#xOverviewReader[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:10px}
+#xOverviewReader::backdrop{background:#12151980}
+#xOverviewReader header{display:flex;align-items:center;justify-content:space-between;gap:10px}
+#xOverviewReader footer{display:flex;justify-content:flex-end}
+#xOverviewReaderText{min-block-size:0;overflow:auto;overscroll-behavior:contain;white-space:pre-wrap;
+ overflow-wrap:anywhere;line-height:1.58;padding:3px;font-size:15px}
+#xOverviewReaderClose{min-inline-size:38px;padding:0;font-size:20px}
+@media (any-hover:hover) and (any-pointer:fine) and (prefers-reduced-motion:no-preference){
+ #xOverview .x-media-card{transition:transform 135ms ease-out}
+}
+@container(max-width:420px){
+ #xOverview .x-timeline-header{gap:7px}
+ #xOverview .x-timeline-identity time{flex-basis:100%}
+ #xOverview .x-timeline-media figure{height:50px;flex-basis:78px}
+}
+@media (pointer:coarse){
+ .oa-native #xOverview :is(.x-timeline-open,.x-timeline-toggle),.oa-native #xOverviewPager button,
+ .oa-native #xOverviewReader :is(header,footer) button{min-block-size:44px}
+ .oa-native #xOverviewPager button,#xOverviewReaderClose{min-inline-size:44px}
+ .oa-native #xOverview .x-timeline-open{min-inline-size:44px}
+}
+@media(max-height:580px){
+ #xOverview .x-timeline-media figure{height:48px;flex-basis:78px}
+ #xOverview .x-timeline-text{-webkit-line-clamp:2}
+}
+@media(min-width:1350px) and (min-height:815px){
+ #xOverview .x-timeline-media{--x-overview-thumb-height:clamp(122px,calc(100dvh - 738px),158px);gap:5px}
+ #xOverview .x-timeline-media figure{height:var(--x-overview-thumb-height);flex:0 1 calc(var(--x-overview-thumb-height) * 1.55)}
+ #xOverview .x-timeline-media:has(>figure:nth-child(2)) figure{flex:1 1 0}
+ #xOverview .x-timeline-media:has(>figure:nth-child(3)) figure{height:90px}
+}
 .x-post-square{flex:none;aspect-ratio:1;position:relative;display:grid;place-items:center;overflow:hidden;
  border-radius:9px;background:color-mix(in srgb,var(--ink) 7%,var(--oh-surface));color:var(--muted)}
+#xHomePostRows li{flex-direction:row;align-items:flex-start}
+#xHomePostRows .x-post-square{inline-size:clamp(70px,29cqw,156px);margin:10px 0 10px 10px}
 .x-post-square img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .x-post-square img:not([data-ready]){visibility:hidden}
 .x-post-square:has(img[data-ready]) small{visibility:hidden}
 .x-post-square small{font-size:10px}
-.oa-native #xOverviewPostRows button{margin-block-start:5px;background:none!important;box-shadow:none!important;
- border:0;padding:0;text-align:start;min-height:28px;white-space:normal;font-size:12px}
-#xOverview .wx-overview-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
-#xOverview .wx-overview-stats strong{display:block;font-size:clamp(23px,4vw,41px);font-variant-numeric:tabular-nums}
 #xPlatformOverviewBack:not([hidden]){display:flex;align-items:center;justify-content:center;width:100%;min-height:42px;padding:0}
-.oa-x-workspace:has(#xOverview:not([hidden])) #accountCurrent{display:none}
+.oa-x-workspace:has(#xOverview:not([hidden])) #nativeWorkspace>.oa-account-header>.oa-heading{display:none}
 #xPlatformOverviewBack[aria-current="page"]{color:var(--wb-active);font-weight:700}
 #xPlatformOverviewBack .oa-platform-label{justify-content:center}
+@media(max-width:1080px){
+ body.oa-management.oa-native.oa-x-workspace:has(#xOverview:not([hidden]),#xHome:not([hidden])) #nativeWorkspace>.oa-account-header{
+  grid-template-columns:minmax(0,1fr) max-content max-content;
+  grid-template-areas:"back refresh bind" "identity identity identity" "account-actions account-actions account-actions"
+ }
+ .oa-x-workspace:has(#xOverview:not([hidden]),#xHome:not([hidden])) #nativeWorkspace>.oa-account-header>.oa-heading{margin-block-start:8px}
+ .oa-x-workspace:has(#xOverview:not([hidden]),#xHome:not([hidden])) #nativeWorkspace .oa-account-secondary-actions{justify-content:start;flex-wrap:wrap;margin-block-start:8px}
+}
 @media(max-width:699px){
- .oa-management.oa-native.oa-x-workspace:has(#xOverview:not([hidden])) .oa-content{padding-inline:8px 36px}
+ .oa-management.oa-native.oa-x-workspace:has(#xOverview:not([hidden]),#xHome:not([hidden])) .oa-content{padding-inline:8px 36px}
  #xPlatformOverviewBack:not([hidden]){flex-direction:column;gap:0}
  #xPlatformOverviewBack .oa-x-overview-return{font-size:10px}
+}
+@media(max-width:560px){
+ .oa-x-workspace:has(#xOverview:not([hidden]),#xHome:not([hidden])) #xPlatformBack{inline-size:44px;justify-content:center;padding-inline:0}
+ .oa-x-workspace:has(#xOverview:not([hidden]),#xHome:not([hidden])) #xPlatformBack>span{display:none}
 }
 .oa-x-binding-open #settingsPanel>.oa-context-tabs{display:none!important}
 .oa-x-capabilities{flex:none;padding:12px 14px;margin-bottom:12px;border:1px solid var(--line,#dce4e1);border-radius:12px;background:var(--surface,#fff);font-size:12px;line-height:1.5}

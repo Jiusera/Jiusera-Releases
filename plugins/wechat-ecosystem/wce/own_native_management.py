@@ -1511,10 +1511,158 @@ SCRIPT = r'''
      return {rows:accounts,overview:active&&!platformConnection&&!$('xOverview').hidden};
    }});
  let xOverviewScope=null,xOverviewRun=0;
+ const xOverviewGrid=$('xOverviewPostRows'),xOverviewPager=$('xOverviewPager');
+ const xOverviewPrev=$('xOverviewPrev'),xOverviewNext=$('xOverviewNext'),xOverviewReader=$('xOverviewReader');
+ const xOverviewContent=xOverviewGrid.closest('.oa-content'),xOverviewDock=document.querySelector('.wb-dock');
+ let xOverviewPages=[],xOverviewPage=0,xOverviewFitFrame=0,xOverviewReaderOrigin=null;
+ function showXOverviewPage(page){
+   xOverviewPage=page;
+   const [first,last]=xOverviewPages[page]||[0,0];
+   [...xOverviewGrid.children].forEach((card,index)=>{card.hidden=index<first||index>=last;});
+   xOverviewPager.hidden=xOverviewPages.length<2;
+   xOverviewPrev.disabled=page===0;xOverviewNext.disabled=page>=xOverviewPages.length-1;
+   $('xOverviewPage').textContent=(page+1)+' / '+xOverviewPages.length;
+ }
+ function fitXOverview(){
+   const cards=[...xOverviewGrid.children];
+   if($('xOverview').hidden||!cards.length)return;
+   const preferred=(xOverviewReaderOrigin||document.activeElement)?.closest('.x-media-card');
+   const current=cards.indexOf(preferred);
+   const anchor=current>=0?current:(xOverviewPages[xOverviewPage]?.[0]||0);
+   const width=xOverviewGrid.clientWidth,columns=width>=920?3:width>=530?2:1;
+   xOverviewGrid.style.setProperty('--x-overview-columns',columns);
+   for(const card of cards){
+     card.hidden=false;
+     const text=card.querySelector('.x-timeline-text'),details=card.querySelector('.x-timeline-toggle');
+     if(details)details.hidden=text.scrollHeight<=text.clientHeight+1;
+   }
+   const gap=parseFloat(getComputedStyle(xOverviewGrid).rowGap)||0;
+   const bodyGap=parseFloat(getComputedStyle($('xOverviewBody')).rowGap)||0;
+   const contentEnd=xOverviewContent.getBoundingClientRect().bottom-parseFloat(getComputedStyle(xOverviewContent).paddingBottom);
+   const end=Math.min(contentEnd,...[xOverviewDock,$('xCreditsOverview'),$('wbDockTip')]
+     .filter(node=>node?.getClientRects().length).map(node=>node.getBoundingClientRect().top));
+   const status=$('xOverviewStatus').offsetHeight;
+   const budget=Math.floor(end-xOverviewGrid.getBoundingClientRect().top-8-(status?status+bodyGap:0));
+   const sizes=[];
+   for(let i=0;i<cards.length;i+=columns)sizes.push(Math.max(...cards.slice(i,i+columns).map(card=>card.offsetHeight)));
+   if(sizes.reduce((sum,height)=>sum+height,0)+(sizes.length-1)*gap<=budget){
+     xOverviewPages=[[0,cards.length]];
+   }else{
+     xOverviewPager.hidden=false;
+     const limit=budget-xOverviewPager.offsetHeight-bodyGap;
+     const pages=[];
+     let start=0,used=0;
+     sizes.forEach((height,index)=>{
+       if(used&&used+gap+height>limit){pages.push([start,index*columns]);start=index*columns;used=0;}
+       used+=height+(used?gap:0);
+     });
+     pages.push([start,cards.length]);xOverviewPages=pages;
+   }
+   const next=xOverviewPages.findIndex(([first,last])=>anchor>=first&&anchor<last);
+   showXOverviewPage(Math.max(0,next));
+ }
+ function scheduleXOverviewFit(){
+   if(xOverviewFitFrame||$('xOverview').hidden)return;
+   xOverviewFitFrame=requestAnimationFrame(()=>{xOverviewFitFrame=0;fitXOverview();});
+ }
+ for(const [button,step,other] of [[xOverviewPrev,-1,xOverviewNext],[xOverviewNext,1,xOverviewPrev]]){
+   button.onclick=()=>{
+     showXOverviewPage(xOverviewPage+step);
+     if(button.disabled&&document.activeElement===button)other.focus({preventScroll:true});
+   };
+ }
+ $('xOverviewReaderClose').onclick=()=>xOverviewReader.close();
+ xOverviewReader.addEventListener('close',()=>{
+   if(xOverviewReaderOrigin?.isConnected&&!$('xOverview').hidden)xOverviewReaderOrigin.focus({preventScroll:true});
+   xOverviewReaderOrigin=null;
+ });
+ const xOverviewResize=new ResizeObserver(scheduleXOverviewFit);
+ for(const node of [xOverviewContent,document.querySelector('#nativeWorkspace>.oa-account-header'),xOverviewDock,$('wbDockTip')]){
+   if(node)xOverviewResize.observe(node);
+ }
+ if(xOverviewDock)new MutationObserver(scheduleXOverviewFit).observe(xOverviewDock,{childList:true});
+ document.fonts?.ready.then(scheduleXOverviewFit);
+ function xTimelineMedia(post){
+   const gallery=document.createElement('div');gallery.className='x-timeline-media';
+   const media=Array.isArray(post.display_media)?post.display_media:[];
+   for(const part of media.slice(0,4)){
+     if(!['photo','video','animated_gif'].includes(part?.type))continue;
+     const photo=part.type==='photo',url=xHomeMediaURL(photo?part.url:part.preview_image_url);
+     if(!url)continue;
+     const figure=document.createElement('figure'),image=document.createElement('img');
+     figure.dataset.mediaType=part.type;
+     image.loading='lazy';image.referrerPolicy='no-referrer';
+     image.alt=OAUI.format(photo?'原帖配图':part.type==='video'?'视频封面':'动图预览');
+     image.addEventListener('load',()=>{image.dataset.ready='';},{once:true});
+     image.addEventListener('error',()=>figure.remove(),{once:true});
+     figure.append(image);
+     if(!photo){
+       const label=document.createElement('figcaption');OAUI.set(label,part.type==='video'?'视频预览':'动图预览');figure.append(label);
+     }
+     gallery.append(figure);image.src=url;
+   }
+   return gallery;
+ }
+ function xTimelinePost(post,row,valid,status){
+   const item=document.createElement('li'),header=document.createElement('header'),identity=document.createElement('div');
+   item.className='x-media-card';header.className='x-timeline-header';identity.className='x-timeline-identity';
+   const display=name(row)||row.username||row.account_id, owner=document.createElement('strong');
+   OAUI.raw(owner,display);identity.append(owner);
+   const handle=/^[A-Za-z0-9_]{1,15}$/.test(row.username||'')?row.username:null;
+   if(handle){const user=document.createElement('span');OAUI.raw(user,'@'+handle);identity.append(user);}
+   const published=xHomeTime(post.created_at),stamp=published||xHomeTime(post.recorded_at);
+   if(stamp){
+     const time=document.createElement('time');time.dateTime=published?post.created_at:new Date(post.recorded_at*1000).toISOString();
+     if(published)OAUI.raw(time,published);else OAUI.set(time,'记录于 {0}',stamp);
+     identity.append(time);
+   }
+   const face=avatar(row);face.setAttribute('aria-hidden','true');
+   face.querySelector('img')?.addEventListener('error',()=>{face.textContent=Array.from(display)[0]||'X';},{once:true});
+   const link=document.createElement('button');link.type='button';link.className='x-timeline-open';link.textContent='↗';
+   OAUI.attr(link,'aria-label','打开 {0} 的原帖',display);OAUI.attr(link,'title','打开原帖');
+   link.onclick=event=>{
+     if(!event.isTrusted||!valid())return;
+     void openXLink('https://x.com/'+(handle?handle+'/status/':'i/web/status/')+post.id)
+       .catch(()=>{if(valid()){OAUI.set(status,'当前宿主无法打开原帖。');scheduleXOverviewFit();}});
+   };
+   item.addEventListener('click',event=>{
+     if(event.target instanceof Element&&!event.target.closest('button')&&window.getSelection()?.type!=='Range')link.onclick(event);
+   });
+   cardContext.bind(item,link,()=>[{label:OAUI.format('打开原帖'),run:link.onclick}]);
+   header.append(face,identity,link);item.append(header);
+   const full=typeof post.text==='string'?post.text:'';
+   const footer=document.createElement('div');footer.className='x-timeline-footer';
+   if(full.trim()){
+     const body=document.createElement('p');body.className='x-timeline-text';
+     OAUI.raw(body,full);
+     item.append(body);
+     const toggle=document.createElement('button');toggle.type='button';toggle.className='x-timeline-toggle';
+     toggle.setAttribute('aria-haspopup','dialog');toggle.setAttribute('aria-controls','xOverviewReader');OAUI.set(toggle,'阅读全文');
+     toggle.onclick=()=>{
+       xOverviewReaderOrigin=toggle;
+       $('xOverviewReaderAuthor').replaceChildren(...[...identity.children].map(node=>node.cloneNode(true)));
+       const text=$('xOverviewReaderText');OAUI.raw(text,full);
+       $('xOverviewReaderOpen').onclick=link.onclick;
+       xOverviewReader.showModal();text.scrollTop=0;
+     };
+     footer.append(toggle);
+   }
+   const gallery=xTimelineMedia(post);
+   if(gallery.childElementCount)item.append(gallery);
+   const counts=xPostMetrics(post);
+   if(counts.length){
+     const stats=document.createElement('div');stats.className='x-media-metrics';
+     for(const [value,label] of counts){const metric=document.createElement('span');OAUI.set(metric,label,value);stats.append(metric);}
+     footer.prepend(stats);
+   }
+   if(footer.childElementCount)item.append(footer);
+   return item;
+ }
  function syncXOverview(){
    const overview=$('xOverview');
    if(overview.hidden||!isXWorkspace()){
      if(xOverviewScope!==null){xOverviewScope=null;xOverviewRun++;}
+     if(xOverviewReader.open)xOverviewReader.close();
      return;
    }
    const read=openAhoyBoard.readState(xPlatform);
@@ -1523,19 +1671,14 @@ SCRIPT = r'''
    const scope=JSON.stringify([read,accountRead,local.map(row=>[row.connection_id,row.binding_revision,row.state])]);
    if(scope===xOverviewScope)return;
    xOverviewScope=scope;const run=++xOverviewRun;
-   const items=$('xOverviewPostRows'),count=$('xOverviewReceiptCount'),status=$('xOverviewStatus');
-   items.replaceChildren();count.textContent='—';
+   const status=$('xOverviewStatus');xOverviewGrid.replaceChildren();xOverviewPages=[];showXOverviewPage(0);
    if(!accountRead||read==='FAILED'){
-     OAUI.set($('xOverviewAccountCount'),read==='FAILED'?'账号数暂缺':'正在读取账号…');
-     OAUI.set(status,read==='FAILED'?'账号读取失败，暂无法汇总。':'');
-     return;
+     OAUI.set(status,read==='FAILED'?'暂时读不到 X 账号。':'');return;
    }
-   OAUI.set($('xOverviewAccountCount'),'{0} 个 X 账号',local.length);
    if(!available.size){
-     OAUI.set(status,local.length?'当前没有可读取本机回执的 X 账号。':'绑定 X 账号后可在这里查看本机发布回执。');
-     return;
+     OAUI.set(status,local.length?'暂时读不到这些账号的帖子。':'绑定 X 账号后可查看近期帖子。');return;
    }
-   OAUI.set(status,'正在读取本机发布回执…');
+   OAUI.set(status,'正在读取近期帖子…');
    const valid=()=>run===xOverviewRun&&isXWorkspace()&&!overview.hidden;
    void xPanelRead('HOME_LOCAL_OVERVIEW',{}).then(result=>{
      if(!valid())return;
@@ -1544,24 +1687,11 @@ SCRIPT = r'''
      for(const post of result.items){
        const row=available.get(post.connection_id);
        if(!row||row.binding_revision!==post.binding_revision||!/^\d{1,19}$/.test(post.id||''))continue;
-       const item=document.createElement('li'),owner=document.createElement('p'),excerpt=document.createElement('p');
-       const link=document.createElement('button'),body=document.createElement('div');
-       body.className='x-post-body';
-       OAUI.raw(owner,[name(row),row.username?'@'+row.username:''].filter(Boolean).join(' · '));
-       OAUI.raw(excerpt,post.text||'');if(!post.text)OAUI.set(excerpt,'帖子正文暂无本机记录。');
-       link.type='button';OAUI.set(link,'打开原帖');
-       link.onclick=event=>{
-         if(!event.isTrusted||!valid())return;
-         const handle=/^[A-Za-z0-9_]{1,15}$/.test(row.username||'')?row.username:null;
-         void openXLink('https://x.com/'+(handle?handle+'/status/':'i/web/status/')+post.id)
-           .catch(()=>{if(valid())OAUI.set(status,'当前宿主无法打开原帖。');});
-       };
-       cardContext.bind(item,link,()=>[{label:link.textContent,run:link.onclick}]);
-       body.append(owner,excerpt,link);item.append(xPostSquare(post),body);lines.push(item);
+       lines.push(xTimelinePost(post,row,valid,status));
      }
-     items.replaceChildren(...lines);count.textContent=String(lines.length);
-     OAUI.set(status,lines.length?'来源为本机发布回执。':'本机暂无可显示的发布回执。');
-   }).catch(()=>{if(valid())OAUI.set(status,'本机发布回执暂时不可读。');});
+     xOverviewGrid.replaceChildren(...lines);OAUI.set(status,lines.length?'':'暂无可显示的近期帖子。');
+     fitXOverview();
+   }).catch(()=>{if(valid())OAUI.set(status,'暂时读不到近期帖子。');});
  }
 
  let xHomeScope='',xHomeRun=0,xHomeRemote=0,xHomeTimer=0,xHomeReloadLocal=null;
@@ -1643,15 +1773,15 @@ SCRIPT = r'''
    img.addEventListener('error',()=>{if(sources.length)img.src=sources.shift();else img.remove();});
    img.src=sources.shift();slot.append(img);return slot;
  }
+ function xPostMetrics(post){
+   const m=post.public_metrics||{};
+   return [[m.like_count,'赞 {0}'],[m.repost_count??m.retweet_count,'转发 {0}'],
+     [m.reply_count,'回复 {0}'],[m.quote_count,'引用 {0}']]
+     .filter(([count])=>Number.isSafeInteger(count)&&count>=0);
+ }
  function xHomePosts(items,row,local,media=[]){
    const fragment=document.createDocumentFragment();
    const entries=items.slice(0,6).filter(post=>/^[0-9]{1,19}$/.test(post?.id||''));
-   const metrics=post=>{
-     const m=post.public_metrics||{};
-     return [[m.like_count,'赞 {0}'],[m.repost_count??m.retweet_count,'转发 {0}'],
-       [m.reply_count,'回复 {0}'],[m.quote_count,'引用 {0}']]
-       .filter(([count])=>Number.isSafeInteger(count)&&count>=0);
-   };
    const scored=local?[]:entries.filter(post=>!post.local_receipt&&post.post_kind==='original'&&
      Number.isSafeInteger(post.public_metrics?.like_count)&&post.public_metrics.like_count>=0);
    const featured=entries[0]?.local_receipt?entries[0]:
@@ -1678,7 +1808,7 @@ SCRIPT = r'''
      }
      if(typeof post.text==='string'&&post.text)OAUI.raw(text,post.text);
      else OAUI.set(text,receipt?'此回执没有保存帖文。':'X 未返回帖文。');
-     const date=xHomeTime(receipt?post.recorded_at:post.created_at),counts=receipt?[]:metrics(post);
+     const date=xHomeTime(receipt?post.recorded_at:post.created_at),counts=receipt?[]:xPostMetrics(post);
      OAUI.raw(meta,[date,receipt?OAUI.format(post.readback_matched?'本机回执 · 已独立读回':'本机发布回执'):'',
        ...counts.map(([count,label])=>OAUI.format(label,[count]))].filter(Boolean).join(' · '));
      const link=document.createElement('button');link.type='button';link.className='quiet';
@@ -2460,7 +2590,6 @@ SCRIPT = r'''
    capabilityCheck.sync(activePlatform,isWechat()?wechatConnection:platformConnection,rows,active);
  }
  $('capabilityOpenCurrent').onclick=()=>openCapabilities(activePlatform,current()?.connection_id||'');
- $('xOverviewCapabilities').onclick=()=>openCapabilities(xPlatform);
  function boardAccountContext(node,anchor,row,primary,stale){
    cardContext.bind(node,anchor,()=>{
      const items=[{label:OAUI.format('打开本号'),run:primary}];

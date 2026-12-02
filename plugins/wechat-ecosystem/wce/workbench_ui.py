@@ -872,12 +872,16 @@ body.oa-management.oa-native[data-workbench] .wb-dock #openAhoyDockNavigation bu
  padding:0;border-radius:0;background:transparent;overflow:visible
 }
 #openAhoyDockNavigation .oa-platform-logo{
- display:block;inline-size:auto;block-size:auto;max-inline-size:22px;max-block-size:19px;
- object-fit:contain
+ display:block;inline-size:auto;block-size:auto;max-inline-size:21px;
+ max-block-size:var(--wb-logo-height,14px);object-fit:contain;
+ translate:var(--wb-logo-x,0px) var(--wb-logo-y,0px)
 }
-#openAhoyDockNavigation [data-brand=x] .oa-platform-logo{max-block-size:20px}
-#openAhoyDockNavigation [data-brand=xiaohongshu] .oa-platform-logo{max-inline-size:26px}
-#openAhoyDockNavigation [data-brand=douyin] .oa-platform-logo{max-block-size:20px}
+/* The bottom OpenAhoy symbol paints about 14 × 13 px. Match its outline for
+   compact marks, and its painted area for the naturally wider wordmark. */
+#openAhoyDockNavigation [data-brand=wechat_official_account]{--wb-logo-x:.15px;--wb-logo-y:-.39px}
+#openAhoyDockNavigation [data-brand=x]{--wb-logo-height:14.25px;--wb-logo-x:.08px}
+#openAhoyDockNavigation [data-brand=xiaohongshu]{--wb-logo-x:-.65px;--wb-logo-y:-.17px}
+#openAhoyDockNavigation [data-brand=douyin]{--wb-logo-height:14.25px;--wb-logo-x:.18px;--wb-logo-y:-.34px}
 #openAhoyDockNavigation .oa-platform-logo--dark,
 body[data-color-scheme=dark] #openAhoyDockNavigation .oa-platform-logo--light{display:none}
 body[data-color-scheme=dark] #openAhoyDockNavigation .oa-platform-logo--dark{display:block}

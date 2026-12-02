@@ -4,7 +4,6 @@ HTML = '''
 <section id="wechatAllHome" aria-label="全部公众号" hidden>
  <div class="wx-issue-grid">
   <section class="wx-issue-news" aria-label="近期发表">
-   <p id="wxAllRecentState" role="status">正在读取公众号…</p>
    <ol id="wxAllFeatured"></ol>
    <section id="wxAllUpdates" aria-labelledby="wxAllUpdatesTitle" hidden>
     <header><h3 id="wxAllUpdatesTitle">更多图文</h3><button id="wxAllShowMore" type="button" hidden>继续浏览</button></header>
@@ -58,7 +57,6 @@ body.oa-management.oa-native.oa-wechat-overview #wechatWorkspaceMain #wechatAllH
 #wechatAllHome :is(p:empty,[hidden]),#wxRecommendations[hidden],#wxAllRecommendationsSlot:empty{display:none!important}
 .wx-issue-grid{display:grid;grid-template-columns:minmax(0,1fr) clamp(172px,18cqw,222px);gap:clamp(12px,1.35cqw,19px);align-items:start}
 .wx-issue-news,.wx-issue-extras{min-width:0}
-#wxAllRecentState{padding:4px 0 10px;color:var(--muted);font-size:12px}
 #wxAllFeatured,#wxAllRecent{padding:0;list-style:none}
 #wxAllFeatured{display:grid;grid-template-columns:minmax(0,1fr);align-items:start;gap:12px}
 #wxAllFeatured:has(>li:nth-child(2)){grid-template-columns:minmax(0,2.35fr) minmax(0,1fr)}
@@ -243,7 +241,6 @@ function OAWechatOverview(tool,displayName,open,bindContext){
  function button(className,label,action){
    const result=node('button');result.type='button';result.className=className;result.textContent=label;result.onclick=action;return result;
  }
- function state(id,text,...parts){ui.set($(id),text,...parts);}
  const accountKey=group=>group.row.connection_id;
  const coverFor=article=>wechatHomeCoverURL(article?.cover_url)||wechatHomeCoverURL(article?.thumb_url);
  function articleCover(item,article,lead){
@@ -338,12 +335,8 @@ function OAWechatOverview(tool,displayName,open,bindContext){
  }
  function paint(){
    if(!report)return;
-   const {rows,results,pending}=report;
-   const released=results.map(slot=>slot.value).filter(Array.isArray);
-   const groups=released.flat().sort((a,b)=>(b.published||b.updated||0)-(a.published||a.updated||0));
-   state('wxAllRecentState',pending&&!groups.length?'正在读取各号近期发表…':!rows.length?'添加公众号后，这里会汇集近期文章。':
-     !released.length?'近期发表暂不可读。':!groups.length?'可读取的公众号暂无近期发表。':
-     !pending&&released.length<rows.length?'部分公众号的近期发表暂不可读。':'');
+   const {rows,results}=report;
+   const groups=results.flatMap(slot=>slot.value||[]).sort((a,b)=>(b.published||b.updated||0)-(a.published||a.updated||0));
    const lead=groups.find(group=>coverFor(group.entries[0]))||groups[0];
    const others=lead?groups.filter(group=>group!==lead):[];
    const peer=others.find(group=>accountKey(group)!==accountKey(lead)&&coverFor(group.entries[0]))||
@@ -378,8 +371,7 @@ function OAWechatOverview(tool,displayName,open,bindContext){
    if(scope!==key)visibleUpdates=6;
    scope=key;const issued=++run;
    if(rows===null){
-     report={rows:[],results:[],pending:false};paint();report=null;
-     state('wxAllRecentState','正在读取公众号…');return;
+     report={rows:[],results:[]};paint();report=null;return;
    }
    const wanted=new Set(rows.map(id));
    for(const identity of accountReports.keys())if(!wanted.has(identity))accountReports.delete(identity);
@@ -392,7 +384,7 @@ function OAWechatOverview(tool,displayName,open,bindContext){
      if(!localOnly&&(refresh||slot.pending||!slot.at))queued.push([row,slot]);
      return slot;
    });
-   report={rows,results,pending:queued.length>0};paint();
+   report={rows,results};paint();
    if(!queued.length)return;
    let cursor=0;
    const worker=async()=>{
@@ -401,16 +393,9 @@ function OAWechatOverview(tool,displayName,open,bindContext){
        await collect(row,slot);
      }
    };
-   void Promise.all(Array.from({length:Math.min(queued.length,3)},worker)).then(()=>{
-     if(issued!==run)return;
-     report={rows,results,pending:false};paint();
-   });
+   void Promise.all(Array.from({length:Math.min(queued.length,3)},worker));
  }
- return {target,unavailable(){
-   target(null);
-   report={rows:[],results:[],pending:false};paint();
-   state('wxAllRecentState','账号读取失败');
- }};
+ return {target,unavailable:()=>target(null)};
 }
 
 function OAWechatRecommendations(goOverview,openTemplates,bindContext){
