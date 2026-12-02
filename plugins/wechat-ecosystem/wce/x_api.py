@@ -7,7 +7,8 @@ import re
 from socket import gaierror
 import uuid
 from datetime import datetime
-from time import monotonic
+from email.utils import parsedate_to_datetime
+from time import monotonic, time
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -110,6 +111,26 @@ class XResponseUnknown(WCEError):
         super().__init__('X_RESPONSE_UNKNOWN')
 
 
+class XCreditRateLimit(WCEError):
+    def __init__(self, headers):
+        super().__init__('X_HTTP_429')
+        now = int(time())
+        retry = headers.get('Retry-After', '') if headers else ''
+        reset = headers.get('X-Rate-Limit-Reset', '') if headers else ''
+        self.retry_at = int(reset) if re.fullmatch(r'[0-9]{1,12}', reset) else 0
+        if re.fullmatch(r'[0-9]{1,9}', retry):
+            self.retry_at = max(self.retry_at, now + int(retry))
+        elif retry:
+            try:
+                deadline = parsedate_to_datetime(retry)
+                if deadline.tzinfo is not None:
+                    self.retry_at = max(self.retry_at, int(deadline.timestamp()))
+            except (ValueError, OverflowError, OSError):
+                pass
+        if self.retry_at <= now:
+            self.retry_at = None
+
+
 class XHTTP:
     def __init__(self):
         self.opener = build_opener(NoRedirect())
@@ -169,6 +190,8 @@ class XHTTP:
         except HTTPError as error:
             # Never surface the response body, request, token or callback code.
             try:
+                if error.code == 429 and (method, path) == ('GET', '/2/usage/credits'):
+                    raise XCreditRateLimit(error.headers) from None
                 code = read_http_error(error) if user_post_read or relation_list or relation_profile or operations_read else 'X_HTTP_' + str(error.code)
                 if refreshing and error.code == 400:
                     try:
@@ -345,6 +368,7 @@ class XHTTP:
     def post(self, token, post_id, *, user_post_read=False, include_note=False):
         query = self.post_query()
         query['expansions'] += ',referenced_posts'
+        query['media.fields'] += ',preview_image_url'
         if user_post_read or include_note:
             query['post.fields'] += ',note_post'
         return self.request('GET', '/2/tweets/' + identifier(post_id), token=token, query=query,

@@ -211,6 +211,30 @@ def post_page_read(result, request_cursor, *, search=False):
     return {'state': state, 'page_state': state, 'next_token': cursor, 'result': payload}
 
 
+def post_display_media(includes, wanted):
+    """Project only public display media with an unambiguous requested key."""
+    items = includes.get('media') if isinstance(includes, dict) else None
+    if not isinstance(items, list):
+        return {}
+    assets, seen = {}, set()
+    for item in items:
+        key = item.get('media_key') if isinstance(item, dict) else None
+        if not isinstance(key, str) or key not in wanted:
+            continue
+        if key in seen:
+            assets.pop(key, None)
+            continue
+        seen.add(key)
+        kind = item.get('type')
+        field = 'url' if kind == 'photo' else 'preview_image_url'
+        url = item.get(field)
+        if kind in ('photo', 'animated_gif', 'video') and isinstance(url, str) and len(url) <= 1024 and re.fullmatch(
+            r'https://pbs\.twimg\.com/(?:media|ext_tw_video_thumb|amplify_video_thumb|tweet_video_thumb)/'
+            r'[A-Za-z0-9_./-]+(?:\?(?:format|name)=[A-Za-z0-9_]+(?:&(?:format|name)=[A-Za-z0-9_]+)?)?', url):
+            assets[key] = {'media_key': key, 'type': kind, field: url}
+    return assets
+
+
 def home_feed(view, owner, observed_at):
     """Keep only bounded display data returned for this account's first page."""
     payload = view.get('result', {})
@@ -244,21 +268,7 @@ def home_feed(view, owner, observed_at):
             if kept:
                 entry['attachments'] = {'media_keys': kept}
         rows.append(entry)
-    includes = payload.get('includes')
-    items = includes.get('media') if isinstance(includes, dict) else None
-    assets = {}
-    if isinstance(items, list):
-        for item in items:
-            key = item.get('media_key') if isinstance(item, dict) else None
-            if not isinstance(key, str) or key not in wanted_media or key in assets:
-                continue
-            kind = item.get('type')
-            field = 'url' if kind == 'photo' else 'preview_image_url'
-            url = item.get(field)
-            if kind in ('photo', 'animated_gif', 'video') and isinstance(url, str) and len(url) <= 1024 and re.fullmatch(
-                r'https://pbs\.twimg\.com/(?:media|ext_tw_video_thumb|amplify_video_thumb|tweet_video_thumb)/'
-                r'[A-Za-z0-9_./-]+(?:\?(?:format|name)=[A-Za-z0-9_]+(?:&(?:format|name)=[A-Za-z0-9_]+)?)?', url):
-                assets[key] = {'media_key': key, 'type': kind, field: url}
+    assets = post_display_media(payload.get('includes'), wanted_media)
     return {'items': rows, 'media': list(assets.values()), 'observed_at': observed_at, 'page_state': view['state']}
 
 

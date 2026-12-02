@@ -19,11 +19,11 @@ from .own_account_metadata import read_metadata
 from .own_bootstrap_security import path_check
 from .own_connection_policy import atomic_write, locked, registry_path
 from .own_connection_registry import mkdir
-from .x_api import CALLBACK, RELATION_SCOPES, SCOPES, XHTTP, XResponseUnknown, identifier
+from .x_api import CALLBACK, RELATION_SCOPES, SCOPES, XCreditRateLimit, XHTTP, XResponseUnknown, identifier
 from .x_operations import OPTIONAL_READ_SCOPES
 from .x_application import CLIENT_ID
 from .x_oauth import AuthorizationAccountMismatch, OAuthFlow
-from .x_discovery import (DISCOVERY_TYPES, home_feed, post_data, post_page_read, references, reply_matches, require,
+from .x_discovery import (DISCOVERY_TYPES, home_feed, post_data, post_display_media, post_page_read, references, reply_matches, require,
                           search_options, single_post_read)
 
 
@@ -218,6 +218,9 @@ class XPlatform:
                     'binding_revision':self._binding_revision(c),'username':profile['username'],'profile_image_url':profile.get('profile_image_url'),
                     **({k:profile[k] for k in ('followers_count','read_at') if k in profile}),
                     'authorization':{'scopes':list(c['scope']),'state':authorization},
+                    **({'billing':{'selection':c['credential_scope'],
+                                  'application_key':fingerprint(['x-credits-app',c['client_id']])}}
+                      if 'client_id' in c else {}),
                     'own_application': 'CONNECTED' if 'client_id' in c and c['state'] in ('BOUND','REFRESHING')
                     else 'NEEDS_AUTHORIZATION' if 'client_id' in c else 'UNCONFIGURED'})
             return rows
@@ -376,18 +379,34 @@ class XPlatform:
             result['expected_username'] = prior['profile'].get('username')
         return result
 
-    def billing(self, cid, expected_application):
-        self._connection(cid)
+    def billing(self, cid, expected_application, binding_revision=None):
+        self._connection(cid, binding_revision=binding_revision)
         with locked(self.root / 'connection.lock'):
             value = self._load()
-            c = self._connection(cid, value)
+            c = self._connection(cid, value, binding_revision=binding_revision)
             if 'client_id' not in c:
                 return {'state': 'LEGACY_APP', 'connection_id': cid}
             if c['credential_scope'] != expected_application:
                 raise WCEError('X_APPLICATION_CHANGED')
-            credits = self.api.credits(self._access(value, cid))
-            return {'state': 'AVAILABLE', 'connection_id': cid, 'application': expected_application,
-                    'currency': 'USD', 'source': 'X_API', 'checked_at': self.clock(), **credits}
+            revision = self._binding_revision(c)
+            token = self._access(value, cid)
+        # The read uses the original grant. Do not hold the account write lock
+        # across a remote read or publish its result after a concurrent rebind.
+        try:
+            result = {'state':'AVAILABLE','currency':'USD','source':'X_API',
+                      **self.api.credits(token),'checked_at':self.clock()}
+        except (XCreditRateLimit, XResponseUnknown) as error:
+            if binding_revision is None:
+                raise
+            if isinstance(error, XCreditRateLimit):
+                result = {'state':'RATE_LIMITED','retry_at':error.retry_at}
+            else:
+                result = {'state':'UNAVAILABLE','reason':error.kind}
+        current = self._connection(cid, binding_revision=revision)
+        if current['credential_scope'] != expected_application:
+            raise WCEError('X_APPLICATION_CHANGED')
+        return result | {'connection_id':cid,'application':expected_application,
+                         **({'binding_revision':revision} if binding_revision is not None else {})}
 
     def _finish(self, client_id, token_value, guard=nullcontext, *, expected_connection_id=None,
                 application_name=None, expected_scope=None, expected_user_id=None, removal_markers=None,
@@ -721,12 +740,35 @@ class XPlatform:
                 continue
             fields = receipt.get('input')
             text = fields.get('text',fields.get('title','')) if isinstance(fields,dict) else ''
+            matched = receipt.get('native_readback',receipt.get('readback_state',result.get('readback_state'))) == 'MATCHED'
             item = {'id':post_id,'recorded_at':stamp,'text':text[:500] if isinstance(text,str) else '',
-                    'readback_matched':receipt.get('native_readback',result.get('readback_state'))=='MATCHED'}
+                    'readback_matched':matched}
+            if matched and receipt['kind']=='post':
+                thumbs = self._receipt_thumbnails(receipt, account, post_id)
+                if thumbs:
+                    item['thumbnail_urls'] = thumbs
             key=(cid,post_id)
             if key not in posts or posts[key]['recorded_at']<stamp:
                 posts[key]=item | {'connection_id':cid,'binding_revision':self._binding_revision(account)}
         return sorted(posts.values(),key=lambda row:row['recorded_at'],reverse=True)[:6]
+
+    def _receipt_thumbnails(self, receipt, account, post_id):
+        actual = receipt.get('actual')
+        if not isinstance(actual, dict) or actual.get('errors'):
+            return []
+        post = actual.get('data')
+        try:
+            keys = self._media_keys(receipt)
+            if (not isinstance(keys, list) or not 0 < len(keys) <= 4
+                    or any(not isinstance(key, str) or not re.fullmatch(r'[0-9]+_[0-9]+', key) for key in keys)
+                    or len(set(keys)) != len(keys)
+                    or not isinstance(post, dict) or post.get('id') != post_id
+                    or not self._matches(post, account, receipt, known_post=True)):
+                return []
+        except (KeyError, TypeError):
+            return []
+        media = post_display_media(actual.get('includes'), keys)
+        return [media[key].get('url') or media[key]['preview_image_url'] for key in keys if key in media]
 
     def _attempt_path(self, cid, kind, attempt_id):
         if type(attempt_id) is not str or re.fullmatch(r'[A-Za-z0-9_-]{1,128}', attempt_id) is None:

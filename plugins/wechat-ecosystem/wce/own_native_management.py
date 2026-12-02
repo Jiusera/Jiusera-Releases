@@ -328,7 +328,7 @@ SCRIPT = r'''
    }
   }
  })]));
- function dispose(){xRelations.close();OAWorkspaceTheme.dispose();disableIMW();OAStudio.dispose();homeIntro?.close();showMedia('');studioSound.close();video.dispose();if(audioMode)audioWorkspace.close();xManagement?.dispose();xhsManagement?.dispose();projectContext?.dispose();closed=true;ready=false;for(const editor of editors.values())editor.setReady(false);
+ function dispose(){xOverviewCredits.dispose();xRelations.close();OAWorkspaceTheme.dispose();disableIMW();OAStudio.dispose();homeIntro?.close();showMedia('');studioSound.close();video.dispose();if(audioMode)audioWorkspace.close();xManagement?.dispose();xhsManagement?.dispose();projectContext?.dispose();closed=true;ready=false;for(const editor of editors.values())editor.setReady(false);
    for(const p of pending.values()){clearTimeout(p.timer);p.reject(new Error('VIEW_CLOSED'));}pending.clear();
    for(const el of document.querySelectorAll('button,input,select,textarea'))el.disabled=true;
  }
@@ -377,7 +377,8 @@ SCRIPT = r'''
  async function tool(name,args,onProgress){
    if(!ready||!allowed.has(name))throw new Error('UI_TOOL_UNAVAILABLE');
    const imageGeneration=name==='image.ark.canvas'&&args.action==='generate';
-   return rpc('tools/call',{name,arguments:args},imageGeneration?240000:35000,imageGeneration?onProgress:undefined);
+   const credits=name==='x.ui.action'&&args.operation==='BILLING'&&args.arguments?.binding_revision;
+   return rpc('tools/call',{name,arguments:args},imageGeneration?240000:credits?70000:35000,imageGeneration?onProgress:undefined);
  }
  function content(result){if(result?.isError||!result?.structuredContent)throw new Error('MANAGEMENT_READ_FAILED');return result.structuredContent;}
  OAWritingRules(async args=>{
@@ -426,7 +427,7 @@ SCRIPT = r'''
    $('xPlatformOverviewBack').setAttribute('aria-current',x&&!platformConnection&&!checkingPlatform()?'page':'false');
    if(x){
      $('settingsPanel').hidden=checkingPlatform()||!xBindingOpen&&(!row||xPage==='home');
-     syncXHome();syncXOverview();
+     syncXHome();syncXOverview();xOverviewCredits.sync();
    } else if (isWechat()&&checkingPlatform()) {
      $('settingsPanel').hidden=true;
    }
@@ -1155,7 +1156,7 @@ SCRIPT = r'''
    paintAccountHeader();
    const row=current();
    openAhoyBoard.paintAccountEvidence($('xAccountEvidence'),isXWorkspace()?row:null);
-   if(isXWorkspace()){syncXHome();syncXOverview();}
+   if(isXWorkspace()){syncXHome();syncXOverview();xOverviewCredits.sync();}
    syncOpenAhoyAccountDock();
    $('selectedAccount').replaceChildren();
    if(row){const line=document.createElement('p');line.className='account-id';line.textContent=typeof row.account_id==='string'?(platform(row.platform_id)?.account_id_label||'账号标识')+' '+row.account_id:'账号资料暂不可用';$('selectedAccount').append(line);}
@@ -1397,6 +1398,7 @@ SCRIPT = r'''
    prepareEditors();
    if(view==='platform')void renderAccounts({preserveSelection:true,localOnly});
    syncOpenAhoyDock();
+   xOverviewCredits.sync();
  }
  function refresh({afterWrite=false}={}){
    if(!ready||closed||launching)return Promise.resolve();
@@ -1501,6 +1503,13 @@ SCRIPT = r'''
   }});
  document.querySelectorAll('[data-workspace-project]').forEach(button=>button.addEventListener('click',()=>$('contextSettingsTab').click()));
  let xToolsOrigin=null;
+ const xOverviewCredits=OAXOverviewCredits({read:xPanelRead,label:row=>name(row)||row.username||row.account_id,
+   scope:()=>{
+     const accounts=rows.filter(row=>row.platform_id===xPlatform&&row.connection_id!=='x-unavailable');
+     const active=ready&&!closed&&isXWorkspace()&&!xBindingOpen&&!checkingPlatform()&&
+       openAhoyBoard.readState(xPlatform)!=='FAILED';
+     return {rows:accounts,overview:active&&!platformConnection&&!$('xOverview').hidden};
+   }});
  let xOverviewScope=null,xOverviewRun=0;
  function syncXOverview(){
    const overview=$('xOverview');
@@ -1536,7 +1545,8 @@ SCRIPT = r'''
        const row=available.get(post.connection_id);
        if(!row||row.binding_revision!==post.binding_revision||!/^\d{1,19}$/.test(post.id||''))continue;
        const item=document.createElement('li'),owner=document.createElement('p'),excerpt=document.createElement('p');
-       const link=document.createElement('button');
+       const link=document.createElement('button'),body=document.createElement('div');
+       body.className='x-post-body';
        OAUI.raw(owner,[name(row),row.username?'@'+row.username:''].filter(Boolean).join(' · '));
        OAUI.raw(excerpt,post.text||'');if(!post.text)OAUI.set(excerpt,'帖子正文暂无本机记录。');
        link.type='button';OAUI.set(link,'打开原帖');
@@ -1547,7 +1557,7 @@ SCRIPT = r'''
            .catch(()=>{if(valid())OAUI.set(status,'当前宿主无法打开原帖。');});
        };
        cardContext.bind(item,link,()=>[{label:link.textContent,run:link.onclick}]);
-       item.append(owner,excerpt,link);lines.push(item);
+       body.append(owner,excerpt,link);item.append(xPostSquare(post),body);lines.push(item);
      }
      items.replaceChildren(...lines);count.textContent=String(lines.length);
      OAUI.set(status,lines.length?'来源为本机发布回执。':'本机暂无可显示的发布回执。');
@@ -1620,6 +1630,19 @@ SCRIPT = r'''
    }catch(_){}
    return '';
  }
+ function xPostSquare(post,images=new Map(),eager=false){
+   const slot=document.createElement('div'),empty=document.createElement('small');
+   slot.className='x-post-square';OAUI.set(empty,'暂无配图');slot.append(empty);
+   const linked=Array.isArray(post.attachments?.media_keys)?post.attachments.media_keys.slice(0,4).map(key=>images.get(key)):[];
+   const known=Array.isArray(post.thumbnail_urls)?post.thumbnail_urls.slice(0,4):[];
+   const sources=[...new Set([...linked,...known].map(xHomeMediaURL).filter(Boolean))];
+   if(!sources.length)return slot;
+   const img=document.createElement('img');img.alt=OAUI.format('原帖配图');
+   img.referrerPolicy='no-referrer';img.loading=eager?'eager':'lazy';
+   img.addEventListener('load',()=>{img.dataset.ready='';},{once:true});
+   img.addEventListener('error',()=>{if(sources.length)img.src=sources.shift();else img.remove();});
+   img.src=sources.shift();slot.append(img);return slot;
+ }
  function xHomePosts(items,row,local,media=[]){
    const fragment=document.createDocumentFragment();
    const entries=items.slice(0,6).filter(post=>/^[0-9]{1,19}$/.test(post?.id||''));
@@ -1645,12 +1668,6 @@ SCRIPT = r'''
      const li=document.createElement('li'),body=document.createElement('div'),text=document.createElement('p'),meta=document.createElement('small');
      body.className='x-post-body';
      if(post===featured)li.classList.add('x-post-featured');
-     const image=(Array.isArray(post.attachments?.media_keys)?post.attachments.media_keys:[]).map(key=>images.get(key)).find(Boolean);
-     if(image){
-       const img=document.createElement('img');img.className='x-post-image';img.alt=OAUI.format('原帖配图');
-       img.referrerPolicy='no-referrer';img.loading=post===featured?'eager':'lazy';
-       img.addEventListener('error',()=>img.remove(),{once:true});img.src=image;li.append(img);
-     }
      if(post===featured&&!receipt&&scored.length){
        const rank=document.createElement('span');rank.className='x-post-rank';
        OAUI.set(rank,'近期点赞最多');body.append(rank);
@@ -1672,7 +1689,7 @@ SCRIPT = r'''
        }
      };
      cardContext.bind(li,link,()=>[{label:link.textContent,run:link.onclick}]);
-     body.append(text,meta,link);li.append(body);fragment.append(li);
+     body.append(text,meta,link);li.append(xPostSquare(post,images,post===featured),body);fragment.append(li);
    }
    xHomePostRows.replaceChildren(fragment);
    return {sample:entries.length,compared:scored.length};
@@ -3096,6 +3113,7 @@ SCRIPT = r'''
      $('xHome').hidden=$('xOverview').hidden=$('xWorkspaceHome').hidden=true;
      if(xHomeScope)syncXHome();
      if(xOverviewScope!==null)syncXOverview();
+     xOverviewCredits.sync();
    }
    document.body.classList.toggle('oa-account-workspace',isAccountWorkspace());
    $('xPlatformBack').hidden=platformAccountRail.hidden=!isAccountWorkspace();

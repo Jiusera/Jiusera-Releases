@@ -177,7 +177,8 @@ UI_SPEC = {'oneOf': [schema({'operation': {'type': 'string', 'const': op},
     ('APP_BEARER_CANCEL', schema(APP_BEARER_TARGET | {'intent':APP_BEARER_INTENT})),
     ('APP_BEARER_SAVE', schema(APP_BEARER_TARGET | {'intent':APP_BEARER_INTENT,
                                                    'envelope':APP_BEARER_ENVELOPE})),
-    ('BILLING', schema({'connection_id': CID, 'expected_application': APP_SELECTION})),
+    ('BILLING', schema({'connection_id': CID, 'expected_application': APP_SELECTION},
+                       {'binding_revision': APP_SELECTION})),
     ('RELATIONS_AUTHORIZE', schema({'connection_id': CID}, {'base_only': {'type': 'boolean'}})),
     ('RELATIONS_PAGE', schema({'connection_id': CID, 'direction': {'type': 'string', 'enum': ['following', 'followers']},
                                'max_results': {'type': 'integer', 'minimum': 1, 'maximum': 1000}},
@@ -333,7 +334,8 @@ class XPlatformRouter:
             if op.startswith('APP_BEARER_'):
                 return self.x.app_access.panel(op, **a)
             if op == 'BILLING':
-                return self.x.billing(a['connection_id'], a['expected_application'])
+                return self.x.billing(a['connection_id'], a['expected_application'],
+                                      **({'binding_revision':a['binding_revision']} if 'binding_revision' in a else {}))
             if op == 'CLAIM_PRODUCTION_ORIGINAL':
                 return self.x.claim_production(a['connection_id'],a['production_id'],a['binding_revision'])
             if op == 'RECOVERY':
