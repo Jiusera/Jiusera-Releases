@@ -1,6 +1,6 @@
 # Jiusera 0.7.126
 
-Jiusera 是 Codex 中的创作工作台，提供内嵌管理页、项目规则/Skills、创作模板、反馈诊断及软件更新入口。
+Jiusera 是 Codex 中的创作工作台，提供内嵌管理页、项目规则/Skills、创作模板、反馈诊断及软件更新入口。OpenAhoy 是 Jiusera 中负责平台账号与内容运营的模块。
 
 - 微信公众号：本人绑定账号，按实际接口权限处理图文、草稿、归组和普通发表。
 - X：在管理页保存自己的 X 开发者应用资料，再到 X 官方页面授权。可发布纯文字或带媒体的帖子，实际能力由该应用的权限、额度及账号权益决定。
@@ -212,16 +212,16 @@ AutoDL · MiniMax H3 的模型配置沿用原入口，可查询原项目任务�
 
 复制下列文字到目标电脑 Codex：
 
-> 请先从本机 Codex 配置定位已启用的 OpenAhoy 原槽，有原槽时用 `codex plugin list --marketplace 原市场名 --json` 核对。已有安装先读取 https://github.com/Jiusera/Jiusera-Releases/blob/v0.7.117/UPDATE_PROMPT.md 的迁移分类，只更新原 OpenAhoy 并保留 namespace，不移除共享市场、不另启第二份；只有从未安装时才读取固定 v0.7.117/INSTALL_PROMPT.md。目标运行包为固定的正式公开 0.7.117，核对其 RELEASE.json、SHA256SUMS 和完整manifest，保留账号、系统钥匙串、项目规则和原稿。安装后检查工具与管理页；此次不生产、上传、发表或启用定时任务，不索取Secret。
+> 请先从本机 Codex 配置定位已启用的 Jiusera 插件原槽，有原槽时用 `codex plugin list --marketplace 原市场名 --json` 核对。已有安装先读取 https://github.com/Jiusera/Jiusera-Releases/blob/v0.7.126/UPDATE_PROMPT.md 的迁移分类，只更新原 Jiusera 插件并保留 namespace，不移除共享市场、不另启第二份；只有从未安装时才读取固定 v0.7.126/INSTALL_PROMPT.md。目标运行包为固定的正式公开 0.7.126，核对其 RELEASE.json、SHA256SUMS 和完整manifest，保留账号、系统钥匙串、项目规则和原稿。安装后检查工具与管理页；此次不生产、上传、发表或启用定时任务，不索取Secret。
 
 已安装用户按固定版 UPDATE_PROMPT.md 从 Codex 聊天同槽升级。公开安装源无需 GitHub 账号、token 或私库邀请。全新安装时先登记固定市场，登记成功后再安装：
 
 ```sh
-codex plugin marketplace add https://github.com/Jiusera/Jiusera-Releases.git --ref v0.7.117
+codex plugin marketplace add https://github.com/Jiusera/Jiusera-Releases.git --ref v0.7.126
 codex plugin add wechat-ecosystem@openahoy-distribution
 ```
 
-已有安装先读本仓库 UPDATE_PROMPT.md 的迁移分类：共享市场只更新 OpenAhoy 条目并保持原namespace，禁止remove整个共享市场；独占源才按实际登记切换。不要卸载插件、删除用户数据或手改缓存。`--ref v0.7.117` 固定本版，登记超时时先只读对账，完整步骤见 UPDATE_PROMPT.md。
+已有安装先读本仓库 UPDATE_PROMPT.md 的迁移分类：共享市场只更新 Jiusera 插件条目并保持原namespace，禁止remove整个共享市场；独占源才按实际登记切换。不要卸载插件、删除用户数据或手改缓存。`--ref v0.7.126` 固定本版，登记超时时先只读对账，完整步骤见 UPDATE_PROMPT.md。
 
 安装后的当前聊天是否立即加载由 Codex 宿主决定；只有确实需要且没有单插件刷新入口时再集中提示一次，不承诺所有宿主免重开。桌面插件卡片/入口以实际宿主显示为准。
 
@@ -232,7 +232,7 @@ codex plugin add wechat-ecosystem@openahoy-distribution
 从目标版本的发行源码检出运行构建器。ZIP 直接使用该检出中 Git 市场的运行文件和已检入的原生助手。同一份源码生成相同字节的 ZIP。
 
 ```sh
-python3 -B scripts/build_codex_plugin.py /absolute/path/openahoy-0.7.117-macos-arm64
+python3 -B scripts/build_codex_plugin.py /absolute/path/openahoy-0.7.126-macos-arm64
 ```
 
 修改发行源码后，先用 `python3 -B scripts/build_codex_plugin.py --refresh-manifest` 更新两份清单。该命令只更新本检出的清单。构建要求目标目录和 ZIP 均待创建。
