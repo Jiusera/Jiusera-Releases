@@ -70,7 +70,8 @@ def html(*,templates):
    <label>作用范围 <select id="r10Mode" disabled></select></label>
   </div>
   <div id="r10Threads" role="group" aria-label="允许写入本号的对话"></div>
-  <div class="actions"><button type="button" id="r10Save" disabled>保存关联</button>
+  <div class="actions"><button type="button" id="r10Recover" hidden disabled>恢复本对话的原关联</button>
+   <button type="button" id="r10Save" disabled>保存关联</button>
    <button type="button" id="r10Remove" disabled>移除关联</button>
    <button type="button" id="r10Read">重新读取</button></div>
  </section>
@@ -469,7 +470,9 @@ function OAWechatSetup(rules,templates,host,selectAdvanced){
    const data=contextValue;
    projectSelect.disabled=loading||!data?.projects?.length;
    scopeSelect.disabled=loading||!scopeSelect.options.length;
-   $('r10Save').disabled=loading||!data||(scopeSelect.value==='current'?!data.current_thread:
+   $('r10Recover').hidden=!data?.can_recover_current;
+   $('r10Recover').disabled=loading||!data?.can_recover_current;
+   $('r10Save').disabled=loading||!data||data.can_recover_current||(scopeSelect.value==='current'?!data.current_thread:
      !projectSelect.value||!scopeSelect.value||(scopeSelect.value==='threads'&&!threadList.querySelector('input:checked')));
    $('r10Remove').disabled=loading||!data?.rule;
    threadList.querySelectorAll('input').forEach(input=>input.disabled=loading);
@@ -532,17 +535,21 @@ function OAWechatSetup(rules,templates,host,selectAdvanced){
      option(projectSelect,'','选择 Codex 项目');
      for(const p of data.projects)option(projectSelect,p.id,p.name+' · '+p.id.slice(-8));
      projectSelect.value=project||rule?.project_id||'';
+     if(data.current_thread)option(scopeSelect,'current','仅当前原生对话');
      if(data.projects.length){
        option(scopeSelect,'project','整个项目（含新对话）');
        option(scopeSelect,'threads','项目内指定对话');
-     }else if(data.current_thread)option(scopeSelect,'current','仅当前原生对话');
+     }
      if([...scopeSelect.options].some(o=>o.value===(preferred||rule?.mode)))scopeSelect.value=preferred||rule.mode;
      renderThreads(rule?.threads.map(t=>t.id)||[]);
      renderProductions(data,cid);
      const scopeLabel=rule?.mode==='project'?'整个项目（含新对话）':rule?.threads.map(t=>t.name+' · '+t.id.slice(-8)).join('、');
      $('r10Summary').textContent=(rule?'已保存 · '+[rule.project_name,scopeLabel].filter(Boolean).join(' · '):'本号尚未关联 Codex。')+
-       (data.membership==='CHANGED'?' 已保存的项目或对话成员已变化，请核对后保存。':'')+
-       (!data.projects.length?(data.current_thread?' 当前宿主未提供可核实的项目归属，可关联当前对话。':' 请在 Codex 原生对话中打开本号设置。'):'');
+       (data.can_recover_current?' 项目目录暂不可读。可在本对话恢复原关联，保留原制作单。':
+        data.membership==='RECOVERED_CURRENT'?' 本对话的原关联已恢复。':
+        data.membership==='AUTHORITY_CHANGED'?' 本号连接或授权已变更，请核对后重新保存。':
+        data.membership==='CHANGED'?' 已保存的项目或对话成员已变化，请核对后保存。':
+        !data.projects.length?(data.current_thread?' 当前宿主未提供可核实的项目归属，可关联当前对话。':' 请在 Codex 原生对话中打开本号设置。'):'');
      contextButtons(false);
    }catch(e){
      if(cid===currentCid()&&seq===contextSeq){
@@ -555,17 +562,17 @@ function OAWechatSetup(rules,templates,host,selectAdvanced){
  projectSelect.onchange=()=>readContext(projectSelect.value,scopeSelect.value);
  scopeSelect.onchange=()=>{renderThreads(contextValue?.rule?.threads.map(t=>t.id)||[]);contextButtons(false);};
  $('r10Read').onclick=()=>readContext();
- async function changeContext(remove){
+ async function changeContext(action){
    const cid=currentCid(),data=contextValue;
    if(!cid||!data)return;
    const seq=++contextSeq,fields={expected_revision:data.revision};
-   if(!remove){fields.mode=scopeSelect.value;
+   if(action==='save'){fields.mode=scopeSelect.value;
      if(fields.mode!=='current')fields.project_id=projectSelect.value;
      if(fields.mode==='threads')fields.thread_ids=Array.from(threadList.querySelectorAll('input:checked'),n=>n.value);
    }
    contextButtons(true);
    try{
-     await contextCall(cid,remove?'remove':'save',fields);
+     await contextCall(cid,action,fields);
      if(seq===contextSeq&&cid===currentCid())await readContext();
    }catch(e){
      if(seq===contextSeq&&cid===currentCid()){
@@ -573,7 +580,9 @@ function OAWechatSetup(rules,templates,host,selectAdvanced){
      }
    }
  }
- $('r10Save').onclick=()=>changeContext(false);$('r10Remove').onclick=()=>changeContext(true);
+ $('r10Save').onclick=()=>changeContext('save');
+ $('r10Remove').onclick=()=>changeContext('remove');
+ $('r10Recover').onclick=()=>changeContext('recover_current');
  function syncContext(){
    const cid=ready&&$('wechatSetupHome').getClientRects().length?currentCid():'';
    if(contextAccount===cid)return;

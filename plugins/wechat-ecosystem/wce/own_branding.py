@@ -13,8 +13,8 @@ HORIZONTAL = (_ASSETS / 'Jiusera-horizontal-color.svg').read_text()
 
 @cache
 def video_model_mark():
-    raw = (_PACKAGE / 'assets/models/minimax-color-black.png').read_bytes()
-    return 'data:image/png;base64,' + base64.b64encode(raw).decode('ascii')
+    raw = (_PACKAGE / 'assets/models/minimax-wordmark-280.webp').read_bytes()
+    return 'data:image/webp;base64,' + base64.b64encode(raw).decode('ascii')
 
 
 def _dark_deer(artwork):
@@ -43,12 +43,26 @@ def host_icons():
 
 
 @cache
+def jiusera_header_style():
+    artwork = HORIZONTAL.encode('utf-8').replace(
+        b'width="1420" height="485" viewBox="0 0 1420 485"',
+        b'width="1196" height="485" viewBox="96 0 1196 485"', 1)
+    return f"""
+.oa-jiusera-logo.wb-brand-art{{
+  --wb-brand-light:url("{_svg_data(artwork)}");--wb-brand-dark:url("{_svg_data(_dark_deer(artwork))}");
+  display:block;aspect-ratio:1196 / 485;background:var(--wb-brand-light) center/contain no-repeat
+}}
+.oa-management[data-color-scheme="dark"] .wb-brand-art{{background-image:var(--wb-brand-dark)}}
+@media(prefers-color-scheme:dark){{
+ .oa-management:not([data-color-scheme]) .wb-brand-art{{background-image:var(--wb-brand-dark)}}
+}}
+"""
+
+
 def jiusera_header(trim=False):
-    artwork = HORIZONTAL.encode('utf-8')
     if trim:
-        # Balance the official wordmark's asymmetric transparent margins in the notch.
-        artwork = artwork.replace(b'width="1420" height="485" viewBox="0 0 1420 485"',
-                                  b'width="1196" height="485" viewBox="96 0 1196 485"', 1)
+        return '<span class="oa-brand-logo oa-jiusera-logo wb-brand-art" role="img" aria-label="Jiusera"></span>'
+    artwork = HORIZONTAL.encode('utf-8')
     images = ''.join(f'<img src="{_svg_data(svg)}" alt="">' for svg in (artwork, _dark_deer(artwork)))
     return '<span class="oa-brand-logo oa-jiusera-logo" role="img" aria-label="Jiusera">' + images + '</span>'
 

@@ -15,8 +15,9 @@ HOST = 'local'
 caller = ContextVar('wechat_codex_thread', default=None)
 held = ContextVar('wechat_scope_locks', default=())
 LIMIT = 256 * 1024
+DIRECTORY_ERRORS = frozenset({'CODEX_DIRECTORY_UNAVAILABLE','CODEX_DIRECTORY_INCOMPLETE'})
 UUID = {'type':'string','pattern':'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'}
-SPEC = schema({'action':{'type':'string','enum':['read','save','remove','choose_target']},'connection_id':ID},
+SPEC = schema({'action':{'type':'string','enum':['read','save','remove','choose_target','recover_current']},'connection_id':ID},
               {'production_id':ID,'project_id':UUID,'thread_ids':{'type':'array','items':UUID,'minItems':1,'uniqueItems':True},
                'expected_revision':{'type':'integer','minimum':0},
                'mode':{'type':'string','enum':['project','threads','current']}})
@@ -34,24 +35,51 @@ def host_call(metadata):
         caller.reset(token)
 
 
-def account_file(registry, cid):
-    from .wechat_component_binding import ComponentBinding, _cid
+def workspace_descriptor(registry):
     registry = Path(registry or registry_path()).absolute()
     data = read_registry(registry)
-    workspace = digest([str(registry),data.get('owner_digest')])
+    return registry, data, digest([str(registry),data.get('owner_digest')])
+
+
+def account_context(registry,cid):
+    from .wechat_component_binding import ComponentBinding, _cid
+    registry,data,workspace = workspace_descriptor(registry)
     if cid in data['connections']:
-        appid = resolve(cid,registry,readonly=True).data['appid']
+        policy = resolve(cid,registry,readonly=True)
+        appid = policy.data['appid']
+        authority = digest(['direct',cid,policy.fingerprint])
     else:
         rows = (ComponentBinding(registry)._cache() or {}).get('rows',[])
-        appid = next((row['appid'] for row in rows if _cid(row['appid'])==cid and row['state']=='ACTIVE'),None)
-    if not appid:
-        raise WCEError('CODEX_ACCOUNT_UNAVAILABLE')
+        row = next((item for item in rows if _cid(item['appid'])==cid and item['state']=='ACTIVE'),None)
+        if row is None:
+            raise WCEError('CONNECTION_NOT_BOUND')
+        appid = row['appid']
+        authority = digest(['managed',cid,row.get('originalId'),row['generation'],sorted(row['funcInfo'])])
     path = registry.parent / ('wechat-codex-scope-'+digest([workspace,appid])+'.json')
-    return path,workspace
+    return path,workspace,authority
 
 
 def stored(path):
-    return read_optional(path,LIMIT) or {'revision':0,'rule':None}
+    value = read_optional(path,LIMIT)
+    if value is None:
+        return {'revision':0,'rule':None}
+    if (type(value) is not dict or type(value.get('revision')) is not int or value['revision']<0
+            or 'rule' not in value):
+        raise WCEError('CODEX_ACCOUNT_SCOPE_UNAVAILABLE')
+    rule = value['rule']
+    if rule is not None:
+        if type(rule) is not dict or rule.get('mode') not in ('current','threads','project'):
+            raise WCEError('CODEX_ACCOUNT_SCOPE_UNAVAILABLE')
+        thread_rows = rule.get('threads')
+        if (type(thread_rows) is not list or any(type(row) is not dict or not valid_id(row.get('id'))
+                or type(row.get('name')) is not str for row in thread_rows)):
+            raise WCEError('CODEX_ACCOUNT_SCOPE_UNAVAILABLE')
+        mode = rule['mode']
+        if (mode=='current' and (rule.get('project_id') is not None or len(thread_rows)!=1)
+                or mode!='current' and not valid_id(rule.get('project_id'))
+                or mode=='project' and thread_rows or mode=='threads' and not thread_rows):
+            raise WCEError('CODEX_ACCOUNT_SCOPE_UNAVAILABLE')
+    return value
 
 
 def catalog(tid, project):
@@ -77,6 +105,41 @@ def selection(rule):
     return (rule['mode'],rule['project_id'],frozenset(t['id'] for t in rule['threads']))
 
 
+def _single_project_thread(rule,tid):
+    return bool(tid and rule and rule['mode']=='threads'
+                and len(rule['threads'])==1 and rule['threads'][0]['id']==tid)
+
+
+def _check_project(project,tid):
+    with local_directory() as directory:
+        if len(directory.threads(project,[tid]))!=1:
+            raise WCEError('CODEX_CHAT_OUTSIDE_ACCOUNT_SCOPE')
+
+
+def _recover_current(path,authority,tid,revision):
+    with locked(path.with_suffix('.lock')):
+        current = stored(path)
+        if current['revision']!=revision:
+            raise WCEError('CODEX_SCOPE_CHANGED_RELOAD')
+        if not _single_project_thread(current['rule'],tid):
+            raise WCEError('CODEX_LEGACY_CHAT_RECOVERY_UNAVAILABLE')
+        if current.get('authority',authority)!=authority:
+            raise WCEError('CODEX_SCOPE_AUTHORITY_CHANGED')
+        try:
+            _check_project(current['rule']['project_id'],tid)
+        except WCEError as exc:
+            if exc.code not in DIRECTORY_ERRORS:
+                raise
+        else:
+            raise WCEError('CODEX_LEGACY_CHAT_RECOVERY_UNAVAILABLE')
+        # This records the user's explicit confirmation in the same chat. Keep
+        # the original source revision and project for existing works and keys.
+        updated = {**current,'authority':authority,'current_recovery':True}
+        if updated!=current:
+            atomic_write(path,updated,LIMIT)
+        return {'state':'OBSERVED','revision':current['revision'],'rule':current['rule']}
+
+
 def manage(registry, args):
     strict_validate(args,SPEC)
     action = args['action']
@@ -86,13 +149,15 @@ def manage(registry, args):
         if extra!={'production_id','expected_revision'}:
             raise WCEError('INVALID_TOOL_ARGUMENTS')
         return targets.choose(registry,args)
-    allowed = {'read':{'project_id'},'remove':{'expected_revision'},
+    allowed = {'read':{'project_id'},'remove':{'expected_revision'},'recover_current':{'expected_revision'},
                'save':{'expected_revision','mode','project_id','thread_ids'}}
     if not extra<=allowed[action] or (action!='read' and 'expected_revision' not in extra):
         raise WCEError('INVALID_TOOL_ARGUMENTS')
-    path,_ = account_file(registry,args['connection_id'])
-    snapshot = stored(path)
+    path,_,authority = account_context(registry,args['connection_id'])
     tid = caller.get()
+    if action=='recover_current':
+        return _recover_current(path,authority,tid,args['expected_revision'])
+    snapshot = stored(path)
     existing = snapshot['rule'] or {}
     project = args.get('project_id',existing.get('project_id'))
     projects,threads,me,verified = catalog(tid,project) if action!='remove' else ([],[],None,False)
@@ -105,14 +170,30 @@ def manage(registry, args):
             membership = 'CURRENT' if active_project and all(t['id'] in by_id for t in rule['threads']) else 'CHANGED'
             rule = {**rule,'project_name':active_project['name'] if active_project else rule['project_name'],
                     'threads':[{'id':t['id'],'name':by_id.get(t['id'],t['name'])} for t in rule['threads']]}
-        return {**snapshot,'rule':rule,'state':'OBSERVED','projects':projects,'threads':threads,'current_thread':tid,
+        if rule and rule['mode']=='current' and tid in {t['id'] for t in rule['threads']}:
+            membership = 'CURRENT'
+        can_recover = False
+        if snapshot.get('authority',authority)!=authority:
+            membership = 'AUTHORITY_CHANGED'
+        elif not verified and _single_project_thread(rule,tid):
+            try:
+                _check_project(rule['project_id'],tid)
+            except WCEError as exc:
+                if exc.code in DIRECTORY_ERRORS:
+                    if snapshot.get('current_recovery') is True:
+                        membership = 'RECOVERED_CURRENT'
+                    else:
+                        can_recover = True
+                elif exc.code=='CODEX_CHAT_OUTSIDE_ACCOUNT_SCOPE':
+                    membership = 'CHANGED'
+        return {'can_recover_current':can_recover,'revision':snapshot['revision'],'rule':rule,'state':'OBSERVED','projects':projects,'threads':threads,'current_thread':tid,
                 'pending_productions':targets.pending(registry,args['connection_id']),
                 'project_directory_verified':verified,'membership':membership}
     rule = None
     if action=='save':
         mode = args.get('mode')
         if mode=='current':
-            if not tid or verified or extra!={'mode','expected_revision'}:
+            if not tid or extra!={'mode','expected_revision'}:
                 raise WCEError('CODEX_CURRENT_CHAT_REQUIRED')
             rule = {'mode':mode,'project_id':None,'project_name':None,
                     'threads':[{'id':tid,'name':me['name'] if me else tid}]}
@@ -133,14 +214,22 @@ def manage(registry, args):
         current = stored(path)
         if current['revision']!=args['expected_revision']:
             raise WCEError('CODEX_SCOPE_CHANGED_RELOAD')
-        if rule!=current['rule']:
-            current = {'rule':rule,'revision':current['revision']+int(selection(rule)!=selection(current['rule']))}
-            atomic_write(path,current,LIMIT)
-        return {'state':'OBSERVED',**current}
+        pinned = authority if rule and rule['mode']!='project' else None
+        changed_binding = current.get('authority') not in (None,pinned)
+        changed_scope = selection(rule)!=selection(current['rule']) or changed_binding
+        if rule!=current['rule'] or current.get('authority')!=pinned:
+            updated = {'rule':rule,'revision':current['revision']+int(changed_scope)}
+            if pinned is not None:
+                updated['authority'] = pinned
+            if not changed_scope and current.get('current_recovery') is True:
+                updated['current_recovery'] = True
+            atomic_write(path,updated,LIMIT)
+            current = updated
+        return {'state':'OBSERVED','revision':current['revision'],'rule':current['rule']}
 
 
-def source_at(path,workspace,cid,tid):
-    current = stored(path)
+def source_at(path,workspace,cid,tid,*,snapshot=None,authority=None):
+    current = stored(path) if snapshot is None else snapshot
     rule = current['rule']
     if not rule:
         raise WCEError('CODEX_ACCOUNT_SCOPE_NOT_SET')
@@ -148,26 +237,32 @@ def source_at(path,workspace,cid,tid):
         raise WCEError('CODEX_CURRENT_CHAT_REQUIRED')
     if rule['mode']!='project' and tid not in {t['id'] for t in rule['threads']}:
         raise WCEError('CODEX_CHAT_OUTSIDE_ACCOUNT_SCOPE')
+    if authority is not None and current.get('authority',authority)!=authority:
+        raise WCEError('CODEX_SCOPE_AUTHORITY_CHANGED')
     project = rule['project_id']
     if project:
-        with local_directory() as directory:
-            if len(directory.threads(project,[tid]))!=1:
-                raise WCEError('CODEX_CHAT_OUTSIDE_ACCOUNT_SCOPE')
+        try:
+            _check_project(project,tid)
+        except WCEError as exc:
+            if exc.code not in DIRECTORY_ERRORS or not _single_project_thread(rule,tid):
+                raise
+            if current.get('current_recovery') is not True or not authority or current.get('authority')!=authority:
+                raise WCEError('CODEX_LEGACY_CHAT_RECOVERY_REQUIRED') from None
     return {'host':HOST,'thread_id':tid,'project_id':project,'revision':current['revision'],
             'connection_id':cid,'workspace':workspace}
 
 
 def require_source(registry,connection_id):
-    path,workspace=account_file(registry,connection_id)
-    return source_at(path,workspace,connection_id,caller.get())
+    path,workspace,authority=account_context(registry,connection_id)
+    return source_at(path,workspace,connection_id,caller.get(),authority=authority)
 
 
 def verify_source(registry,connection_id,source):
-    path,workspace = account_file(registry,connection_id)
-    current = source_at(path,workspace,connection_id,caller.get())
+    path,workspace,authority = account_context(registry,connection_id)
+    current = source_at(path,workspace,connection_id,caller.get(),authority=authority)
     if not isinstance(source,dict) or not valid_id(source.get('thread_id')):
         raise WCEError('CODEX_DRAFT_SOURCE_UNVERIFIED')
-    original = current if source['thread_id']==current['thread_id'] else source_at(path,workspace,connection_id,source['thread_id'])
+    original = current if source['thread_id']==current['thread_id'] else source_at(path,workspace,connection_id,source['thread_id'],authority=authority)
     if original!=source:
         raise WCEError('CODEX_DRAFT_SOURCE_CHANGED')
     return current
@@ -175,14 +270,14 @@ def verify_source(registry,connection_id,source):
 
 @contextmanager
 def authorized_write(registry,connection_id):
-    path,workspace=account_file(registry,connection_id)
+    path,workspace,authority=account_context(registry,connection_id)
     if path in held.get():
-        yield source_at(path,workspace,connection_id,caller.get())
+        yield source_at(path,workspace,connection_id,caller.get(),authority=authority)
         return
     with locked(path.with_suffix('.lock'),shared=True):
         token=held.set((*held.get(),path))
         try:
-            yield source_at(path,workspace,connection_id,caller.get())
+            yield source_at(path,workspace,connection_id,caller.get(),authority=authority)
         finally:
             held.reset(token)
 
@@ -195,7 +290,19 @@ def recovery_hint(result):
         hint = '当前对话可为多个公众号制作。请在「公众号 → 目标号配置 → Codex 项目与对话」找到本制作单，点「用本号制作」，再沿原制作单继续。'
     elif code in {'WECHAT_DRAFT_TARGET_CHANGED','WECHAT_PRODUCTION_ALREADY_ASSIGNED'}:
         hint = '本制作单已有目标。请回原号继续；另一份新稿使用独立制作单。'
-    elif code in {'CODEX_ACCOUNT_SCOPE_NOT_SET','CODEX_CURRENT_CHAT_REQUIRED','CODEX_DIRECTORY_UNAVAILABLE',
+    elif code=='CODEX_LEGACY_CHAT_RECOVERY_REQUIRED':
+        hint = '项目目录暂不可读。请在原对话打开「公众号 → 本号配置 → Codex 项目与对话」，点「恢复本对话的原关联」，再查原制作单。'
+    elif code=='CODEX_LEGACY_CHAT_RECOVERY_UNAVAILABLE':
+        hint = '请在原来唯一关联的 Codex 对话里重新读取本号。整个项目或多个对话的关联仍需项目目录核验。'
+    elif code=='CODEX_DIRECTORY_UNAVAILABLE':
+        hint = '当前宿主无法核对 Codex 项目目录。请在原对话打开「公众号 → 本号配置 → Codex 项目与对话」，可选「仅当前原生对话」并保存，再查原制作单。'
+    elif code=='CODEX_TARGET_CANDIDATES_UNVERIFIED':
+        hint = '部分候选账号无法核实。请在原对话打开「公众号 → 本号配置 → Codex 项目与对话」读取本号关联，再查原制作单。'
+    elif code=='CODEX_SCOPE_AUTHORITY_CHANGED':
+        hint = '本号连接或授权已变更。请在原对话打开「公众号 → 本号配置 → Codex 项目与对话」核对本号，已提交的操作只按原键查回。'
+    elif code=='CODEX_ACCOUNT_SCOPE_NOT_SET':
+        hint = '当前对话尚未关联可用公众号。请在原对话打开「公众号 → 本号配置 → Codex 项目与对话」，保存一次，再查原制作单。'
+    elif code in {'CODEX_CURRENT_CHAT_REQUIRED',
                 'CODEX_CHAT_OUTSIDE_ACCOUNT_SCOPE','CODEX_SCOPE_CHANGED_RELOAD','CODEX_PROJECT_UNVERIFIED',
                 'CODEX_THREAD_MEMBERSHIP_CHANGED'}:
         hint = '请在 Codex 原生对话中打开「公众号 → 本号配置 → Codex 项目与对话」，核对目标公众号和已关联的对话。'

@@ -53,7 +53,9 @@ X 页的“立即生产并发布”通过现有宿主消息桥向当前聊天发
 
 原生 MCP 管理页左侧选择平台，右侧单一工作区呈现本平台账号、绑定入口和设置。微信公众号与X有各自明确适配，未知平台不回落调用微信工具。生产规则、官方通路、技术格式属于微信设置；X只显示其应用配置与官方授权。微信默认与本号覆盖、实际继承和未保存编辑分别保留。账号详情折叠，不常驻重复详情列。
 
-公众号写入使用用户明确选定的原连接。用户从「公众号配置 → Codex 项目与对话」管理来源范围。首次制作给本稿或本批分配唯一短标识，各步骤的 request_key 用「短标识--步骤」，满八策略的 production_batch 用相同短标识。先用 own.wechat.production.target 传 production_id 查询本次目标。TARGET_SELECTION_REQUIRED 时请用户点选号，随后用同一工具读回准确 connection_id，继续同一份稿或同批。若绕过查询且多个号允许当前对话，第一次上传或建稿返回 WECHAT_PRODUCTION_TARGET_REQUIRED。请用户在当前对话打开目标号配置，点此制作单的「用本号制作」。切换卡片只供浏览。用所选原号及原请求键继续；另起新稿使用新标识。后续沿该号和原稿句柄。遇到 CODEX_ACCOUNT_SCOPE_NOT_SET、CODEX_CHAT_OUTSIDE_ACCOUNT_SCOPE 或 CODEX_CURRENT_CHAT_REQUIRED，说明需回本号配置核对关联或从已关联的原生对话继续。变更关联后，未发批次按当前规则重核；已有结果沿原号原键查询。创作素材可共用，每个号独立上传取得自己的微信素材引用。
+公众号写入使用用户明确关联的原连接。用户在本聊天的「公众号配置 → Codex 项目与对话」保存「仅当前原生对话」一次。同一聊天以后已授权的制作和定时运行自动沿用唯一可核关联，新聊天需要单独关联。每份新稿或新批使用独立短标识，各步骤的 request_key 用「短标识--步骤」，满八策略的 production_batch 用相同短标识。
+
+先用 own.wechat.production.target 传本次 production_id。TARGET_SELECTED 直接使用返回的 connection_id。只有 TARGET_SELECTION_REQUIRED 表示多个已核实目标，请在当前聊天的目标号配置里对原制作单点「用本号制作」，再用同一工具和标识读回。TARGET_CANDIDATES_UNVERIFIED 表示部分候选暂不可判，CODEX_DIRECTORY_UNAVAILABLE 表示项目目录暂不可读，CODEX_ACCOUNT_SCOPE_NOT_SET 表示当前没有可用关联。出现这些情况按原工具提示核对，保持原稿和原键，避免另起制作单。CODEX_LEGACY_CHAT_RECOVERY_REQUIRED 时，请用户在原聊天的本号配置点「恢复本对话的原关联」，再查原制作单。CODEX_SCOPE_AUTHORITY_CHANGED 时应先核对本号的新授权。关联只确定账号和来源，写入仍按本人对本次业务的授权及账号实际权限执行。已出站或结果未知时，仅按原号原请求键查询。每个号独立上传取得自己的微信素材引用。
 
 微信公众号配置页的「配置文件」在当前选中账号中预览本机非秘密 JSON 的差异，再由用户保存并完整读回。本号引用和账号版本必须匹配。旧 v1 仅能按当前唯一同名账号预览。平台默认和其他账号保持原数据。未保存编辑应保留，切号或版本冲突时先重新读取；提交结果未知时查原事务。
 

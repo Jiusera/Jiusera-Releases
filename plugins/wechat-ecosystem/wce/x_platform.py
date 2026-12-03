@@ -87,7 +87,8 @@ def _stored_tokens(stored):
     return tokens
 
 
-_BOUND_LOCAL = frozenset(('BOUND','REFRESHING','REFRESH_UNKNOWN','AUTHORIZATION_INVALID'))
+_BOUND_DISPLAY = frozenset(('BOUND', 'REFRESHING', 'REFRESH_UNKNOWN'))
+_BOUND_LOCAL = _BOUND_DISPLAY | {'AUTHORIZATION_INVALID'}
 
 class XPlatform:
     def __init__(self, *, root=None, api=None, keychain=None, flow_factory=OAuthFlow, clock=time.time):
@@ -214,7 +215,7 @@ class XPlatform:
                 else:
                     authorization='REFRESH_DUE' if expiry<=now else 'RECORDED'
                 rows.append({'platform_id':'x','connection_id':c['connection_id'],'account_id':profile['id'],
-                    'state':'BOUND_IDLE' if c['state'] in ('BOUND','REFRESHING','REFRESH_UNKNOWN') else
+                    'state':'BOUND_IDLE' if c['state'] in _BOUND_DISPLAY else
                             'DISCONNECTED' if c['state']=='DISCONNECTED' else 'ACTION_REQUIRED',
                     'presentation':{'display_name':profile['name'],'avatar':None},
                     'binding_revision':self._binding_revision(c),
@@ -658,7 +659,7 @@ class XPlatform:
         """Order local posts by verified creation time, falling back to recording time."""
         with locked(self.root / 'connection.lock'):
             snapshot=self._load()
-            accounts={cid:row for cid,row in snapshot['connections'].items() if row['state'] in _BOUND_LOCAL}
+            accounts={cid:row for cid,row in snapshot['connections'].items() if row['state'] in _BOUND_DISPLAY}
             items=self._home_post_items(snapshot,accounts,overview_metadata=True) if accounts else []
             feeds={}
             for item in items:

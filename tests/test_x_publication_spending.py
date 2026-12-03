@@ -197,6 +197,54 @@ class TestPublicationSpending(TestCase):
         self.assertEqual(local['state'],'MATCH_FOUND')
         self.assertFalse(local['coverage']['complete'])
         self.assertEqual(self.opener.calls,[])
+    def test_overview_filters_unavailable_account_before_cutoff(self):
+        self.local_receipt(A,'valid-a','post',{'text':'Visible A'},{'post_id':'101'})
+        for post in range(6):
+            self.local_receipt(B,f'unavailable-b-{post}','post',{'text':'Unavailable B'},{'post_id':str(300+post)})
+        state = self.x._load()
+        state['connections'][B]['state'] = 'AUTHORIZATION_INVALID'
+        self.x._save(state)
+        result = self.ui('HOME_LOCAL_OVERVIEW')
+        self.assertEqual([(item['connection_id'],item['id']) for item in result['items']], [(A,'101')])
+        self.assertEqual(self.opener.calls,[])
+
+    def test_report_consumes_proven_author_feed_and_ignores_legacy_or_ambiguous_rows(self):
+        from wce.x_discovery import home_feed
+
+        self.local_receipt(A,'original-a','post',{'text':'Receipt A'},{'post_id':'101'})
+        self.local_receipt(A,'legacy-a','post',{'text':'Legacy receipt A'},{'post_id':'107'})
+        self.local_receipt(A,'conflicting-actor','post',{'text':'Keep own receipt only'},{'post_id':'108'})
+
+        def item(pid,owner='123',**fields):
+            return {'id':pid,'author_id':owner,'text':f'Post {pid}','created_at':'2026-12-02T01:00:00Z',
+                    'public_metrics':{'like_count':0},**fields}
+
+        rows=[item('101'),item('102'),item('103','456'),
+              item('104',referenced_tweets=[{'type':'replied_to','id':'500'}]),item('105'),item('106')]
+        rows[-2].pop('author_id')
+        feed=home_feed({'result':{'data':rows},'state':'COMPLETE'},'123',NOW-2000)
+        self.assertNotIn('author_id',next(row for row in feed['items'] if row['id']=='105'))
+        feed['items'].append(next(row for row in feed['items'] if row['id']=='106').copy())
+        legacy = item('107',post_kind='original',public_metrics={'reply_count':0})
+        legacy.pop('author_id')
+        feed['items'] += [legacy,item('108','456',post_kind='original',public_metrics={'quote_count':20})]
+        path=self.x._home_feed_path(A)
+        atomic_write(path,{'binding_revision':self.rev[A],'feed':feed},maximum=None)
+        for period in ('daily','weekly'):
+            result=self.ok('own.x.report',connection_id=A,period=period)
+            self.assertEqual({row['id'] for row in result['posts']},{'101','102','107','108'},result)
+            self.assertEqual(result['metrics'],{'like_count':{'known_total':0,'posts_with_metric':2},
+                                                'reply_count':{'known_total':0,'posts_with_metric':1}})
+            wrong = next(row for row in result['posts'] if row['id']=='108')
+            self.assertNotIn('public_metrics',wrong)
+            self.assertEqual(result['cached_metrics_observed_at'],NOW-2000)
+        atomic_write(path,{'binding_revision':self.rev[B],'feed':feed},maximum=None)
+        result=self.ok('own.x.report',connection_id=A,period='daily')
+        self.assertEqual({row['id'] for row in result['posts']},{'101','107','108'})
+        self.assertEqual(result['metrics'],{})
+        self.assertIsNone(result['cached_metrics_observed_at'])
+        self.assertEqual(self.opener.calls,[])
+
     def test_pinned_topic_budget_is_not_repeatable_or_transferable(self):
         original='fixture-original-topic'
         args={'connection_id':A,'action':'publish','post_attempt_id':original,'prior_submission':'NOT_SUBMITTED',

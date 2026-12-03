@@ -26,32 +26,51 @@ def report(platform,cid,period,through_date=None,timezone_name='Asia/Shanghai'):
         account=platform._connection(cid,snapshot,local=True)
         rows=platform._home_post_items(snapshot,{cid:account},overview_metadata=True)
         feed=platform._bound_home_feed(cid,platform._binding_revision(account))
-        cached={item.get('id'):item for item in (feed or {}).get('items',[]) if isinstance(item,dict)}
+        cached, duplicate_ids = {}, set()
+        entries = feed.get('items') if isinstance(feed, dict) else None
+        for item in entries if isinstance(entries, list) else []:
+            if not isinstance(item, dict):
+                continue
+            try:
+                post_id = identifier(item.get('id'))
+            except WCEError:
+                continue
+            if post_id in cached:
+                duplicate_ids.add(post_id)
+            cached[post_id] = item
+        owner = account['profile']['id']
+        cached = {pid:item for pid,item in cached.items() if pid not in duplicate_ids
+                  and ('author_id' not in item or item['author_id'] == owner)
+                  and item.get('post_kind') in ('original','quoted')}
+        used_cache = False
         shown=[]
         receipt_ids = {row['id'] for row in rows}
         for raw in rows:
             item={k:raw[k] for k in ('id','recorded_at','created_at','readback_matched','public_metrics') if k in raw}
             known=cached.get(item['id'])
-            if known and known.get('author_id')==account['profile']['id']:
-                for field,val in platform._home_overview_metadata(known).items():
-                    item.setdefault(field,val)
+            if known:
+                # Before author was stored, only an exact successful local receipt can
+                # establish ownership of a cached ID in this connection's current feed.
+                details = platform._home_overview_metadata(known)
+                if 'created_at' in details:
+                    item.setdefault('created_at', details['created_at'])
+                metrics = details.get('public_metrics', {}) | item.get('public_metrics', {})
+                if metrics:
+                    item['public_metrics'] = metrics
             stamp=platform._home_overview_time(item) if 'created_at' in item else item['recorded_at']
             if stamp is not None and from_time<=stamp<to_time:
+                used_cache |= bool(known and details)
                 item['date_basis']='X_POST_CREATED_AT' if 'created_at' in item else 'LOCAL_PUBLICATION_RECEIPT'
                 item['text']=raw['text'][:500]
                 item['url']='https://x.com/'+account['profile']['username']+'/status/'+item['id']
                 shown.append(item)
         for post_id, known in cached.items():
-            if (post_id in receipt_ids or known.get('author_id') != account['profile']['id']
-                    or known.get('post_kind') not in ('original','quoted')):
-                continue
-            try:
-                identifier(post_id)
-            except WCEError:
+            if post_id in receipt_ids or known.get('author_id') != owner:
                 continue
             details = platform._home_overview_metadata(known)
             stamp = platform._home_overview_time(details)
             if stamp is not None and from_time <= stamp < to_time:
+                used_cache = True
                 shown.append(details | {'id':post_id,'date_basis':'CACHED_X_POST_CREATED_AT',
                     'text':str(known.get('text') or '')[:500],
                     'url':'https://x.com/'+account['profile']['username']+'/status/'+post_id})
@@ -68,4 +87,4 @@ def report(platform,cid,period,through_date=None,timezone_name='Asia/Shanghai'):
             'coverage':'LOCAL_RECEIPTS_AND_CACHED_MAIN_POSTS' if cached_main else 'LOCAL_RECEIPTS_ONLY',
             'scan_outgoing_replies':False,'scan_related_users':False,'x_api_calls':0,
             'posts':shown,'metrics':totals,'receipt_inventory_limit':96,
-            'cached_metrics_observed_at':(feed or {}).get('observed_at')}
+            'cached_metrics_observed_at':feed.get('observed_at') if used_cache else None}

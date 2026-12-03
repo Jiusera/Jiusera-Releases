@@ -57,13 +57,20 @@ def script():
             light = _source(light_file)
             mark[presentation] = {'name': mark['name'], 'light': light,
                                   'dark': light if light_file == dark_file else _source(dark_file)}
-    return 'const OAPlatformBranding=(()=>{const marks=' + json.dumps(marks, separators=(',', ':')) + r''';
+    sources = {}
+    for mark in marks.values():
+        for variant in [mark, *(mark[role] for role in ('board', 'dock') if role in mark)]:
+            for theme in ('light', 'dark'):
+                uri = variant[theme]
+                variant[theme] = sources.setdefault(uri, len(sources))
+    return ('const OAPlatformBranding=(()=>{const sources=' + json.dumps(list(sources), separators=(',', ':'))
+            + ';const marks=' + json.dumps(marks, separators=(',', ':')) + r''';
  function decorate(button,id,fallback,ui,presentation){
   const mark=Object.hasOwn(marks,id)?marks[id]:null;
   const value=presentation==='board'?mark?.board??mark:presentation==='dock'?mark?.dock??mark:mark;
   button.replaceChildren();
   if(value){const box=document.createElement('span');box.className='oa-platform-mark';box.dataset.brand=id;box.setAttribute('aria-hidden','true');
-   const image=(src,variant='')=>{const img=document.createElement('img');img.className='oa-platform-logo'+(variant?' oa-platform-logo--'+variant:'');img.src=src;img.alt='';return img;};
+   const image=(src,variant='')=>{const img=document.createElement('img');img.className='oa-platform-logo'+(variant?' oa-platform-logo--'+variant:'');img.src=sources[src];img.alt='';return img;};
    if(value.dark!==value.light)box.append(image(value.light,'light'),image(value.dark,'dark'));else box.append(image(value.light));
    button.append(box);
   }
@@ -72,4 +79,4 @@ def script():
  }
  return {decorate};
 })();
-'''
+''')

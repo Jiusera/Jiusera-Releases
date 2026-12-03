@@ -252,6 +252,8 @@ def home_feed(view, owner, observed_at):
         if len(row['text']) > 30000:
             continue
         entry = {'id': row['id'], 'text': row['text'], 'post_kind': kind}
+        if row.get('author_id') == owner:
+            entry['author_id'] = owner
         stamp = row.get('created_at')
         if isinstance(stamp, str) and len(stamp) <= 48:
             entry['created_at'] = stamp

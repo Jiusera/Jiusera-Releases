@@ -471,7 +471,10 @@ class TestPictures(unittest.TestCase):
         from wce import wechat_codex_scope as scope
         registry = self.base / "connections.json"
         thread = {"threadId":"11111111-1111-4111-8111-111111111111"}
-        scope_file = self.base / "approved-account-scope.json"
+        from wce.own_connection_policy import atomic_write
+        policy = self.service.policy
+        policy.fingerprint = 'a'*64
+        atomic_write(registry,{'schema':1,'connections':{'A':str(policy.root/'connection-policy.json')}})
         fixture = self.base / 'recording.mp4'
         fixture.write_bytes(b'\0\0\0\x18ftypisom' + b'\x11' * (3 * 1024 * 1024))
         entries = self.service.policy.root / 'images'
@@ -489,12 +492,12 @@ class TestPictures(unittest.TestCase):
             self.assertIn(b'Content-Type: video/mp4',request.body)
             return response({'media_id':'same-account-video'})
         self.service.workflow.sender.send=lambda request,timeout:capture('A',request,timeout)
-        with patch('wce.own_connection_policy.resolve',return_value=self.service.policy), \
+        with patch('wce.own_connection_policy.resolve',return_value=policy), \
+             patch.object(scope,'resolve',return_value=policy), \
              patch('wce.own_connection_broker.ensure_started'), \
              patch('wce.own_connection_broker.call',side_effect=local_broker):
             router=wechat_content.ContentRouter(SimpleNamespace(registry=registry,launcher=None))
-            with (scope.host_call(thread), patch.object(scope,'account_file',return_value=(scope_file,'fixture')),
-                  patch.object(scope,'catalog',return_value=([],[],None,False))):
+            with scope.host_call(thread):
                 scope.manage(registry,{'action':'save','mode':'current','expected_revision':0,'connection_id':'A'})
                 result=router.call(wechat_content.TOOL,{'action':'upload_media_file','connection_id':'A',
                     'request_key':'large-local','media_type':'video','lifetime':'permanent','mime_type':'video/mp4',

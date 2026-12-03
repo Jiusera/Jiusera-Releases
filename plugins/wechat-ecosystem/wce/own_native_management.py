@@ -378,7 +378,8 @@ SCRIPT = r'''
    if(!ready||!allowed.has(name))throw new Error('UI_TOOL_UNAVAILABLE');
    const imageGeneration=name==='image.ark.canvas'&&args.action==='generate';
    const credits=name==='x.ui.action'&&args.operation==='BILLING'&&args.arguments?.binding_revision;
-   return rpc('tools/call',{name,arguments:args},imageGeneration?240000:credits?70000:35000,imageGeneration?onProgress:undefined);
+   const analyticsRead=name==='wce.ui.wechat.analytics';
+   return rpc('tools/call',{name,arguments:args},imageGeneration?240000:credits?70000:analyticsRead?55000:35000,imageGeneration?onProgress:undefined);
  }
  function content(result){if(result?.isError||!result?.structuredContent)throw new Error('MANAGEMENT_READ_FAILED');return result.structuredContent;}
  OAWritingRules(async args=>{
@@ -1459,7 +1460,7 @@ SCRIPT = r'''
   const result=await rpc('ui/message',{role:'user',content:[{type:'text',text}]});if(!result||typeof result!=='object'||Array.isArray(result)||(result.isError!==undefined&&typeof result.isError!=='boolean')||result.isError)throw new Error('HOST_MESSAGE_NOT_CONFIRMED');return result;
  }
  async function openXLink(url){
-  if(!hostCapabilities.openLinks)throw new Error('HOST_OPEN_LINK_UNAVAILABLE');const result=await rpc('ui/open-link',{url});if(!result||result.isError)throw new Error('HOST_OPEN_LINK_FAILED');return result;
+  if(!hostCapabilities.openLinks)throw new Error('HOST_OPEN_LINK_UNAVAILABLE');const result=await rpc('ui/open-link',{url});if(!result||result.isError||result.opened===false)throw new Error('HOST_OPEN_LINK_FAILED');return result;
  }
  const xNativePublish=OAXNativePublish(tool,current,openXLink,OAUI);
  xManagement=OAXManagement.mount((operation,args)=>tool('x.ui.action',{operation,arguments:args}),openXLink,async(cid,original)=>{await refresh({afterWrite:true});if(!closed&&original?.platform==='x'&&activePlatform==='x'&&original.epoch===platformEpoch&&original.intent===selectionIntent){const row=rows.find(r=>r.platform_id==='x'&&r.connection_id===cid);if(row&&platformConnection===cid)await select(key(row));}},{captureSelection:()=>({platform:activePlatform,epoch:platformEpoch,intent:selectionIntent}),selectedAccount:()=>current()?.platform_id==='x'?current().connection_id:null,sendChatRequest,canSendChatRequest:()=>!!hostCapabilities.message?.text,onStatusChange:updateXDeveloper});
@@ -3706,6 +3707,7 @@ SCRIPT = r'''
 
 def resource():
     from .own_settings_ui import LOGO, STYLE
+    from .own_branding import jiusera_header_style
     from .platform_capability_ui import HTML as capability_html, SCRIPT as capability_script, STYLE as capability_style
     from .own_management_ui import HOME_STYLE, STYLE as management_style, native_page_body
     from .management_workspace_ui import NATIVE_FINISH_STYLE, PLATFORM_ACCOUNT_NAV_STYLE
@@ -3765,7 +3767,7 @@ def resource():
     html = ('<!doctype html><html lang="en"><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
         '<title>Jiusera · Workspace</title><style>' + STYLE + management_style + project_style + template_style + schedule_style + operating_style + '</style>'
-        + '<style>' + studio_resource('css') + font_style() + NATIVE_FINISH_STYLE + video_style + provider_style + audio_style + stats_style + gif_style + HOME_STYLE + frame_style + monitor_style + director_style + review_style + characters_style + canvas_style + interaction_style + wechat_workspace_style + wechat_overview_style + wechat_setup_style + wechat_setup_preview_style + wechat_articles_style + PLATFORM_ACCOUNT_NAV_STYLE + guide_style + workbench_style + openahoy_board_style + assets_style + sources_style + trend_resource('css') + relief_style() + model_layout_style + card_motion_style + '</style>'
+        + '<style>' + studio_resource('css') + font_style() + NATIVE_FINISH_STYLE + video_style + provider_style + audio_style + stats_style + gif_style + HOME_STYLE + frame_style + monitor_style + director_style + review_style + characters_style + canvas_style + interaction_style + wechat_workspace_style + wechat_overview_style + wechat_setup_style + wechat_setup_preview_style + wechat_articles_style + PLATFORM_ACCOUNT_NAV_STYLE + guide_style + workbench_style + jiusera_header_style() + openahoy_board_style + assets_style + sources_style + trend_resource('css') + relief_style() + model_layout_style + card_motion_style + '</style>'
         + mark_chrome(native_page_body(LOGO, settings_html(templates=True) + x_html + xhs_html + project_html, x_home_html=x_home_html, capability_html=capability_html))
         + '<style>' + wechat_desk_style + relations_style + wechat_content_style + wechat_operator_style + wechat_home_style + wechat_recovery_style + pressure_style + '</style>'
         + '<style id="jiusera-select-style">' + capability_style + select_style + '</style>'

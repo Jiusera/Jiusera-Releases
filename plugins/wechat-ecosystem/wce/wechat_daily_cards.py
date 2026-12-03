@@ -143,9 +143,7 @@ class Cards:
         if args['action']=='associate' and 'production_id' not in args:
             if state['existing_rule']:
                 raise WCEError('CODEX_EXISTING_SCOPE_REVIEW_REQUIRED')
-            _,_,me,verified=scope.catalog(thread,None)
-            rule={'mode':'threads','project_id':me['project'],'thread_ids':[thread]} if verified else {'mode':'current'}
-            scope.manage(self.registry,{**base,'action':'save',**rule})
+            scope.manage(self.registry,{**base,'action':'save','mode':'current'})
         elif args['action']=='choose' and args.get('production_id') in state['pending']:
             scope.manage(self.registry,{**base,'action':'choose_target','production_id':args['production_id']})
         else:
