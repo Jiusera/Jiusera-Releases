@@ -91,7 +91,7 @@ SCRIPT = r'''
    'own.drafts.current.merge','own.drafts.current.status','wce.ui.openahoy.mcp.check',
    'own.publications.current.dispatch','own.publications.current.poll','own.publications.current.status',
    'wce.ui.wechat.component_binding','wce.ui.characters.dry_run',
-   'own.sources.library','audio.project.presets','wce.ui.management.overview','wce.ui.management.disconnect','wce.ui.management.save_display_name','wce.ui.platform.action','x.ui.action','xhs.ui.action','x.attempt.status','x.media.upload','x.posts.create','x.posts.readback','wce.ui.projects.action','own.templates.read','wce.ui.templates.download','video.ark.connection.status','video.ark.models.list','video.tokenhex.connection.check','wce.ui.video.credential','wce.ui.video.vidmuse','wce.ui.video.workspace','video.director.read','video.director.edit','wce.ui.video.director.media','wce.ui.wechat.storage_recovery','wce.ui.wechat.analytics','wce.ui.writing.rules','wce.ui.studio']);
+   'own.sources.library','audio.project.presets','wce.ui.management.overview','wce.ui.management.disconnect','wce.ui.management.save_display_name','wce.ui.platform.action','x.ui.action','xhs.ui.action','own.x.production','x.attempt.status','x.media.upload','x.posts.create','x.posts.readback','wce.ui.projects.action','own.templates.read','wce.ui.templates.download','video.ark.connection.status','video.ark.models.list','video.tokenhex.connection.check','wce.ui.video.credential','wce.ui.video.vidmuse','wce.ui.video.workspace','video.director.read','video.director.edit','wce.ui.video.director.media','wce.ui.wechat.storage_recovery','wce.ui.wechat.analytics','wce.ui.writing.rules','wce.ui.studio']);
 
  let counter=0,navigationEpoch=0,ready=false,closed=false,refreshing=false,launching=false,backendOpening=false,hostCapabilities={},rows=[],directory=[],selected='',activePlatform='';
  const homeView='published';
@@ -417,6 +417,7 @@ SCRIPT = r'''
    for(const el of document.querySelectorAll('#settingsPanel [data-platform-id]'))el.hidden=!supported||el.dataset.platformId!==id;
    $('xSettings').hidden=id!=='x';if(id==='x')$('unsupportedSettings').hidden=true;
    projectContext.showXSummary(id==='x'&&isXWorkspace()&&xPage==='settings'&&!contextOpen);
+   syncXSpending();
    $('xhsSettings').hidden=id!=='xiaohongshu';if(id==='xiaohongshu')$('unsupportedSettings').hidden=true;
    $('contextSettingsTab').setAttribute('aria-selected',String(contextOpen));$('platformSettingsTab').setAttribute('aria-selected',String(!contextOpen));
    $('projectContextPanel').hidden=!contextOpen;
@@ -1694,7 +1695,7 @@ SCRIPT = r'''
    }).catch(()=>{if(valid())OAUI.set(status,'暂时读不到近期帖子。');});
  }
 
- let xHomeScope='',xHomeRun=0,xHomeRemote=0,xHomeTimer=0,xHomeReloadLocal=null;
+ let xHomeScope='',xHomeRun=0,xHomeTimer=0,xHomeReloadLocal=null;
  let xHomeLocal=[],xHomeFeed=null;
  const xHomePostRows=$('xHomePostRows'),xHomePostsState=$('xHomePostsState'),xHomeLoad=$('xHomeLoad');
  const xHomeAuthText={REFRESH_DUE:'已绑定，下次使用时自动续期',REFRESHING:'已绑定，正在续期',
@@ -1855,7 +1856,7 @@ SCRIPT = r'''
    $('xHomeScheduleNotice').hidden=true;$('xHomePendingNotice').hidden=true;
    const run=++xHomeRun;
    delete xHomePostsState.dataset.remoteFailed;
-   xHomeLoad.disabled=!xHomeCanRead(row);xHomePostRows.replaceChildren();$('xHomePendingRows').replaceChildren();
+   xHomeLoad.disabled=!row;xHomePostRows.replaceChildren();$('xHomePendingRows').replaceChildren();
    OAUI.set($('xHomeScheduleState'),row?'正在读取本号定时记录…':'');
    OAUI.set($('xHomePendingState'),row?'正在读取本机任务回执…':'');
    if(!row){OAUI.set(xHomePostsState,'绑定或选择一个已连接的 X 账号后查看。');return;}
@@ -1876,7 +1877,7 @@ SCRIPT = r'''
      if(!current()||closed||localBusy)return;
      if(document.hidden||$('xHome').hidden){nextLocal();return;}
      localBusy=true;
-     const first=!revision,startedRemote=xHomeRemote;
+     const first=!revision;
      try{
        const result=await xPanelRead('HOME_LOCAL_POSTS',{connection_id:row.connection_id,
           binding_revision:row.binding_revision,...(revision?{after_receipt_revision:revision}:{})});
@@ -1888,18 +1889,18 @@ SCRIPT = r'''
        revision=result.receipt_revision||'';
        attempts=Array.isArray(result.attempts)?result.attempts:[];
        hasAttempts=true;updatePending();xHomeLocal=result.items;
-       if(startedRemote===xHomeRemote&&result.profile?.id===row.account_id)xHomeIdentity(row,result.profile);
+       if(result.profile?.id===row.account_id)xHomeIdentity(row,result.profile);
        if(!xHomeFeed&&Array.isArray(result.home_feed?.items))
          xHomeFeed={feed:result.home_feed,cached:true};
        if(xHomeFeed)xHomeShowFeed(xHomeFeed.feed,row,xHomeFeed.cached,!first&&
          (xHomeLoad.disabled||xHomePostsState.dataset.remoteFailed==='yes'));
        else{
          xHomePosts(xHomeLocal,row,true);
-         if(startedRemote===xHomeRemote&&!xHomeLoad.disabled)
+         if(first)
            OAUI.set(xHomePostsState,xHomeLocal.length?'本机发布回执':'本机暂无本号发帖回执。');
        }
      }catch(_){if(current()&&first){
-       if(startedRemote===xHomeRemote)OAUI.set(xHomePostsState,'本机回执暂时不可读，可以从 X 查询本号帖子。');
+       OAUI.set(xHomePostsState,'本机回执暂时不可读。');
        OAUI.set($('xHomePendingState'),'本机发帖回执暂不可读。');
      }}finally{localBusy=false;nextLocal();}
    }
@@ -1923,44 +1924,43 @@ SCRIPT = r'''
  }
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)void xHomeReloadLocal?.();});
  xHomeLoad.onclick=async event=>{
-   const row=xHomeAccount(),scope=xHomeKey(row);
-   if(!event.isTrusted||!xHomeCanRead(row)||xHomeLoad.disabled)return;
-   const run=++xHomeRemote,nav=xHomeRun;
-   let authBlocked=false;
-   const current=()=>run===xHomeRemote&&nav===xHomeRun&&xHomeKey(xHomeAccount())===scope;
-   xHomeLoad.disabled=true;
-   OAUI.set(xHomePostsState,'正在从 X 查询本号帖子…');
+   if(!event.isTrusted||!xHomeAccount()||xHomeLoad.disabled)return;
+   await xHomeReloadLocal?.();
+ };
+ var xSpendingWrite=null;
+ function syncXSpending(){
+   const row=activePlatform==='x'&&xPage==='settings'&&!xBindingOpen?current():null;
+   const state=row?.publication_spending;
+   const panel=$('xPublicationSpending'),toggle=$('xPublicationSpendingToggle');
+   panel.hidden=!row?.binding_revision||typeof state?.enabled!=='boolean';
+   if(panel.hidden)return;
+   const busy=xSpendingWrite===row.connection_id+':'+row.binding_revision;
+   toggle.checked=state.enabled;
+   toggle.disabled=busy;
+   OAUI.set($('xPublicationSpendingStatus'),busy?'正在保存本号设置…':
+     state.basis==='EXISTING_WRITE_GRANT'?'沿用此账号已有的发帖授权。':'');
+ }
+ $('xPublicationSpendingToggle').onchange=async event=>{
+   const row=current(),toggle=event.target,frozen=row?.publication_spending;
+   if(!event.isTrusted||!frozen||!row.binding_revision||activePlatform!=='x'||xPage!=='settings'||toggle.disabled)return;
+   const target=row.connection_id+':'+row.binding_revision,desired=toggle.checked;
+   const stillSelected=()=>activePlatform==='x'&&xPage==='settings'&&
+      current()?.connection_id+':'+current()?.binding_revision===target;
+   xSpendingWrite=target;syncXSpending();
    try{
-     const [profile,feed]=await Promise.allSettled(['x.profile.read','x.posts.list'].map(tool=>
-       xPanelRead('RECOVERY',{tool,arguments:{connection_id:row.connection_id}})));
-     if(!current())return;
-     if(profile.status==='fulfilled'&&profile.value.connection_id===row.connection_id&&
-       profile.value.result?.id===row.account_id)xHomeIdentity(row,profile.value.result);
-     else OAUI.set($('xHomeFollowerStatus'),'本次未读到关注者');
-     if(feed.status==='rejected')throw feed.reason;
-     const result=feed.value;
-     if(result.connection_id!==row.connection_id||!Array.isArray(result.home_feed?.items)||result.state==='FAILED')
-       throw Error('X_HOME_READ_INCOMPLETE');
-     OAUI.set($('xHomeAuthorization'),'');
-     xHomeFeed={feed:result.home_feed,cached:false};
-     delete xHomePostsState.dataset.remoteFailed;
-     xHomeShowFeed(result.home_feed,row,false);
-   }catch(error){
-     if(!current())return;
-     const labels={X_READ_RATE_LIMITED:'X 限制了查询频率，请稍后再试。',X_READ_QUOTA_EXCEEDED:'X 应用额度不足，请查看账单。',
-       X_READ_PERMISSION_DENIED:'X 拒绝读取本号帖子，请检查授权。',X_REAUTHORIZATION_REQUIRED:'需重新授权本号才能读取 X。',
-       X_REFRESH_RESULT_UNKNOWN:'本号续期结果待核，已保留本机回执。',X_REFRESH_NOT_SENT:'本号续期请求未送达，可重新读取。',
-       X_HTTP_429:'X 限流，稍后可重新读取本号。'};
-     xHomePostsState.dataset.remoteFailed='yes';
-     OAUI.set(xHomePostsState,labels[error.message]||'X 未确认最新帖子，已保留现有列表。');
-     const blocked={X_REFRESH_RESULT_UNKNOWN:'REFRESH_UNKNOWN',X_REAUTHORIZATION_REQUIRED:'ACTION_REQUIRED'}[error.message];
-     if(blocked){
-       authBlocked=true;
-       OAUI.set($('xHomeAuthorization'),xHomeAuthText[blocked]);
-       $('xHomeDraft').disabled=true;
-       void refresh();
-     }
-   }finally{if(current())xHomeLoad.disabled=authBlocked||!xHomeCanRead(xHomeAccount());}
+     const result=await xPanelRead('PUBLICATION_SPENDING_SAVE',{connection_id:row.connection_id,
+       binding_revision:row.binding_revision,expected_enabled:frozen.enabled,enabled:desired,confirm:true});
+     if(result.connection_id!==row.connection_id||result.binding_revision!==row.binding_revision||result.enabled!==desired)
+       throw Error('X_BINDING_CHANGED');
+     const actual=rows.find(r=>r.platform_id==='x'&&r.connection_id===result.connection_id&&r.binding_revision===result.binding_revision);
+     if(actual)actual.publication_spending={enabled:result.enabled,basis:result.basis};
+   }catch(_){
+     if(stillSelected())OAUI.set($('xPublicationSpendingStatus'),'保存结果待核，请重新读取本号。');
+   }finally{
+     if(xSpendingWrite===target)xSpendingWrite=null;
+     if(stillSelected()){const failed=$('xPublicationSpendingStatus').textContent.includes('待核');syncXSpending();
+       if(failed)OAUI.set($('xPublicationSpendingStatus'),'保存结果待核，请重新读取本号。');}
+   }
  };
  function openXWorkspaceTools(page='tools'){
    closeXTools();

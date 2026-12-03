@@ -1,0 +1,81 @@
+"""Account-local X publication preferences and the credentialed wire boundary."""
+from contextlib import contextmanager
+from contextvars import ContextVar
+import re
+
+from .contracts import WCEError
+from .own_connection_policy import atomic_write, read_optional
+
+BLOCKED = 'X_SPEND_PUBLICATION_ONLY'
+DISABLED = 'X_PUBLICATION_SPEND_DISABLED'
+CREDITS_UNVERIFIED = 'X_CREDITS_FREE_UNVERIFIED'
+AUTH_UNVERIFIED = 'X_BINDING_IDENTITY_FREE_UNVERIFIED'
+
+# A wire grant is private to the synchronous operation, API adapter and exact
+# object. Neither a tool argument nor OAuth scopes can grant a route.
+_wire = ContextVar('x_publication_wire', default=None)
+_media = re.compile(r'/2/media/upload(?:/initialize|/[0-9]{1,19}/(?:append|finalize))?')
+
+
+def _path(platform, connection):
+    return platform.root / ('publish-cost-' + connection['credential_scope'] + '.json')
+
+
+def preference(platform, connection):
+    row = read_optional(_path(platform, connection))
+    if row is not None:
+        if not isinstance(row, dict) or set(row) != {'enabled'} or type(row['enabled']) is not bool:
+            raise WCEError('X_PUBLICATION_SPEND_INVALID')
+        return row['enabled'], 'ACCOUNT_SETTING'
+    # Before this version consent to X posting was represented by the bound
+    # write grant. New grants persist off before becoming visible to callers.
+    return 'tweet.write' in connection['scope'], 'EXISTING_WRITE_GRANT'
+
+
+def save(platform, connection, enabled):
+    atomic_write(_path(platform, connection), {'enabled': enabled})
+
+
+def block_nonpublication():
+    raise WCEError(BLOCKED)
+
+
+def require_free_binding():
+    raise WCEError(AUTH_UNVERIFIED)
+
+
+def require_enabled(platform, connection):
+    enabled, _ = preference(platform, connection)
+    if not enabled or 'tweet.write' not in connection['scope']:
+        raise WCEError(DISABLED)
+
+
+@contextmanager
+def request(api, operation, target=None):
+    marker = _wire.set((api, operation, target))
+    try:
+        yield
+    finally:
+        _wire.reset(marker)
+
+
+def guard(api, method, path, body=None, query=None):
+    permission = _wire.get()
+    if permission is None or permission[0] is not api:
+        raise WCEError(CREDITS_UNVERIFIED if path == '/2/usage/credits' else BLOCKED)
+    _, operation, target = permission
+    permitted = (
+        operation == 'refresh' and (method, path) == ('POST', '/2/oauth2/token')
+        and isinstance(body, dict) and body.get('grant_type') == 'refresh_token'
+        or operation == 'post' and (method, path) == ('POST', '/2/tweets')
+        and isinstance(body, dict) and set(body) <= {'text', 'media', 'made_with_ai'}
+        or operation == 'media' and method == 'POST' and _media.fullmatch(path)
+        or operation == 'media_status' and (method, path) == ('GET', '/2/media/upload')
+        and query == {'media_id': target, 'command': 'STATUS'}
+        or operation == 'main_posts' and method == 'GET' and path == '/2/users/' + target + '/tweets'
+        and isinstance(query, dict) and query.get('exclude') == 'replies,retweets'
+        and 'start_time' in query and query.get('max_results') in (5, 25)
+        or operation == 'post_readback' and (method, path) == ('GET', '/2/tweets/' + target)
+    )
+    if not permitted:
+        raise WCEError(BLOCKED)

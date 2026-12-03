@@ -19,11 +19,11 @@ HTML = '''
  <label>当前上传位置<select id="xNativeMediaSlot"></select></label>
  <label>要上传的原素材本机绝对路径<input id="xNativePath" maxlength="4096" placeholder="仅在单个原媒体尚未上传时填写"></label>
  <label><input id="xNativeAI" type="checkbox">随帖披露 AI 生成的媒体</label>
- <label><input id="xNativeConfirm" type="checkbox">已核对当前账号、原稿及素材，原任务已停止。我同意操作所选原请求。</label>
+ <label><input id="xNativeConfirm" type="checkbox">已核对当前账号、原稿和素材，确认此原请求尚未提交给 X。</label>
  <div class="actions">
   <button id="xNativeCheck" type="button">查询原请求</button>
-  <button id="xNativePoll" type="button" hidden>轮询原媒体</button>
-  <button id="xNativeUpload" type="button">上传原素材</button>
+  <button id="xNativePoll" type="button" hidden>查看原媒体回执</button>
+  <button id="xNativeUpload" type="button">准备原素材</button>
   <button id="xNativeSend" type="button" class="primary">发这条 X 帖</button>
   <button id="xNativeReadback" type="button">核对原帖链接</button>
  </div>
@@ -42,7 +42,7 @@ function OAXNativePublish(tool,current,openLink,ui){
  const hostDenied=new Set(['UI_TOOL_UNAVAILABLE','TOOL_NOT_FOUND','TOOL_NOT_ALLOWED','MCP_TOOL_UNAVAILABLE',
    'MCP_TOOL_DENIED','PERMISSION_DENIED','TOOL_DISABLED']);
  const watched=['x.media.upload','x.posts.create','x.posts.readback','x.attempt.status'];
- let scope='',busy=false,epoch=0,postState='',mediaStates=[];
+ let scope='',busy=false,epoch=0,postState='',mediaStates=[],staged=new Map();
  const currentKey=()=>{const row=current();return row?.platform_id==='x'&&row.state==='BOUND_IDLE'&&row.binding_revision?
    row.connection_id+':'+row.binding_revision:'';};
  const storage=()=>scope?'jiusera-x-native-post:'+scope:'';
@@ -76,13 +76,17 @@ function OAXNativePublish(tool,current,openLink,ui){
   slot.disabled=busy||!ids().length;ai.disabled=busy||!ids().length;
   poll.hidden=!mediaStates.some(s=>['PROCESSING','FINALIZE_UNKNOWN'].includes(s));poll.disabled=!good;
   check.disabled=!good;read.disabled=!good||!['SUCCEEDED','RESULT_UNKNOWN'].includes(postState);
-  send.disabled=!good||!confirm.checked||postState!=='NOT_FOUND'||!text.value.trim()||
-   mediaStates.length!==ids().length||!mediaStates.every(s=>s==='SUCCEEDED');
-  upload.disabled=!good||!confirm.checked||postState!=='NOT_FOUND'||!ids().length||
+  const spend=current()?.publication_spending?.enabled===true;
+  send.disabled=!good||!spend||!confirm.checked||postState!=='NOT_FOUND'||!text.value.trim()||
+   mediaStates.length!==ids().length||!ids().every((id,i)=>['SUCCEEDED','PROCESSING','FINALIZE_UNKNOWN'].includes(mediaStates[i])||
+      staged.has(id)&&['NOT_FOUND','UPLOADING'].includes(mediaStates[i]));
+  read.disabled=read.disabled||!spend;
+  upload.disabled=!good||postState!=='NOT_FOUND'||!ids().length||
    !['NOT_FOUND','UPLOADING'].includes(mediaStates[Number(slot.value)])||!path.value.startsWith('/');
+
  }
  function resetProbe(){
-  postState='';mediaStates=[];confirm.checked=false;link.hidden=true;link.removeAttribute('href');status.textContent='';controls();
+  postState='';mediaStates=[];staged.clear();confirm.checked=false;link.hidden=true;link.removeAttribute('href');status.textContent='';controls();
  }
  function sync(){
   const selected=currentKey();
@@ -149,7 +153,7 @@ function OAXNativePublish(tool,current,openLink,ui){
     if(!text.value&&typeof known.input?.text==='string')text.value=known.input.text;
     mediaStates=[];
     for(const id of uploadIds){
-     const knownMedia=await probe('upload',id,which==='poll');
+     const knownMedia=await probe('upload',id);
      if(!live())return;mediaStates.push(mediaPhase(knownMedia));
     }
     paint();
@@ -157,14 +161,32 @@ function OAXNativePublish(tool,current,openLink,ui){
    }else if(which==='read'){
     await verify();
    }else if(which==='upload'){
-    const observed=await call('x.media.upload',{...base,attempt_id:uploadIds[slotIndex],image_path:source});
-    if(!live())return;mediaStates[slotIndex]=mediaPhase(observed);path.value='';paint();
+    staged.set(uploadIds[slotIndex],source);path.value='';
+    status.textContent='素材已选，点击发帖后才开始上传。';
    }else{
-    const args={...base,text:content,...(uploadIds.length?{upload_attempt_ids:uploadIds,
-     ...(aiDisclosure?{made_with_ai:true}:{})}:{})};
-    const observed=await call('x.posts.create',args);
-    if(!live())return;postState=observed.state;paint();
-    if(postState==='SUCCEEDED')await verify();
+    const args={connection_id:row.connection_id,...revision,action:'publish',post_attempt_id:postID,
+     prior_submission:'NOT_SUBMITTED',text:content,...(uploadIds.length?{media:uploadIds.map(attempt_id=>({
+       attempt_id,...(staged.has(attempt_id)?{path:staged.get(attempt_id)}:{})})),
+       ...(aiDisclosure?{made_with_ai:true}:{})}:{})};
+    const reply=await tool('own.x.production',args);
+    if(reply?.isError||!reply?.structuredContent)throw new Error(reply?.structuredContent?.error||'X_TOOL_UNAVAILABLE');
+    if(!live())return;
+    const observed=reply.structuredContent;
+    if(observed.connection_id!==args.connection_id||observed.post_attempt_id!==postID)
+      throw new Error('X_ATTEMPT_MISMATCH');
+    if(observed.state==='MATCHED'){
+      paintReadback({...observed.post,url:observed.url},true);
+    }else{
+      postState=observed.post?.state||observed.previous_post?.state||'NOT_FOUND';
+      if(observed.uploads?.length)observed.uploads.forEach(row=>{
+        const idx=uploadIds.indexOf(row.attempt_id);if(idx>=0)mediaStates[idx]=mediaPhase(row);
+      });
+      status.textContent=observed.error==='X_PUBLICATION_SPEND_DISABLED'?'本号未允许发帖产生费用。':
+        observed.state==='READBACK_UNCONFIRMED'?'已提交，原帖待核。':
+        observed.state==='RESULT_UNKNOWN'?'结果未知，请查询原请求。':
+        labels[observed.state]||observed.error||'原任务待处理。';
+    }
+
    }
   }catch(error){
    if(!live())return;

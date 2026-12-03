@@ -12,7 +12,7 @@ import stat
 import tempfile
 
 from .contracts import WCEError
-from .own_updates import PLUGIN, REMOTE, SHA, VERSION, UpdateCheckUnavailable, _git, _tag_revision, pinned_release
+from .own_updates import PLUGIN, REMOTE, SHA, VERSION, UpdateCheckUnavailable, official_release
 
 MANIFEST = 'package-manifest.json'
 PYC = re.compile(r'(.+)\.cpython-[0-9]{2,4}t?(?:\.opt-[12])?\.pyc')
@@ -160,12 +160,9 @@ def verify_runtime(root, version, manifest_sha):
 def trusted_previous_manifest(version):
     """Only a public fixed release can vouch for a dirty installed package."""
     check(VERSION.fullmatch(version), 'UPDATE_OLD_CACHE_UNVERIFIED')
-    tag = 'refs/tags/v' + version
     try:
-        if _git(['--get-url', REMOTE], 3).strip() != REMOTE.encode('ascii'):
-            raise UpdateCheckUnavailable()
-        revision = _tag_revision(_git(['--tags', REMOTE, tag, tag + '^{}'], 12), version)
-        return pinned_release(version, revision)['package_manifest_sha256']
+        metadata, _, _, _ = official_release(version=version)
+        return metadata['package_manifest_sha256']
     except (UpdateCheckUnavailable, OSError, ValueError, KeyError):
         raise WCEError('UPDATE_OLD_CACHE_UNVERIFIED') from None
 

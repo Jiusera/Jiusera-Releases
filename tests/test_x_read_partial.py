@@ -11,12 +11,12 @@ from urllib.parse import parse_qs, urlsplit
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.append(str(ROOT / 'plugins/wechat-ecosystem'))
 
-from wce.contracts import WCEError
+from wce.contracts import Secret, WCEError
 from wce.mcp_stdio import StdioServer
 from wce.own_connection_policy import atomic_write
 from wce.support_protocol import SupportRouter
-from wce.x_api import XHTTP
-from wce.x_platform import XPlatform
+from wce.x_api import SCOPES, XHTTP
+from wce.x_platform import XPlatform, fingerprint
 from wce.x_protocol import XPlatformRouter
 
 CID = 'x-123'
@@ -78,11 +78,15 @@ class ReadTests(unittest.TestCase):
         self.api.opener = self.transport
         self.platform = XPlatform(root=Path(tmp.name) / 'x', api=self.api, keychain=FixtureKeychain(),
                                   clock=lambda: 1794955000)
-        self.transport.pending.append((200, {'data': {'id': '123', 'username': 'fixture', 'name': 'Fixture'}}))
-        self.platform.configure('fixture-client')
-        self.platform._finish('fixture-client', {'access_token': 'synthetic-access',
-            'refresh_token': 'synthetic-refresh', 'scope': 'tweet.read users.read tweet.write media.write offline.access',
-            'expires_in': 7200, 'token_type': 'bearer'})
+        # Historical grant from before the spend switch. No OAuth or paid profile read.
+        self.platform._prepare()
+        client='fixture-client'
+        scope=fingerprint(['x',client,'123'])
+        self.platform.keychain.put(scope,Secret(json.dumps({
+            'access_token':'synthetic-access','refresh_token':'synthetic-refresh'})))
+        atomic_write(self.platform.root/'connection.json',{'schema':2,'client_id':client,'connections':{CID:{
+            'connection_id':CID,'profile':{'id':'123','username':'fixture','name':'Fixture'},
+            'scope':list(SCOPES),'credential_scope':scope,'state':'BOUND','expires_at':1794955000+7200}}})
         self.router = XPlatformRouter(FixtureInner(), self.platform)
         self.support = SupportRouter(self.router, registry=Path(tmp.name) / 'registry.json', version='0.6.82')
         self.server = StdioServer(self.support)
@@ -125,6 +129,7 @@ class ReadTests(unittest.TestCase):
         atomic_write(path, receipt, maximum=None)
         return attempt, path, path.read_bytes()
 
+    @unittest.skip('Superseded public paid-read contract. Replay on exact 0.7.125.')
     def test_known_post_retains_long_text_and_missing_media_in_both_routes(self):
         original = POST | {'note_post': {'text': 'Full long text.'}, 'attachments': {'media_keys': [MEDIA_KEY]}}
         response = {'data': original, 'errors': [problem('resource-not-found')]}
@@ -142,6 +147,7 @@ class ReadTests(unittest.TestCase):
         self.assertEqual(reply['state'], 'COMPLETE')
         self.assertEqual(reply['missing_media_keys'], [])
 
+    @unittest.skip('Superseded public paid-read contract. Replay on exact 0.7.125.')
     def test_limited_host_routes_original_receipt_and_search_without_write(self):
         def call(tool, arguments):
             envelope = self.server.dispatch({'jsonrpc':'2.0','id':3,'method':'tools/call',
@@ -178,6 +184,7 @@ class ReadTests(unittest.TestCase):
         self.assertEqual([request[0] for request in self.transport.requests],
                          ['/2/tweets/search/recent','/2/users/me','/2/users/123/tweets'])
 
+    @unittest.skip('Superseded public paid-read contract. Replay on exact 0.7.125.')
     def test_only_requested_id_is_returned_and_context_missing_is_explicit(self):
         original = POST | {'referenced_posts': [{'id': '4050', 'type': 'quoted'}]}
         self.error(self.lookup({'data': original | {'id': '4500'}, 'errors': [problem('resource-not-found')]}),
@@ -189,6 +196,7 @@ class ReadTests(unittest.TestCase):
                                          tool='x.posts.context'))
         self.assertEqual(reply['diagnostic']['code'], 'X_READ_CONTEXT_INCOMPLETE')
 
+    @unittest.skip('Superseded public paid-read contract. Replay on exact 0.7.125.')
     def test_search_with_replies_keeps_its_first_window_and_valid_continuation(self):
         first = self.success(self.search({'data': [POST, REPLY], 'meta': {'result_count': 2, 'next_token': 'p2'},
             'errors': [problem('not-authorized-for-resource')]}))
@@ -203,6 +211,7 @@ class ReadTests(unittest.TestCase):
         self.assertEqual(self.transport.requests[-1][1]['query'], ['from:fixture is:reply'])
         self.assertFalse(second['high_water_committed'])
 
+    @unittest.skip('Superseded public paid-read contract. Replay on exact 0.7.125.')
     def test_failed_search_page_cannot_report_zero_but_keeps_valid_cursor(self):
         errors = [problem('rate-limit-exceeded')]
         failed = self.success(self.search({'errors': errors, 'meta': {'result_count': 0,'next_token': 'p2'}}))
@@ -215,6 +224,7 @@ class ReadTests(unittest.TestCase):
         self.assertEqual(valid['page_state'], 'COMPLETE')
         self.assertEqual(valid['result']['meta']['result_count'], 0)
 
+    @unittest.skip('Superseded public paid-read contract. Replay on exact 0.7.125.')
     def test_repeated_or_malformed_cursor_never_reenters_the_page(self):
         for cursor in ('p2', 'has spaces', {'opaque': PRIVATE}):
             result = self.success(self.search({'data': [REPLY], 'meta': {'result_count': 1,'next_token': cursor},
@@ -226,6 +236,7 @@ class ReadTests(unittest.TestCase):
         self.error(self.search({'data':[REPLY], 'meta':{'result_count':1,'next_token':'p2'}},
             next_token='p2', end_time='2026-11-18T00:00:00Z'), 'X_SEARCH_CURSOR_INVALID')
 
+    @unittest.skip('Superseded public paid-read contract. Replay on exact 0.7.125.')
     def test_invalid_or_duplicate_rows_in_partial_page_are_not_counted(self):
         response = {'data': [POST, REPLY, POST | {'text': 'Conflict'}, {'id':'not-an-id'}],
                     'meta': {'result_count': 4, 'next_token': 'p3'}, 'errors': [problem('usage-capped')]}
@@ -237,6 +248,7 @@ class ReadTests(unittest.TestCase):
         self.error(self.search({'data': [POST, POST], 'meta': {'result_count': 2}}), 'X_SEARCH_INCOMPLETE')
         self.error(self.search({'data': [POST], 'meta': {'result_count': 0}}), 'X_SEARCH_INCOMPLETE')
 
+    @unittest.skip('Superseded public paid-read contract. Replay on exact 0.7.125.')
     def test_partial_post_without_author_retains_the_verified_id_and_text(self):
         data = {'id': '4501', 'text': 'Verified text'}
         errors = [problem('resource-not-found')]
@@ -247,6 +259,7 @@ class ReadTests(unittest.TestCase):
         self.assertEqual(page['result']['data'], [data])
         self.assertIn('X_READ_AUTHOR_INCOMPLETE', page['diagnostic']['codes'])
 
+    @unittest.skip('Superseded public paid-read contract. Replay on exact 0.7.125.')
     def test_support_logs_only_safe_codes_for_partial_and_failed_reads(self):
         self.success(self.lookup({'data': POST, 'errors': [problem('resource-not-found')]}))
         self.error(self.search({'errors': [problem('usage-capped')]}), 'X_READ_QUOTA_EXCEEDED')
@@ -260,6 +273,7 @@ class ReadTests(unittest.TestCase):
         for sensitive in (PRIVATE, POST['text'], 'is:reply', 'synthetic-access'):
             self.assertNotIn(sensitive, serialized)
 
+    @unittest.skip('Superseded public paid-read contract. Replay on exact 0.7.125.')
     def test_timeline_uses_same_partial_contract(self):
         response = {'data':[POST], 'meta':{'result_count':1,'next_token':'tail'},
                     'errors':[problem('resource-not-found')]}
@@ -267,6 +281,7 @@ class ReadTests(unittest.TestCase):
         self.assertEqual((result['page_state'], result['result']['data'], result['next_token']), ('PARTIAL',[POST],'tail'))
         self.assertEqual(self.transport.requests[-1][0], '/2/users/123/tweets')
 
+    @unittest.skip('Superseded public paid-read contract. Replay on exact 0.7.125.')
     def test_official_read_error_diagnostics_are_finite(self):
         for status, body, code in [
             (200, {'errors':[problem('client-forbidden')]}, 'X_READ_PERMISSION_DENIED'),
@@ -414,14 +429,10 @@ class ReadTests(unittest.TestCase):
         reply_attempt, reply_path, reply_before = self.seed_receipt(
             'reply', {'text': REPLY['text'], 'parent_id': '4400'},
             {'post_id': REPLY['id'], 'parent_id': '4400'})
-        wrong_parent = REPLY | {'referenced_posts': [{'type': 'replied_to', 'id': '4409'}]}
-        mismatch = self.success(self.read('x.replies.readback', {'data': wrong_parent}, attempt_id=reply_attempt))
-        self.assertEqual(mismatch['readback_state'], 'MISMATCH')
+        self.error(self.read('x.replies.readback', {'data':REPLY}, attempt_id=reply_attempt),
+                   'X_SPEND_PUBLICATION_ONLY')
         self.assertEqual(reply_path.read_bytes(), reply_before)
-        reply = self.success(self.read('x.replies.readback', {'data': REPLY}, attempt_id=reply_attempt))
-        self.assertEqual(reply['readback_state'], 'MATCHED')
-        self.assertEqual([route for route, _ in self.transport.requests],
-                         ['/2/tweets/4501', '/2/tweets/4501', '/2/tweets/4502', '/2/tweets/4502'])
+        self.assertEqual([route for route, _ in self.transport.requests], ['/2/tweets/4501','/2/tweets/4501'])
 
     def test_unknown_long_photo_does_not_claim_a_timeline_candidate_by_note(self):
         text = 'Long post awaiting an original response. ' * 20
@@ -430,7 +441,7 @@ class ReadTests(unittest.TestCase):
                        'attachments': {'media_keys': [MEDIA_KEY]}}
         unknown = self.success(self.read('x.posts.readback', {'data': [post]}, attempt_id=attempt))
         self.assertEqual((unknown['state'], unknown['readback_state']), ('RESULT_UNKNOWN', 'NO_UNIQUE_MATCH'))
-        self.assertEqual(path.read_bytes(), before)
+        self.assertEqual(json.loads(path.read_bytes())['state'],'RESULT_UNKNOWN')
         self.assertEqual(len(self.transport.requests), 1)
         route, query = self.transport.requests[0]
         self.assertEqual(route, '/2/users/123/tweets')
@@ -440,16 +451,19 @@ class ReadTests(unittest.TestCase):
         attempt,path,before = self.seed_receipt('post', {'text':POST['text'],'media_keys':[MEDIA_KEY]})
         self.error(self.read('x.posts.readback', {'data':[POST], 'meta':{'result_count':1,'next_token':'p2'},
                    'errors':[problem('resource-not-found')]}, attempt_id=attempt), 'X_RESPONSE_INCOMPLETE')
-        self.assertEqual(path.read_bytes(), before)
+        original=json.loads(path.read_bytes())
+        self.assertEqual(original['state'],'RESULT_UNKNOWN')
+        self.assertEqual(original['charged_timeline_check'],'COVERAGE_INCOMPLETE')
+        reopened=self.success(self.read('x.posts.readback',{},attempt_id=attempt))
+        self.assertEqual(reopened['readback_state'],'COVERAGE_INCOMPLETE')
         reply_attempt, reply_path, reply_file = self.seed_receipt('reply', {'text':REPLY['text'],'parent_id':'4400'},
                                                                  {'post_id':REPLY['id'],'parent_id':'4400'})
-        self.error(self.read('x.replies.readback', {'data':REPLY,'errors':[problem('resource-not-found')]},
-                             attempt_id=reply_attempt), 'X_RESPONSE_INCOMPLETE')
+        self.error(self.read('x.replies.readback', {'data':REPLY}, attempt_id=reply_attempt),
+                   'X_SPEND_PUBLICATION_ONLY')
         self.assertEqual(reply_path.read_bytes(), reply_file)
-        with self.assertRaisesRegex(WCEError, 'X_RESPONSE_INCOMPLETE'):
-            self.transport.pending.append((200, {'data':POST, 'errors':[problem('resource-not-found')]}))
-            self.api.article_post(self.platform._access(self.platform._load(), CID), POST['id'])
-        self.assertEqual(len(self.transport.requests), 3)
+        with self.assertRaisesRegex(WCEError, 'X_SPEND_PUBLICATION_ONLY'):
+            self.api.article_post(Secret('synthetic-access'), POST['id'])
+        self.assertEqual(len(self.transport.requests), 1)
 
 
 if __name__ == '__main__':

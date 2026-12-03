@@ -495,6 +495,7 @@ function OAXOperations({current, call, authorize, openLink, prepareFollow, ui}){
        const messages={X_READ_RATE_LIMITED:'X 已限流，请稍后查同一页。',
          X_READ_QUOTA_EXCEEDED:'X 应用额度不足，请核对账单。',
          X_READ_PERMISSION_DENIED:'X 拒绝本次读取，请检查当前应用和账号权限。',
+         X_SPEND_PUBLICATION_ONLY:'此次未访问 X。只有正在发帖的必要请求可以产生费用。',
          X_APP_BEARER_REQUIRED:'请在本号的 X 开发者设置保存同应用的 Bearer Token。',
          X_APP_OWN_APPLICATION_REQUIRED:'此能力需要绑定自己的 X 开发者应用。',
          X_KEYCHAIN_ACCESS_REQUIRED:'无法读取本机钥匙串，请在开发者设置检查访问权限。',

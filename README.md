@@ -1,4 +1,4 @@
-# Jiusera 0.7.125
+# Jiusera 0.7.126
 
 Jiusera 是 Codex 中的创作工作台，提供内嵌管理页、项目规则/Skills、创作模板、反馈诊断及软件更新入口。
 
@@ -15,7 +15,7 @@ Jiusera 是 Codex 中的创作工作台，提供内嵌管理页、项目规则/S
 
 在符合原存储证明的机器上，Jiusera 可在管理页恢复两个原公众号绑定，由本人在 macOS 确认。
 
-已有安装沿用原市场和插件 ID，可在管理页检查最新稳定版和安装状态。内嵌页停在旧版时，使用 [一步升级指引](https://github.com/OpenAhoy/OpenAhoy-Releases/blob/v0.7.125/UPDATE_PROMPT.md)。
+已有安装沿用原市场和插件 ID，可在管理页检查最新稳定版和安装状态。内嵌页停在旧版时，使用 [一步升级指引](https://github.com/Jiusera/Jiusera-Releases/blob/v0.7.126/UPDATE_PROMPT.md)。
 
 AutoDL · MiniMax H3 的模型配置沿用原入口，可查询原项目任务和下载成片。
 
@@ -26,6 +26,14 @@ AutoDL · MiniMax H3 的模型配置沿用原入口，可查询原项目任务�
 公众号工作区默认打开「数据监控」，可切换近 7 天与 30 天，查看关注、内容趋势和单篇累计统计。「公众号配置」保留生产规则、创作模板、官方通路、技术格式和项目与 Skills。统计通过原账号授权独立读取。数据截至北京统计日，界面区分接口权限不足、超时和暂无记录。
 
 软件更新通过公开正式发行与 Git 标签核对最新稳定版。跨版本安装可保全旧版 Python 运行缓存，并准备干净的回退包。X 长文原帖读回使用完整正文核对已成功发表的原帖，并继续校验作者和附件。旧版本的恢复步骤见更新指引。
+
+## 0.7.126
+
+- X 各账号的设置页增加「允许发帖产生费用」。仅允许账号当前真实发布所需的发帖、媒体、必要查重和原帖核对。关闭时，本号原请求仍可读，待发与定时发布停在原任务。
+- 修复 #49。X 日报和周报从本机回执、已有主帖与可用的已缓存指标生成。不再调用 X 扫描回复、相关人、搜索或时间线；历史结果和缺失指标保留区别。
+- 暂停费用未确证的非发布查询，包括余额、资料刷新和新增或重新绑定所需的 X 身份查询。已有有效账号的凭据续期继续服务于获准发布。余额可在 X Developer Console 查看。
+- 稳定发行、兼容市场和反馈使用固定 GitHub 身份，可识别迁址前后的官方地址。0.7.125 可在改名前从原址更新，改名后仍可从固定标签用保全升级脚本。
+- 软件回退目标为 0.7.125。回退前先暂停会读取 X 的自动任务，0.7.125 不包含本次费用拦截。
 
 ## 0.7.125
 
@@ -204,12 +212,12 @@ AutoDL · MiniMax H3 的模型配置沿用原入口，可查询原项目任务�
 
 复制下列文字到目标电脑 Codex：
 
-> 请先从本机 Codex 配置定位已启用的 OpenAhoy 原槽，有原槽时用 `codex plugin list --marketplace 原市场名 --json` 核对。已有安装先读取 https://github.com/OpenAhoy/OpenAhoy-Releases/blob/v0.7.117/UPDATE_PROMPT.md 的迁移分类，只更新原 OpenAhoy 并保留 namespace，不移除共享市场、不另启第二份；只有从未安装时才读取固定 v0.7.117/INSTALL_PROMPT.md。目标运行包为固定的正式公开 0.7.117，核对其 RELEASE.json、SHA256SUMS 和完整manifest，保留账号、系统钥匙串、项目规则和原稿。安装后检查工具与管理页；此次不生产、上传、发表或启用定时任务，不索取Secret。
+> 请先从本机 Codex 配置定位已启用的 OpenAhoy 原槽，有原槽时用 `codex plugin list --marketplace 原市场名 --json` 核对。已有安装先读取 https://github.com/Jiusera/Jiusera-Releases/blob/v0.7.117/UPDATE_PROMPT.md 的迁移分类，只更新原 OpenAhoy 并保留 namespace，不移除共享市场、不另启第二份；只有从未安装时才读取固定 v0.7.117/INSTALL_PROMPT.md。目标运行包为固定的正式公开 0.7.117，核对其 RELEASE.json、SHA256SUMS 和完整manifest，保留账号、系统钥匙串、项目规则和原稿。安装后检查工具与管理页；此次不生产、上传、发表或启用定时任务，不索取Secret。
 
 已安装用户按固定版 UPDATE_PROMPT.md 从 Codex 聊天同槽升级。公开安装源无需 GitHub 账号、token 或私库邀请。全新安装时先登记固定市场，登记成功后再安装：
 
 ```sh
-codex plugin marketplace add https://github.com/OpenAhoy/OpenAhoy-Releases.git --ref v0.7.117
+codex plugin marketplace add https://github.com/Jiusera/Jiusera-Releases.git --ref v0.7.117
 codex plugin add wechat-ecosystem@openahoy-distribution
 ```
 
@@ -237,6 +245,6 @@ python3 -B scripts/build_codex_plugin.py /absolute/path/openahoy-0.7.117-macos-a
 
 此仓库仅存干净运行包、官方 marketplace 元数据和公开说明，从新历史建立；私有开发仓库及私有历史没有公开。Release ZIP 是同一运行包的补充下载，Codex 的安装入口是本 Git marketplace，不能把 ZIP 当作直接插件安装命令。随包 Python/JavaScript 运行文件可读，不宣称源码不可见，也不表示以开源许可发布。
 
-反馈支持从管理页或 Codex 对话查看脱敏预览，并在用户明确提交后发送。GitHub Issue 可能公开，凭据保留在本机安全入口。软件更新固定公开源 OpenAhoy/OpenAhoy-Releases。
+反馈支持从管理页或 Codex 对话查看脱敏预览，并在用户明确提交后发送。GitHub Issue 可能公开，凭据保留在本机安全入口。软件更新固定公开源 Jiusera/Jiusera-Releases。
 
 许可与第三方说明见 LICENSE.md、THIRD_PARTY_NOTICES.md；通用创作模板沿各模板自带许可。平台名称与图标仅用于识别相应接入，并非官方背书。

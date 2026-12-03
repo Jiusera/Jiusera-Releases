@@ -3,6 +3,7 @@ from typing import NamedTuple
 from math import isfinite
 import re
 
+from .x_spending import block_nonpublication
 from .contracts import WCEError
 from .own_account_metadata import read_metadata
 from .own_connection_policy import atomic_write, locked
@@ -873,6 +874,7 @@ def submit(platform, cid, attempt_id, operation, inputs):
         if original is not None:
             if original['fingerprint']!=intent:raise WCEError('X_ATTEMPT_CONFLICT')
             return _project(original)
+        block_nonpublication()
         app_scope=None
         if route.family in APP_MANAGEMENT:
             binding_key='bot_binding_revision' if route.family==APP_BOT_MANAGE else 'app_binding_revision'
@@ -1706,6 +1708,7 @@ def status(platform,cid,attempt_id,verify=False):
         projected=_project(receipt)
         if not verify or projected['state']=='REJECTED':
             return projected
+        block_nonpublication()
         if account['credential_scope']!=receipt['application_scope']:
             raise WCEError('X_ORIGINAL_APPLICATION_UNAVAILABLE')
         operation=receipt['operation']

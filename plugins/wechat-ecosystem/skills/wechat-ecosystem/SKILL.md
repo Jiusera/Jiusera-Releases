@@ -22,7 +22,7 @@ Seedance 生成和 X 单视频交付见 [Seedance 视频](references/SEEDANCE.md
 
 ## 连接与规则
 
-内嵌页“反馈问题”仅需可选的一句描述；本人点击“提交反馈并附诊断”时自动生成脱敏快照并使用本机已有GitHub CLI身份提交至OpenAhoy/OpenAhoy-Feedback，版本、系统和最近失败/运行诊断自动附上，技术预览可选查看，不要求填写复现步骤或复制日志；没有该身份时打开官方待提交草稿，不声称已经创建Issue。发送未知只查询原report_id，不重发。诊断日志仅白名单状态/错误码/相对模块位置，无自动上报；本人可复制或导出当前脱敏快照。内嵌页反馈/日志工具仅供界面使用。对话可用 `openahoy.feedback.preview` 预览仅作本机准备的脱敏报告。本人明确要求提交反馈时，沿这份报告的 `report_id` 和 `digest` 调用 `openahoy.feedback.submit`，传 `confirmed: true`。若状态未知，使用 `openahoy.feedback.status` 查原回执。返回网页草稿时提供原链接。反馈说明只整理与故障直接相关的内容，勿传原稿、秘密、完整聊天或原始日志。软件更新固定公开发行源OpenAhoy/OpenAhoy-Releases，保留账号及配置。
+内嵌页“反馈问题”仅需可选的一句描述；本人点击“提交反馈并附诊断”时自动生成脱敏快照并使用本机已有GitHub CLI身份提交至Jiusera/Jiusera-Feedback，版本、系统和最近失败/运行诊断自动附上，技术预览可选查看，不要求填写复现步骤或复制日志；没有该身份时打开官方待提交草稿，不声称已经创建Issue。发送未知只查询原report_id，不重发。诊断日志仅白名单状态/错误码/相对模块位置，无自动上报；本人可复制或导出当前脱敏快照。内嵌页反馈/日志工具仅供界面使用。对话可用 `openahoy.feedback.preview` 预览仅作本机准备的脱敏报告。本人明确要求提交反馈时，沿这份报告的 `report_id` 和 `digest` 调用 `openahoy.feedback.submit`，传 `confirmed: true`。若状态未知，使用 `openahoy.feedback.status` 查原回执。返回网页草稿时提供原链接。反馈说明只整理与故障直接相关的内容，勿传原稿、秘密、完整聊天或原始日志。软件更新固定公开发行源Jiusera/Jiusera-Releases，保留账号及配置。
 
 X 本号长期偏好从聊天按明确字段更新，设置页显示生效摘要。工具与生产读取约定见[X 运营配置与创作 Skill](references/X_CONFIGURATION.md)。生产前完整读取本号 `own.projects.read effective` 的 `x_configuration.configuration` 与 `x_configuration.skill.text`（complete=true），连同原适用 AGENTS/Skills/补充偏好采用；不能只看旧五字段摘要。定位、关注方式多选与自定义、栏目和图片方法来自同一保存配置。保存本号偏好不启用日程，个人资料不打入公共包；公众号独立配置兼容旧格式。
 

@@ -19,9 +19,10 @@ from .own_account_metadata import read_metadata
 from .own_bootstrap_security import path_check
 from .own_connection_policy import atomic_write, locked, registry_path
 from .own_connection_registry import mkdir
-from .x_api import CALLBACK, RELATION_SCOPES, SCOPES, XCreditRateLimit, XHTTP, XResponseUnknown, identifier
+from .x_api import CALLBACK, RELATION_SCOPES, SCOPES, XHTTP, XResponseUnknown, identifier
 from .x_operations import OPTIONAL_READ_SCOPES
 from .x_application import CLIENT_ID
+from . import x_spending
 from .x_oauth import AuthorizationAccountMismatch, OAuthFlow
 from .x_discovery import (DISCOVERY_TYPES, home_feed, post_data, post_display_media, post_page_read, references, reply_matches, require,
                           search_options, single_post_read)
@@ -97,6 +98,7 @@ class XPlatform:
         self.flow_factory, self.clock = flow_factory, clock
         self.flow = None
         self.flow_handle = None
+        self.schedules = None
 
     @property
     def keychain(self):
@@ -215,7 +217,8 @@ class XPlatform:
                     'state':'BOUND_IDLE' if c['state'] in ('BOUND','REFRESHING','REFRESH_UNKNOWN') else
                             'DISCONNECTED' if c['state']=='DISCONNECTED' else 'ACTION_REQUIRED',
                     'presentation':{'display_name':profile['name'],'avatar':None},
-                    'binding_revision':self._binding_revision(c),'username':profile['username'],'profile_image_url':profile.get('profile_image_url'),
+                    'binding_revision':self._binding_revision(c),
+                    'publication_spending':self._spending_view(c),'username':profile['username'],'profile_image_url':profile.get('profile_image_url'),
                     **({k:profile[k] for k in ('followers_count','read_at') if k in profile}),
                     'authorization':{'scopes':list(c['scope']),'state':authorization},
                     **({'billing':{'selection':c['credential_scope'],
@@ -231,6 +234,42 @@ class XPlatform:
     @staticmethod
     def _binding_revision(connection):
         return connection.get('binding_revision', fingerprint(['binding',connection['credential_scope']]))
+
+    def _spending_view(self, connection):
+        enabled, basis = x_spending.preference(self, connection)
+        return {'enabled': enabled, 'basis': basis}
+
+    def publication_spending(self, cid, binding_revision, *, enabled=None, expected_enabled=None):
+        with locked(self.root / 'connection.lock'):
+            row = self._load()['connections'].get(cid)
+            require(row is not None and row['state']!='DISCONNECTED', 'X_CONNECTION_NOT_FOUND')
+            require(self._binding_revision(row)==binding_revision, 'X_BINDING_CHANGED')
+            previous = self._spending_view(row)
+            if enabled is not None:
+                require(previous['enabled'] == expected_enabled or previous['enabled'] == enabled,
+                        'X_PUBLICATION_SPEND_CHANGED')
+                require(not enabled or 'tweet.write' in row['scope'], 'X_READ_PERMISSION_DENIED')
+                x_spending.save(self, row, enabled)
+            return {'connection_id':cid,'binding_revision':binding_revision,**self._spending_view(row)}
+
+    def scheduled_attempt(self, cid, kind, attempt):
+        if self.schedules is None:
+            return False
+        pattern = r'(x-scheduled-[a-f0-9]{32})-' + ('post' if kind == 'post' else 'media')
+        match = re.fullmatch(pattern, attempt)
+        if not match:
+            return False
+        state = self.schedules.read(cid)
+        run = state.get('last_run') or {}
+        return (run.get('run_id') == match[1] and run.get('state') == 'RUNNING'
+                and run.get('post_attempt_id' if kind == 'post' else 'upload_attempt_id') == attempt
+                and any(task['id'] == run.get('automation_id') and task['status'] == 'ACTIVE'
+                        for task in state['tasks'])
+                and (state.get('observed') or {}).get('binding_marker') == self.automation_binding(cid))
+
+    def require_upload_publication(self, cid, attempt, authorized):
+        if not authorized and not self.scheduled_attempt(cid, 'upload', attempt):
+            raise WCEError(x_spending.BLOCKED)
 
     def disconnect(self, cid, account_id, binding_revision):
         with locked(self.root / 'connection.lock', nonblocking=True):
@@ -359,6 +398,9 @@ class XPlatform:
             identifier(expected_user_id)
             if expected_connection_id is not None and expected_connection_id != 'x-' + expected_user_id:
                 raise WCEError('X_AUTHORIZATION_ACCOUNT_MISMATCH')
+        # The callback needs an X user lookup to prove the grant's identity.
+        # X prices user reads and does not document an exemption here.
+        x_spending.require_free_binding()
         # All host processes share this OS lock for the fixed callback listener.
         if self.flow:
             if self.flow.snapshot()['state'] in {'AWAITING_AUTHORIZATION', 'EXCHANGING'}:
@@ -380,33 +422,14 @@ class XPlatform:
         return result
 
     def billing(self, cid, expected_application, binding_revision=None):
-        self._connection(cid, binding_revision=binding_revision)
-        with locked(self.root / 'connection.lock'):
-            value = self._load()
-            c = self._connection(cid, value, binding_revision=binding_revision)
-            if 'client_id' not in c:
-                return {'state': 'LEGACY_APP', 'connection_id': cid}
-            if c['credential_scope'] != expected_application:
-                raise WCEError('X_APPLICATION_CHANGED')
-            revision = self._binding_revision(c)
-            token = self._access(value, cid)
-        # The read uses the original grant. Do not hold the account write lock
-        # across a remote read or publish its result after a concurrent rebind.
-        try:
-            result = {'state':'AVAILABLE','currency':'USD','source':'X_API',
-                      **self.api.credits(token),'checked_at':self.clock()}
-        except (XCreditRateLimit, XResponseUnknown) as error:
-            if binding_revision is None:
-                raise
-            if isinstance(error, XCreditRateLimit):
-                result = {'state':'RATE_LIMITED','retry_at':error.retry_at}
-            else:
-                result = {'state':'UNAVAILABLE','reason':error.kind}
-        current = self._connection(cid, binding_revision=revision)
-        if current['credential_scope'] != expected_application:
+        c = self._connection(cid, binding_revision=binding_revision, local=True)
+        if 'client_id' not in c:
+            return {'state':'LEGACY_APP','connection_id':cid}
+        if c['credential_scope'] != expected_application:
             raise WCEError('X_APPLICATION_CHANGED')
-        return result | {'connection_id':cid,'application':expected_application,
-                         **({'binding_revision':revision} if binding_revision is not None else {})}
+        return {'state':'UNAVAILABLE','reason':x_spending.CREDITS_UNVERIFIED,
+                'connection_id':cid,'application':expected_application,
+                'binding_revision':self._binding_revision(c)}
 
     def _finish(self, client_id, token_value, guard=nullcontext, *, expected_connection_id=None,
                 application_name=None, expected_scope=None, expected_user_id=None, removal_markers=None,
@@ -456,6 +479,8 @@ class XPlatform:
                 value['connections'][cid] = c | {'state': 'CREDENTIAL_COMMIT_PENDING'}
                 self._save(value)
             self.keychain.put(scope, secret)
+            if previous is None or previous['credential_scope'] != scope or previous['state'] == 'DISCONNECTED':
+                x_spending.save(self, c, False)
             value['connections'][cid] = c
             self._save(value)
         result = {'connection_id': c['connection_id'], 'profile': profile, 'scopes': list(scopes), 'state': 'BOUND'}
@@ -501,18 +526,19 @@ class XPlatform:
     def _refresh_lock(self, connection):
         return self.root / ('refresh-' + connection['credential_scope'] + '.lock')
 
-    def _access(self, value, cid, receipt=None):
+    def _access(self, value, cid, receipt=None, *, publishing=False):
         c = value['connections'].get(cid)
         if not c:
             raise WCEError('X_CONNECTION_NOT_FOUND')
         if c['state'] == 'DISCONNECTED':
             raise WCEError('X_REAUTHORIZATION_REQUIRED')
+        if not publishing:
+            raise WCEError(x_spending.BLOCKED)
+        x_spending.require_enabled(self, c)
         if receipt is not None:
             scope = self._receipt_scope(value, cid, receipt)
             if scope != c['credential_scope']:
-                c = value.get('retired', {}).get(cid, {}).get(scope)
-                if c is None:
-                    raise WCEError('X_ORIGINAL_APPLICATION_UNAVAILABLE')
+                raise WCEError('X_ORIGINAL_APPLICATION_UNAVAILABLE')
         if c['state']=='REFRESHING':
             # The writer lock is held here. A remaining marker came from an
             # interrupted process that might have sent the refresh request.
@@ -534,7 +560,8 @@ class XPlatform:
                 c['state'] = 'REFRESHING'
                 self._save(value)
                 try:
-                    updated = self.api.refresh(c.get('client_id', value['client_id']), Secret(tokens['refresh_token']))
+                    with x_spending.request(self.api, 'refresh'):
+                        updated = self.api.refresh(c.get('client_id', value['client_id']), Secret(tokens['refresh_token']))
                     secret = credential(updated, tokens['refresh_token'], scopes=c['scope'])
                     expires_at = _credential_expiry(updated, self.clock())
                     self.keychain.put(c['credential_scope'], secret)
@@ -584,14 +611,16 @@ class XPlatform:
                 return {'connection_id': cid, 'source': 'X_API'} | single_post_read(result, post_id)
             return {'connection_id': cid, 'source': 'X_API', 'result': result}
 
-    def main_posts(self, cid, start_time, cursor=None, *, binding_revision=None):
+    def main_posts(self, cid, start_time, cursor=None, *, binding_revision=None, publishing=False):
         with locked(self.root / 'connection.lock'):
             snapshot = self._load()
             account = self._connection(cid, snapshot, binding_revision=binding_revision)
             owner = identifier(account['profile']['id'])
             require(cid == 'x-' + owner, 'X_IDENTITY_CHANGED')
             require({'users.read', 'tweet.read'} <= set(account['scope']), 'X_READ_PERMISSION_DENIED')
-            raw = self.api.main_posts(self._access(snapshot, cid), owner, start_time, cursor)
+            token = self._access(snapshot, cid, publishing=publishing)
+            with x_spending.request(self.api, 'main_posts', owner):
+                raw = self.api.main_posts(token, owner, start_time, cursor)
             return owner, account['profile']['username'], self._binding_revision(account), raw
 
     def _home_feed_path(self,cid):
@@ -739,7 +768,8 @@ class XPlatform:
                 except (FileNotFoundError,OSError,WCEError,ValueError,TypeError):
                     continue
             result={'state':'OBSERVED','connection_id':connection_id,'binding_revision':binding_revision,
-                    'scopes':list(account['scope']),'credentials_current':credentials_current,'receipts':receipts}
+                    'scopes':list(account['scope']),'credentials_current':credentials_current,'receipts':receipts,
+                    'network_policy':'PUBLICATION_ONLY'}
             if check_application:
                 try:
                     self.app_access.token(account)
@@ -747,23 +777,7 @@ class XPlatform:
                 except WCEError as error:
                     result['application_probe']={'state':error.code}
             if verify_profile:
-                needed={'tweet.read','users.read'}
-                if not needed.issubset(account['scope']):
-                    result['profile_probe']={'state':'X_OPERATIONS_SCOPE_REQUIRED','dispatched':False}
-                    return result
-                # This explicit diagnostic uses the same account without refreshing an expired grant.
-                if not credentials_current:
-                    result['profile_probe']={'state':'X_REFRESH_DUE','dispatched':False}
-                    return result
-                try:
-                    profile=self.api.profile(self._access(snapshot,connection_id))
-                    if profile.get('id')!=account['profile']['id']:
-                        raise WCEError('X_IDENTITY_CHANGED')
-                    result['profile_probe']={'state':'OBSERVED','at':self.clock(),'dispatched':True}
-                except WCEError as error:
-                    result['profile_probe']={'state':error.code,'dispatched':True}
-                except (KeyError,TypeError,ValueError):
-                    result['profile_probe']={'state':'X_PROFILE_INVALID','dispatched':True}
+                result['profile_probe']={'state':x_spending.BLOCKED,'dispatched':False}
             return result
 
     def _home_post_items(self,snapshot,accounts,attempts=None,*,overview_metadata=False):
@@ -912,25 +926,43 @@ class XPlatform:
                for other in state['connections']):
             raise WCEError('X_ORIGINAL_ACCOUNT_MISMATCH')
 
-    def _write_once(self, cid, kind, attempt_id, content, send, *, binding_revision=None):
+    def require_publication_intent(self, cid, attempt_id, internal):
+        match = re.fullmatch(r'(x-(?:production|scheduled)-[a-f0-9]{32})-post', attempt_id)
+        if match:
+            path = self.root / ('production-request-' + fingerprint(match[1]) + '.json')
+        else:
+            path = self.root / ('production-original-post-' + fingerprint(attempt_id) + '.json')
+        intent = read_metadata(path)
+        if intent is not None:
+            require(intent.get('connection_id') == cid, 'X_ORIGINAL_ACCOUNT_MISMATCH')
+            require(not intent.get('topic_guard') or internal, 'X_USE_ORIGINAL_TOPIC_GUARD')
+
+    def _write_once(self, cid, kind, attempt_id, content, send, *, binding_revision=None,
+                    publication_media=False, production_post=False):
         self._connection(cid)
         with locked(self.root / 'connection.lock'):
             state = self._load()
             self._connection(cid,state,binding_revision=binding_revision)
-            if binding_revision is not None or attempt_id.startswith('x-production-'):
-                self._native_attempt_owner(state,cid,kind,attempt_id)
+            self._native_attempt_owner(state,cid,kind,attempt_id)
             path, old = self._receipt(cid, kind, attempt_id)
             digest = fingerprint(content)
             if old is not None:
                 if old['fingerprint'] != digest:
                     raise WCEError('X_ATTEMPT_CONFLICT')
                 return old
-            token = self._access(state,cid)
+            if kind == 'upload':
+                self.require_upload_publication(cid, attempt_id, publication_media)
+            else:
+                self.require_publication_intent(cid, attempt_id, production_post)
+                if re.fullmatch(r'x-scheduled-[a-f0-9]{32}-post', attempt_id):
+                    require(self.scheduled_attempt(cid, 'post', attempt_id), 'X_SCHEDULE_ORIGINAL_RUN_REQUIRED')
+            token = self._access(state,cid,publishing=True)
             receipt = {'connection_id': cid, 'kind': kind, 'attempt_id': attempt_id, 'fingerprint': digest,
                        'state': 'RESULT_UNKNOWN', 'created_at': self.clock(), 'input': content,
                        'application_scope': state['connections'][cid]['credential_scope']}
             atomic_write(path, receipt, maximum=None)
-            return self._send_receipt(path, receipt, send, token)
+            with x_spending.request(self.api, 'media' if kind == 'upload' else 'post'):
+                return self._send_receipt(path, receipt, send, token)
 
     @staticmethod
     def _send_receipt(path, receipt, send, token, *, result_state=None):
@@ -1057,11 +1089,13 @@ class XPlatform:
             atomic_write(path, receipt, maximum=None)
             return receipt
 
-    def upload(self, cid, attempt_id, path, *, binding_revision=None):
+    def upload(self, cid, attempt_id, path, *, binding_revision=None, publication_media=False, expected_sha256=None):
         from .x_media import upload
-        return upload(self,cid,attempt_id,path,binding_revision=binding_revision)
+        return upload(self,cid,attempt_id,path,binding_revision=binding_revision,
+                      publication_media=publication_media,expected_sha256=expected_sha256)
 
-    def create(self, cid, attempt_id, text, upload_attempt=None, *, upload_attempt_ids=None, made_with_ai=None, binding_revision=None):
+    def create(self, cid, attempt_id, text, upload_attempt=None, *, upload_attempt_ids=None,
+               made_with_ai=None, binding_revision=None, production_post=False):
         require(made_with_ai is None or type(made_with_ai) is bool, 'INVALID_TOOL_ARGUMENTS')
         if upload_attempt is None and upload_attempt_ids is None:
             require(made_with_ai is None and type(text) is str and bool(text.strip()), 'INVALID_TOOL_ARGUMENTS')
@@ -1070,7 +1104,8 @@ class XPlatform:
                 data = self.api.create(access, text, [])['data']
                 return {'post_id': identifier(data.get('id'))}
 
-            return self._write_once(cid, 'post', attempt_id, {'text': text}, send_text, binding_revision=binding_revision)
+            return self._write_once(cid, 'post', attempt_id, {'text': text}, send_text,
+                                    binding_revision=binding_revision, production_post=production_post)
         require((upload_attempt is None) != (upload_attempt_ids is None), 'INVALID_TOOL_ARGUMENTS')
         attempts = [upload_attempt] if upload_attempt_ids is None else upload_attempt_ids
         require(type(attempts) is list and 1 <= len(attempts) <= 4
@@ -1080,10 +1115,9 @@ class XPlatform:
         with locked(self.root / 'connection.lock'):
             value = self._load()
             c = self._connection(cid, value, binding_revision=binding_revision)
-            if binding_revision is not None or attempt_id.startswith('x-production-'):
-                self._native_attempt_owner(value,cid,'post',attempt_id)
-                for original_media in attempts:
-                    self._native_attempt_owner(value,cid,'upload',original_media)
+            self._native_attempt_owner(value,cid,'post',attempt_id)
+            for original_media in attempts:
+                self._native_attempt_owner(value,cid,'upload',original_media)
             uploads = [self._receipt(cid, 'upload', item)[1] for item in attempts]
             require(all(row and row['state'] == 'SUCCEEDED' for row in uploads), 'X_MEDIA_NOT_AVAILABLE')
             require(all(row.get('media_category')!='subtitles' for row in uploads), 'X_MEDIA_COMBINATION_INVALID')
@@ -1109,7 +1143,10 @@ class XPlatform:
                     'X_MEDIA_APPLICATION_MISMATCH')
             require(all(row['result']['expires_at'] > self.clock() for row in uploads),
                     'X_MEDIA_NOT_AVAILABLE')
-            token = self._access(value, cid)
+            self.require_publication_intent(cid, attempt_id, production_post)
+            if re.fullmatch(r'x-scheduled-[a-f0-9]{32}-post', attempt_id):
+                require(self.scheduled_attempt(cid, 'post', attempt_id), 'X_SCHEDULE_ORIGINAL_RUN_REQUIRED')
+            token = self._access(value, cid, publishing=True)
             receipt = {'connection_id': cid, 'kind': 'post', 'attempt_id': attempt_id,
                        'fingerprint': digest, 'state': 'RESULT_UNKNOWN', 'created_at': self.clock(),
                        'input': content, 'application_scope': c['credential_scope']}
@@ -1120,7 +1157,8 @@ class XPlatform:
                 data = self.api.create(access, text, media_ids, **options)['data']
                 return {'post_id': identifier(data.get('id'))}
 
-            return self._send_receipt(path, receipt, send, token)
+            with x_spending.request(self.api, 'post'):
+                return self._send_receipt(path, receipt, send, token)
 
     @staticmethod
     def _text(post):
@@ -1226,7 +1264,8 @@ class XPlatform:
         # a distinct record for every attachment, independent of its order.
         return all(expanded_keys.count(key) == 1 for key in keys)
 
-    def status(self, cid, kind, attempt_id, *, readback=False, poll_media=False, binding_revision=None):
+    def status(self, cid, kind, attempt_id, *, readback=False, poll_media=False, binding_revision=None,
+               publication_media=False):
         if cid not in self._load()['connections']:
             raise WCEError('X_CONNECTION_NOT_FOUND')
         with locked(self.root / 'connection.lock'):
@@ -1240,26 +1279,33 @@ class XPlatform:
                 return {'state': 'NOT_FOUND', 'attempt_id': attempt_id, 'connection_id': cid}
             if kind=='upload' and poll_media and receipt.get('media_protocol')=='X_V2_CHUNKED':
                 from .x_media import poll
-                return poll(self,cid,path,receipt)
+                return poll(self,cid,path,receipt,publication_media=publication_media)
             if kind != 'post' or not readback or receipt['state'] == 'REJECTED':
                 return receipt
             native = binding_revision is not None
+            keys = self._media_keys(receipt)
+            text_only = not keys
+            reconciled = receipt.get('reconciled_post_id')
+            known_post = receipt['state'] == 'SUCCEEDED' or reconciled is not None
+            if receipt['state'] == 'RESULT_UNKNOWN' and text_only:
+                # An identical timeline post can belong to another client or attempt.
+                return receipt | {'readback_state': 'NO_UNIQUE_MATCH'}
+            if receipt['state'] == 'RESULT_UNKNOWN' and receipt.get('charged_timeline_check') and reconciled is None:
+                return receipt | {'readback_state':receipt['charged_timeline_check']}
+            token = self._access(value, cid, receipt, publishing=True)
             if native:
                 # On an interrupted GET, the last known match remains historical.
                 receipt['native_readback'] = 'UNCONFIRMED'
                 atomic_write(path,receipt,maximum=None)
-            keys = self._media_keys(receipt)
-            text_only = not keys
-            known_post = receipt['state'] == 'SUCCEEDED'
-            if receipt['state'] == 'RESULT_UNKNOWN' and text_only:
-                # An identical timeline post can belong to another client or attempt.
-                return receipt | {'readback_state': 'NO_UNIQUE_MATCH'}
-            token = self._access(value, cid, receipt)
-            if receipt['state'] == 'RESULT_UNKNOWN':
+            if receipt['state'] == 'RESULT_UNKNOWN' and reconciled is None:
+                receipt['charged_timeline_check'] = 'COVERAGE_INCOMPLETE'
+                atomic_write(path,receipt,maximum=None)
                 start = datetime.fromtimestamp(receipt['created_at'] - 10, timezone.utc).isoformat(timespec='seconds').replace('+00:00', 'Z')
                 cursor, seen, matches, other = None, set(), set(), set()
-                while True:
-                    page = self.api.posts(token, c['profile']['id'], cursor=cursor, start_time=start)
+                owner = c['profile']['id']
+                for _ in range(4):
+                    with x_spending.request(self.api, 'main_posts', owner):
+                        page = self.api.posts(token, owner, cursor=cursor, start_time=start)
                     if (type(page) is not dict or page.get('errors') or type(page.get('data', [])) is not list
                             or any(type(row) is not dict for row in page.get('data', []))):
                         raise WCEError('X_TIMELINE_INCOMPLETE')
@@ -1272,13 +1318,18 @@ class XPlatform:
                     if type(cursor) is not str or cursor in seen:
                         raise WCEError('X_TIMELINE_INCOMPLETE')
                     seen.add(cursor)
-                if matches & other:
-                    return receipt | {'readback_state': 'CONFLICTING_TIMELINE_ROWS'}
-                if len(matches) != 1:
-                    return receipt | {'readback_state': 'NO_UNIQUE_MATCH'}
-                receipt['result'] = {'post_id': next(iter(matches))}
-            post_id = receipt['result']['post_id']
-            result = self.api.post(token, post_id, include_note=True) if known_post else self.api.post(token, post_id)
+                if cursor or matches & other or len(matches) != 1:
+                    reason = ('COVERAGE_INCOMPLETE' if cursor else
+                              'CONFLICTING_TIMELINE_ROWS' if matches & other else 'NO_UNIQUE_MATCH')
+                    receipt['charged_timeline_check'] = reason
+                    atomic_write(path,receipt,maximum=None)
+                    return receipt | {'readback_state': reason}
+                reconciled = next(iter(matches))
+                receipt['reconciled_post_id'] = reconciled
+                atomic_write(path,receipt,maximum=None)
+            post_id = reconciled or receipt['result']['post_id']
+            with x_spending.request(self.api, 'post_readback', post_id):
+                result = self.api.post(token, post_id, include_note=True) if known_post else self.api.post(token, post_id)
             post = result.get('data') if type(result) is dict else None
             if (type(result) is not dict or result.get('errors')
                     or (known_post and result.get('errors', []) != [])
@@ -1291,6 +1342,7 @@ class XPlatform:
                 return receipt | {'readback_state': 'MISMATCH', 'actual': result}
             if native:
                 receipt['native_readback'] = 'MATCHED'
+            receipt['result'] = {'post_id': post_id}
             receipt['state'], receipt['readback_state'] = 'SUCCEEDED', 'MATCHED'
             receipt['text_comparison'] = ('EXACT_RAW_OR_EVIDENCED_X_URL_REPRESENTATION' if text_only else
                                           'EXACT_RAW_OR_EVIDENCED_X_URL_AND_HTML_REPRESENTATION')

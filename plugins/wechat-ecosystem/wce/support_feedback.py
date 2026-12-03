@@ -19,8 +19,9 @@ from .support_diagnostics import Diagnostics, private_directory, private_file
 from .support_privacy import redact
 from .contracts import WCEError
 from .own_configuration_export import _directory
+from .github_repository import FEEDBACK, RepositoryUnavailable
 
-REPOSITORY = 'OpenAhoy/OpenAhoy-Feedback'
+REPOSITORY = FEEDBACK.preferred
 MARKER = 'OpenAhoy-feedback:'
 FIELDS = ('description','steps','expected','actual')
 
@@ -57,20 +58,47 @@ class GitHub:
         except GitHubUnavailable:
             return False
 
+    def canonical(self):
+        try:
+            return FEEDBACK.resolve()
+        except RepositoryUnavailable:
+            try:
+                return FEEDBACK.resolve(fetch=self.request)
+            except RepositoryUnavailable:
+                raise GitHubUnavailable() from None
+
     def create(self, repository, title, body):
-        return self.request('repos/'+repository+'/issues',{'title':title,'body':body})
+        if not FEEDBACK.accepts(repository):
+            raise GitHubUnavailable()
+        return self.request(FEEDBACK.endpoint+'/issues',{'title':title,'body':body})
 
     def find(self, repository, marker):
-        query = urllib.parse.quote('repo:'+repository+' "'+marker+'" in:body',safe='')
-        result = self.request('search/issues?q='+query+'&per_page=100')
-        return result.get('items',[]) if type(result) is dict else []
+        if not FEEDBACK.accepts(repository) or not re.fullmatch(r'OpenAhoy-feedback:[a-z0-9-]{1,80}',marker):
+            raise GitHubUnavailable()
+        query=urllib.parse.quote('repo:'+repository+' "'+marker+'" in:body',safe='')
+        result=self.request('search/issues?q='+query+'&per_page=100')
+        if not isinstance(result,dict) or result.get('incomplete_results') is True:
+            return []
+        confirmed={}
+        for candidate in result.get('items',[]):
+            if (not isinstance(candidate,dict) or type(candidate.get('number')) is not int
+                    or candidate['number'] < 1 or type(candidate.get('id')) is not int
+                    or 'pull_request' in candidate or not isinstance(candidate.get('body'),str)
+                    or marker not in candidate['body']):
+                continue
+            original=self.request(FEEDBACK.endpoint+'/issues/'+str(candidate['number']))
+            if (isinstance(original,dict) and original.get('id')==candidate['id']
+                    and original.get('number')==candidate['number'] and 'pull_request' not in original
+                    and isinstance(original.get('body'),str) and marker in original['body']):
+                confirmed[original['id']]=original
+        return list(confirmed.values())
 
 
 class Support:
     def __init__(self, root, *, version, github=None, repository=REPOSITORY, downloads=None):
         self.root = Path(root)
         self.version = version if re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+',version) else 'unknown'
-        if not re.fullmatch(r'OpenAhoy/OpenAhoy-Feedback',repository):
+        if not FEEDBACK.accepts(repository):
             raise ValueError('SUPPORT_REPOSITORY_INVALID')
         self.repository, self.github = repository, github or GitHub()
         self.downloads = Path(downloads) if downloads is not None else Path.home()/'Downloads'
@@ -130,7 +158,8 @@ class Support:
             'version':self.version,'privacy':'LOCAL_ONLY; sanitized diagnostics attach only on explicit submit'}
 
     def open_report(self, report_id, digest):
-        return self._get(report_id,digest)
+        row = self._get(report_id,digest)
+        return row | self._result(row)
 
     def preview(self, fields, selected_platform, *, source=None):
         if type(fields) is not dict or set(fields)!=set(FIELDS) or selected_platform not in {'wechat','x','general','updates'}:
@@ -187,17 +216,37 @@ class Support:
         return self._put({'report_id':rid,'kind':'diagnostics','repository':self.repository,
             'title':'Jiusera 脱敏诊断日志','body':json.dumps(self.logs.snapshot(),ensure_ascii=False,indent=2)+'\n'})
 
-    def _result(self, row):
+    def _result(self, row, repository=None):
         result={key:row.get(key)for key in ('report_id','digest','state','url')}
+        if row.get('url'):
+            result['url'] = None
+            try:
+                repository = repository or self._repository()
+                previous = urllib.parse.urlsplit(row['url'])
+                prefix, separator, issue = previous.path.lstrip('/').partition('/issues/')
+                if (previous.scheme=='https' and previous.netloc=='github.com' and FEEDBACK.accepts(prefix)
+                        and separator and (issue=='new' or re.fullmatch(r'[1-9][0-9]*',issue)) and not previous.fragment
+                        and (not previous.query or issue=='new')):
+                    result['url']=f'https://github.com/{repository}/issues/{issue}' + (
+                        '?'+previous.query if previous.query else '')
+            except (ValueError,GitHubUnavailable):
+                pass
         if re.fullmatch(r'REJECTED_(400|401|403|404|422|429)',row['state']):
             result.update(state='REJECTED',http_status=int(row['state'].split('_')[1]))
         return result
 
-    def _issue(self, value, row):
+    def _repository(self):
+        # A synthetic connector can explicitly stand in for the live registry.
+        return self.github.canonical() if hasattr(self.github,'canonical') else self.repository
+
+    def _issue(self, value, repository):
         if type(value) is not dict or type(value.get('number')) is not int or value['number']<1:
             return None
-        expected='https://github.com/'+self.repository+'/issues/'+str(value['number'])
-        return expected if value.get('html_url')==expected else None
+        issue = '/issues/'+str(value['number'])
+        url = value.get('html_url')
+        if not isinstance(url,str) or not any(url=='https://github.com/'+alias+issue for alias in FEEDBACK.aliases):
+            return None
+        return 'https://github.com/'+repository+issue
 
     def _feedback(self, report_id, digest, source):
         row = self._get(report_id, digest)
@@ -208,18 +257,22 @@ class Support:
     def send(self, report_id, digest, *, source='app'):
         row = self._feedback(report_id, digest, source)
         if row['state']!='PREPARED':return self.status(report_id,digest,source=source)
+        try:
+            repository=self._repository()
+        except GitHubUnavailable:
+            return self._result(row)
         if not self.github.available():
-            url='https://github.com/'+self.repository+'/issues/new?'+urllib.parse.urlencode({'title':row['title'],'body':row.get('web_body',row['body'])})
+            url='https://github.com/'+repository+'/issues/new?'+urllib.parse.urlencode({'title':row['title'],'body':row.get('web_body',row['body'])})
             # Browsers have finite URL carriers; preserve full report for copy/export.
-            if len(url)>7500:url='https://github.com/'+self.repository+'/issues/new?'+urllib.parse.urlencode({'title':row['title'],'body':'请粘贴 Jiusera 反馈预览中的已脱敏内容。\n\n<!-- '+MARKER+report_id+' -->'})
+            if len(url)>7500:url='https://github.com/'+repository+'/issues/new?'+urllib.parse.urlencode({'title':row['title'],'body':'请粘贴 Jiusera 反馈预览中的已脱敏内容。\n\n<!-- '+MARKER+report_id+' -->'})
             with self._db()as db:db.execute('UPDATE reports SET state=?,url=? WHERE id=? AND state=?',('WEB_DRAFT',url,report_id,'PREPARED'))
-            return self._result(self._get(report_id,digest))
+            return self._result(self._get(report_id,digest),repository)
         with self._db()as db:
             change=db.execute('UPDATE reports SET state=? WHERE id=? AND state=?',('PENDING',report_id,'PREPARED')).rowcount
         if not change:return self.status(report_id,digest,source=source)
         try:
-            result=self.github.create(self.repository,row['title'],row['body'])
-            url=self._issue(result,row)
+            result=self.github.create(repository,row['title'],row['body'])
+            url=self._issue(result,repository)
             if url:
                 with self._db()as db:db.execute('UPDATE reports SET state=?,url=? WHERE id=?',('SUBMITTED',url,report_id))
         except GitHubUnavailable as error:
@@ -227,15 +280,16 @@ class Support:
                 with self._db()as db:db.execute('UPDATE reports SET state=? WHERE id=?',('REJECTED_'+str(error.http_status),report_id))
         except Exception:
             pass  # Original request is now PENDING; never POST a second time.
-        return self._result(self._get(report_id,digest))
+        return self._result(self._get(report_id,digest),repository)
 
     def status(self, report_id, digest, *, source='app'):
         row = self._feedback(report_id, digest, source)
         if row['state']not in {'PENDING','WEB_DRAFT'}:return self._result(row)
         try:
+            repository=self._repository()
             matches=[]
-            for item in self.github.find(self.repository,MARKER+report_id):
-                url=self._issue(item,row)
+            for item in self.github.find(repository,MARKER+report_id):
+                url=self._issue(item,repository)
                 if url and item.get('body') in {row['body'],row.get('web_body',row['body'])}:matches.append(url)
             if len(matches)==1:
                 with self._db()as db:db.execute('UPDATE reports SET state=?,url=? WHERE id=?',('SUBMITTED',matches[0],report_id))

@@ -17,6 +17,7 @@ from .contracts import WCEError
 from .own_connection_policy import atomic_write
 from .own_connection_policy import locked
 from .x_api import XResponseUnknown, identifier
+from . import x_spending
 
 SEGMENT_BYTES=4*1024*1024  # below official 8 MB multipart maximum
 TRANSFER_SECONDS=20  # cooperative call yield, never a file/duration quota
@@ -78,7 +79,7 @@ def gif_category(artifact):
                 source.seek(length[0], os.SEEK_CUR)
 
 
-def capture(x,path,source):
+def capture(x,path,source,*,expected_sha256=None):
     """Atomically retain exact stable bytes; never overwrite an older capture."""
     artifact=path.with_suffix('.media')
     temporary=x.root/('.media-capture-'+uuid.uuid4().hex)
@@ -100,6 +101,8 @@ def capture(x,path,source):
         if mime == 'image/gif':
             category = gif_category(temporary)
         content={'sha256':digest.hexdigest(),'bytes':size}
+        if expected_sha256 is not None and content['sha256'] != expected_sha256:
+            raise WCEError('X_ATTEMPT_CONFLICT')
         # All legitimate capture writers hold the existing connection.lock.
         # Atomic rename publishes complete bytes in one step; unlike link/unlink
         # it cannot strand nlink=2 after a crash. Never replace an existing input.
@@ -175,15 +178,18 @@ def accept(x,row,value,*,ready=False):
         row.pop('error_kind',None)
 
 
-def poll(x,cid,path,row):
+def poll(x,cid,path,row,*,publication_media=False):
     """Optional GET of known processing only, never upload bytes or create post."""
     if row['state']in {'SUCCEEDED','REJECTED','EXPIRED'}:return row
     known=row.get('result',{})
     if not known.get('media_id')or row.get('phase')not in {'FINALIZE_UNKNOWN','PROCESSING'}:return row
     if known['expires_at']<=x.clock():return save(path,row|{'state':'EXPIRED','error':'X_MEDIA_EXPIRED'})
     if x.clock()<row.get('next_check_at',0):return row
+    x.require_upload_publication(cid,row['attempt_id'],publication_media)
+    token=x._access(x._load(),cid,row,publishing=True)
     try:
-        value=x.api.media_status(x._access(x._load(),cid,row),known['media_id'])
+        with x_spending.request(x.api, 'media_status', known['media_id']):
+            value=x.api.media_status(token,known['media_id'])
         # Missing processing_info cannot prove an unacknowledged FINALIZE was
         # accepted. Only explicit processing progress/terminal state reconciles.
         data=value.get('data')if type(value)is dict else None
@@ -198,11 +204,11 @@ def poll(x,cid,path,row):
     return save(path,row)
 
 
-def advance(x,cid,path,row,artifact):
+def advance(x,cid,path,row,artifact,*,publication_media):
     if row['state']in {'SUCCEEDED','REJECTED','EXPIRED','RESULT_UNKNOWN'}:
-        return poll(x,cid,path,row)if row.get('phase')=='FINALIZE_UNKNOWN'else row
-    if row['state']=='PROCESSING':return poll(x,cid,path,row)
-    token=x._access(x._load(),cid,row)
+        return poll(x,cid,path,row,publication_media=publication_media)if row.get('phase')=='FINALIZE_UNKNOWN'else row
+    if row['state']=='PROCESSING':return poll(x,cid,path,row,publication_media=publication_media)
+    token=x._access(x._load(),cid,row,publishing=True)
     deadline=time.monotonic()+TRANSFER_SECONDS
     if row['phase']=='PREPARED':
         row.update(state='RESULT_UNKNOWN',phase='INIT_UNKNOWN');save(path,row)
@@ -248,7 +254,7 @@ def advance(x,cid,path,row,artifact):
     return save(path,row)
 
 
-def upload(x,cid,attempt_id,path,*,binding_revision=None):
+def upload(x,cid,attempt_id,path,*,binding_revision=None,publication_media=False,expected_sha256=None):
     source=Path(path);x._connection(cid,binding_revision=binding_revision)
     # Keep the legacy simple image endpoint/fingerprint and UNKNOWN semantics.
     stream=source_bytes(source)
@@ -265,24 +271,32 @@ def upload(x,cid,attempt_id,path,*,binding_revision=None):
         if raw is not None and len(raw) <= SIMPLE_IMAGE_BYTES:
             raw=bytes(raw)
             content={'sha256':sha256(raw).hexdigest(),'bytes':len(raw)}
+            if expected_sha256 is not None and content['sha256'] != expected_sha256:
+                raise WCEError('X_ATTEMPT_CONFLICT')
             def send(token):
                 data=x.api.upload(token,raw)['data'];mid=identifier(data.get('id'))
                 if type(data.get('media_key'))is not str or type(data.get('expires_after_secs'))is not int or data['expires_after_secs']<=0:raise WCEError('X_MEDIA_RESPONSE_INCOMPLETE')
                 if data.get('processing_info')and data['processing_info'].get('state')!='succeeded':raise WCEError('X_MEDIA_PROCESSING_NOT_COMPLETE')
                 return {'media_id':mid,'media_key':data['media_key'],'expires_at':x.clock()+data['expires_after_secs']}
-            return x._write_once(cid,'upload',attempt_id,content,send,binding_revision=binding_revision)
+            return x._write_once(cid,'upload',attempt_id,content,send,binding_revision=binding_revision,
+                                 publication_media=publication_media)
     finally:stream.close()
     with locked(x.root/'connection.lock'):
         state=x._load()
         connection=x._connection(cid,state,binding_revision=binding_revision)
-        if binding_revision is not None or attempt_id.startswith('x-production-'):
-            x._native_attempt_owner(state,cid,'upload',attempt_id)
+        x._native_attempt_owner(state,cid,'upload',attempt_id)
         receipt_path,old=x._receipt(cid,'upload',attempt_id)
+        x.require_upload_publication(cid,attempt_id,publication_media)
+        x_spending.require_enabled(x,connection)
         source_key = sha256(os.fsencode(source)).hexdigest()
         if (old and old.get('source_key') == source_key and
                 old.get('original_source_state') == list(file_state(source.stat(follow_symlinks=False)))):
-            return advance(x,cid,receipt_path,old,receipt_path.with_suffix('.media'))
-        content,mime,category,artifact,pin,original_pin=capture(x,receipt_path,source)
+            if expected_sha256 is not None and old['input']['sha256'] != expected_sha256:
+                raise WCEError('X_ATTEMPT_CONFLICT')
+            with x_spending.request(x.api, 'media'):
+                return advance(x,cid,receipt_path,old,receipt_path.with_suffix('.media'),
+                               publication_media=publication_media)
+        content,mime,category,artifact,pin,original_pin=capture(x,receipt_path,source,expected_sha256=expected_sha256)
         if old is not None:
             if old['fingerprint']!=x_fingerprint(content):raise WCEError('X_ATTEMPT_CONFLICT')
             if old.get('media_protocol')!='X_V2_CHUNKED':return old
@@ -296,7 +310,8 @@ def upload(x,cid,attempt_id,path,*,binding_revision=None):
                 'application_scope':connection['credential_scope']}
         row.update(source_key=source_key,original_source_state=original_pin)
         save(receipt_path,row)
-        return advance(x,cid,receipt_path,row,artifact)
+        with x_spending.request(x.api, 'media'):
+            return advance(x,cid,receipt_path,row,artifact,publication_media=publication_media)
 
 
 def x_fingerprint(content):

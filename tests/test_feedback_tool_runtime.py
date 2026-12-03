@@ -43,6 +43,9 @@ def tool(identifier, name, arguments):
     return request('tools/call', identifier, {'name': name, 'arguments': arguments})
 
 
+PUBLICATION = {'connection_id':CONNECTION,'attempt_id':'wire-validation','text':'Fixture post'}
+
+
 class WireTests(unittest.TestCase):
     def setUp(self):
         temporary = TemporaryDirectory()
@@ -135,7 +138,7 @@ class WireTests(unittest.TestCase):
     def test_invalid_credential_cannot_begin_refresh_or_modify_the_binding(self):
         metadata, keychain, transport = self.fixture_x('{"access_token":"synthetic-access"}', expires_at=0)
         before = metadata.read_bytes()
-        replies = self.wire(tool(2, 'x.posts.read', POST), tool(3, 'x.users.lookup', USER),
+        replies = self.wire(tool(2, 'x.posts.create', PUBLICATION), tool(3, 'x.posts.create', PUBLICATION),
                             tool(4, 'x.connections.list', {}), request('ping', 5))
         for index in (2, 3):
             self.assert_tool_error(replies[index], 'X_STORED_CREDENTIAL_INVALID')
@@ -147,7 +150,7 @@ class WireTests(unittest.TestCase):
 
     def test_invalid_expiry_is_typed_and_does_not_read_keychain(self):
         _, keychain, transport = self.fixture_x(expires_at='invalid')
-        replies = self.wire(tool(2, 'x.posts.read', POST), tool(3, 'x.users.lookup', USER))
+        replies = self.wire(tool(2, 'x.posts.create', PUBLICATION), tool(3, 'x.posts.create', PUBLICATION))
         for index in (2, 3):
             self.assert_tool_error(replies[index], 'X_CONNECTION_INVALID')
         keychain.load.assert_not_called()
@@ -157,7 +160,7 @@ class WireTests(unittest.TestCase):
         metadata, keychain, transport = self.fixture_x(expires_at=0)
         before = json.loads(metadata.read_bytes())
         transport.open.side_effect = [BytesIO(json.dumps(INVALID_EXPIRY_RESPONSE).encode())]
-        replies = self.wire(tool(2, 'x.posts.read', POST), tool(3, 'x.users.lookup', USER),
+        replies = self.wire(tool(2, 'x.posts.create', PUBLICATION), tool(3, 'x.posts.create', PUBLICATION),
                             tool(4, 'x.connections.list', {}), request('ping', 5))
         self.assert_tool_error(replies[2], 'X_REFRESH_RESULT_UNKNOWN')
         self.assert_tool_error(replies[3], 'X_REFRESH_RESULT_UNKNOWN')
@@ -185,21 +188,27 @@ class WireTests(unittest.TestCase):
 
     def test_unencodable_provider_values_return_typed_errors_and_keep_stdio_open(self):
         _, _, transport = self.fixture_x()
+        x = self.server.router.x
+        attempt = 'wire-readback'
+        atomic_write(x._attempt_path(CONNECTION,'post',attempt),{
+            'connection_id':CONNECTION,'kind':'post','attempt_id':attempt,'state':'SUCCEEDED',
+            'created_at':x.clock(),'input':{'text':'有效帖子'},'result':{'post_id':'456'}
+        })
+        args = {'connection_id':CONNECTION,'attempt_id':attempt}
         transport.open.side_effect = [
             BytesIO(br'{"data":{"id":"456","author_id":"123","text":"\ud800"}}'),
-            BytesIO(b'{"data":{"id":"123","username":"fixture","ext":1e400}}'),
+            BytesIO(b'{"data":{"id":"456","ext":1e400}}'),
             BytesIO(b'{"data":null}'),
             BytesIO('{"data":{"id":"456","author_id":"123","text":"有效帖子"}}'.encode()),
         ]
-        replies = self.wire(tool(2, 'x.posts.read', POST), tool(3, 'x.users.lookup', USER),
-                            tool(4, 'x.users.lookup', USER), tool(5, 'x.posts.read', POST), request('ping', 6))
-        for index in (2, 3):
+        replies = self.wire(*(tool(i,'x.posts.readback',args) for i in range(2,6)), request('ping',6))
+        for index in (2,3):
             self.assert_tool_error(replies[index], 'X_RESPONSE_UNKNOWN')
-        self.assert_tool_error(replies[4], 'X_RESPONSE_INCOMPLETE')
-        self.assertEqual(replies[5]['result']['structuredContent']['result']['data']['text'], '有效帖子')
-        self.assertEqual(replies[6]['result'], {})
-        self.assertTrue(all(call.args[0].get_method() == 'GET' and
-                            urlsplit(call.args[0].full_url).netloc == 'api.x.com'
+        self.assertEqual(replies[4]['result']['structuredContent']['readback_state'],'MISMATCH')
+        self.assertEqual(replies[5]['result']['structuredContent']['readback_state'],'MATCHED')
+        self.assertEqual(replies[6]['result'],{})
+        self.assertTrue(all(call.args[0].get_method()=='GET' and
+                            urlsplit(call.args[0].full_url).path=='/2/tweets/456'
                             for call in transport.open.call_args_list))
 
     def test_corrupt_feedback_store_returns_typed_error_without_overwrite(self):

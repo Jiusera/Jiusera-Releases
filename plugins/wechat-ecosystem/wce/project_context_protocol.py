@@ -5,7 +5,7 @@ from .contracts import WCEError
 from .tools import schema
 from .project_context import ProjectStore, FIELDS, PLATFORMS, require, text
 from .x_operating_config import OperatingConfig
-from . import x_operating_config, x_production
+from . import x_operating_config, x_production, x_reports
 
 SYNC, READ, UI = 'own.projects.sync', 'own.projects.read', 'wce.ui.projects.action'
 INITIALIZE = 'own.projects.initialize'
@@ -124,9 +124,10 @@ def x_production_descriptor():
                 'aliases':{'type':'array','maxItems':4,'items':phrase}})}
     recent={'connection_id':CID,'action':{'type':'string','const':'recent_posts'}}
     topic={'connection_id':CID,'action':{'type':'string','const':'check_topic'}}
-    previous={'prior_submission':{'type':'string','enum':['NOT_SUBMITTED','UNKNOWN']}}
+    previous={'prior_submission':{'type':'string','enum':['NOT_SUBMITTED','UNKNOWN']},
+              'made_with_ai':{'type':'boolean'}}
     return {'name':x_production.TOOL,'title':'自动接续并发布原 X 稿',
-            'description':'Run one authorized X post for its already selected account. For existing work use production_id, or the exact original post_attempt_id and upload_attempt_id, even older keys. status reads local and verify checks only the original post. publish uses the exact original text and original media paths or attempt IDs. For legacy keys use prior_submission=NOT_SUBMITTED only when the prior turn was confirmed to stop before X submitted; unknown remains read-only. For a clearly authorized new post with no original IDs use start with connection_id, text and original media paths. The product stores the request before any X writes. For manual or API posts by this bound account use recent_posts, never the home feed: a cursor continuation needs the same coverage.since. If the task calls for prior-topic duplicate checks, use check_topic with topic_guard {topic, aliases?, since?}; this checks literal phrases in at most four pages of main posts (default 72h, up to 7 days). Only NO_MATCH is clear for that window and those phrases, never a historical or semantic guarantee. For an authorized publish that requires this check, pass the same topic_guard on the original production_id. The product pins it and checks again before any upload or post. MATCH_FOUND, COVERAGE_INCOMPLETE, READ_FAILED, QUOTA_EXCEEDED and RATE_LIMITED preserve the original request. Never fall back to unguarded publication if the check is inconclusive. Respect all host denials.',
+            'description':'Run one authorized X post for its already selected account. For existing work use production_id, or the exact original post_attempt_id and upload_attempt_id, even older keys. status reads local and verify checks only the original post. publish uses the exact original text and original media paths or attempt IDs. For legacy keys use prior_submission=NOT_SUBMITTED only when the prior turn was confirmed to stop before X submitted; unknown remains read-only. For a clearly authorized new post with no original IDs use start with connection_id, text and original media paths. The product stores the request before any X writes. For routine daily or weekly reports use own.x.report; it performs no X requests. recent_posts and standalone check_topic use local records only and never prove remote absence. For an authorized posting request that requires duplicate checking, attach topic_guard {topic, aliases?, since?} to the same original production request. The topic must describe the original post. The product performs one bound check of at most four X main-post pages (default 72h, up to 7 days) before media or publishing. If that check is not conclusive, retain the original; do not fall back to unguarded posting. The selected account must allow the cost of posting. Respect all host denials.',
             'inputSchema':{'type':'object','oneOf':[
                 schema(recent,BOUND_WRITE|{'since':timestamp,
                     'cursor':{'type':'string','pattern':'^'+x_production.CURSOR_PATTERN+'$'}}),
@@ -136,8 +137,18 @@ def x_production_descriptor():
                 schema(production|publish,BOUND_WRITE|sources|previous|topic_guard),
                 schema(old|publish,BOUND_WRITE|sources|previous|topic_guard|{'upload_attempt_id':ID}),
                 schema({'connection_id':CID,'action':{'type':'string','const':'start'},'text':dict(TEXT,minLength=0)},
-                       BOUND_WRITE|sources)]},
+                       BOUND_WRITE|sources|topic_guard)]},
             'annotations':{'readOnlyHint':False,'destructiveHint':False,'idempotentHint':True,'openWorldHint':True}}
+
+
+def x_report_descriptor():
+    from .x_protocol import CID
+    return {'name':x_reports.TOOL,'title':'从本机回执汇总 X 日报和周报',
+            'description':'Read this X account’s local publication receipts and their previously observed metrics. Daily or weekly through the last complete day in the selected timezone. No X request, no outgoing-reply or related-user scan, no timeline substitute. Coverage is local only. Do not fill missing metrics with zero or try another X tool to extend the report.',
+            'inputSchema':schema({'connection_id':CID,'period':{'type':'string','enum':['daily','weekly']}},
+                                 {'through_date':{'type':'string','pattern':r'^\d{4}-\d{2}-\d{2}$','maxLength':10},
+                                  'timezone_name':{'type':'string','minLength':1,'maxLength':100}}),
+            'annotations':{'readOnlyHint':True,'destructiveHint':False,'idempotentHint':True,'openWorldHint':False}}
 
 
 class ProjectContextRouter:
@@ -146,6 +157,8 @@ class ProjectContextRouter:
         self.projects = store or ProjectStore(registry)
         from .x_schedule import Schedules
         self.schedules = Schedules(self.projects)
+        if hasattr(self.inner, 'x'):
+            self.inner.x.schedules = self.schedules
 
     def __getattr__(self, name):
         return getattr(self.inner, name)
@@ -159,7 +172,7 @@ class ProjectContextRouter:
         self.inner._inline_probe_meta = value
 
     def list_tools(self):
-        return self.inner.list_tools() + descriptors() + [x_production_descriptor(), x_operating_config.descriptor()]
+        return self.inner.list_tools() + descriptors() + [x_production_descriptor(), x_operating_config.descriptor(), x_report_descriptor()]
 
     def _scope(self, args):
         platform, cid = args['platform_id'], args['connection_id']
@@ -176,6 +189,11 @@ class ProjectContextRouter:
     def call(self, name, args):
         if name==x_operating_config.TOOL:
             return x_operating_config.call(self.inner.x,self.projects,args)
+        if name==x_reports.TOOL:
+            from .prepared_contracts import strict_validate
+            strict_validate(args,x_report_descriptor()['inputSchema'])
+            return x_reports.report(self.inner.x,args['connection_id'],args['period'],args.get('through_date'),
+                                    args.get('timezone_name','Asia/Shanghai'))
         if name==x_production.TOOL:
             from .prepared_contracts import strict_validate
             strict_validate(args,x_production_descriptor()['inputSchema'])

@@ -12,7 +12,9 @@ import time
 from urllib import request
 from urllib.parse import urlsplit
 
-REPOSITORY = 'OpenAhoy/OpenAhoy-Releases'
+from .github_repository import RELEASE, RepositoryUnavailable
+
+REPOSITORY = RELEASE.preferred
 REMOTE = 'https://github.com/' + REPOSITORY + '.git'
 RELEASES = 'https://github.com/' + REPOSITORY + '/releases'
 LATEST_MANIFEST_URL = RELEASES + '/latest/download/RELEASE.json'
@@ -135,11 +137,14 @@ def release_metadata(raw, version):
             raise ValueError()
         metadata = json.loads(raw)
         filename = f'openahoy-{version}-macos-arm64.zip'
+        name = metadata.get('repository') if isinstance(metadata,dict) else None
+        if not RELEASE.accepts(name):
+            raise ValueError()
         expected = {'schema': 1, 'product': 'OpenAhoy', 'version': version, 'tag': 'v' + version,
-                    'repository': REPOSITORY, 'plugin': PLUGIN, 'platform': 'macos-arm64',
-                    'marketplace': PUBLIC_MARKET, 'marketplace_source': REMOTE,
+                    'plugin': PLUGIN, 'platform': 'macos-arm64',
+                    'marketplace': PUBLIC_MARKET, 'marketplace_source': f'https://github.com/{name}.git',
                     'plugin_path': './plugins/' + PLUGIN, 'asset': filename,
-                    'asset_url': f'{RELEASES}/download/v{version}/{filename}',
+                    'asset_url': f'https://github.com/{name}/releases/download/v{version}/{filename}',
                     'contains_user_accounts': False}
         size = metadata.get('size') if type(metadata) is dict else None
         if (type(size) is not int or not 0 < size <= MAX_ASSET
@@ -196,10 +201,73 @@ def published_stable():
     return release_metadata(raw, redirect.version)
 
 
-def pinned_release(version, revision):
-    url = f'https://raw.githubusercontent.com/{REPOSITORY}/{revision}/RELEASE.json'
-    # The stable redirect handler refuses redirects from the pinned raw URL.
-    return release_metadata(_read_release(url, StableRedirect()), version)
+def pinned_release(version, revision, *, fetch=None):
+    if type(revision) is not str or not re.fullmatch('[0-9a-f]{40}',revision):
+        raise UpdateCheckUnavailable('INVALID_TAG_RESPONSE')
+    try:
+        return release_metadata(RELEASE.contents('RELEASE.json',revision,fetch=fetch),version)
+    except RepositoryUnavailable:
+        raise UpdateCheckUnavailable('RELEASE_CHANNEL_UNAVAILABLE') from None
+
+
+def repository_tag(repository, version, *, fetch=None):
+    _version(version)
+    try:
+        ref = repository.read('/git/ref/tags/v'+version,fetch=fetch)
+        if ref.get('ref') != 'refs/tags/v'+version:
+            raise ValueError()
+        target = ref.get('object')
+        for _ in range(4):
+            sha = target.get('sha') if isinstance(target,dict) else None
+            if type(sha) is not str or not re.fullmatch('[0-9a-f]{40}',sha):
+                break
+            if target.get('type') == 'commit':
+                return sha
+            if target.get('type') != 'tag':
+                break
+            tagged = repository.read('/git/tags/'+sha,fetch=fetch)
+            if tagged.get('sha') != sha:
+                break
+            target = tagged.get('object')
+    except (RepositoryUnavailable,ValueError):
+        raise UpdateCheckUnavailable('RELEASE_CHANNEL_CHANGED') from None
+    raise UpdateCheckUnavailable('INVALID_TAG_RESPONSE')
+
+
+def release_asset(release, name, size, checksum):
+    rows = release.get('assets')
+    matches = [row for row in rows if isinstance(row,dict) and row.get('name')==name] if isinstance(rows,list) else []
+    if len(matches)!=1:
+        raise UpdateCheckUnavailable('RELEASE_CHANNEL_CHANGED')
+    row = matches[0]
+    if (type(row.get('id')) is not int or row['id']<1 or type(row.get('size')) is not int or row['size']!=size
+            or row.get('digest')!='sha256:'+checksum or row.get('state')!='uploaded'):
+        raise UpdateCheckUnavailable('RELEASE_CHANNEL_CHANGED')
+    return row['id']
+
+
+def official_release(*, version=None, revision=None, fetch=None):
+    # The path starts with the immutable repository number. No old named URL,
+    # redirect, search result, or attachment URL supplies trust.
+    from hashlib import sha256
+    try:
+        canonical = RELEASE.resolve(fetch=fetch)
+        published = RELEASE.read('/releases/latest' if version is None else '/releases/tags/v'+version,fetch=fetch)
+        tag = published.get('tag_name')
+        if (not isinstance(tag,str) or not tag.startswith('v') or published.get('draft') is not False
+                or published.get('prerelease') is not False or (version is not None and tag!='v'+version)):
+            raise UpdateCheckUnavailable('RELEASE_CHANNEL_INVALID')
+        version = tag[1:]
+        advertised = repository_tag(RELEASE,version,fetch=fetch)
+        if revision is not None and advertised != revision:
+            raise UpdateCheckUnavailable('RELEASE_CHANNEL_CHANGED')
+        raw = RELEASE.contents('RELEASE.json',advertised,fetch=fetch)
+        metadata = release_metadata(raw,version)
+        release_asset(published,'RELEASE.json',len(raw),sha256(raw).hexdigest())
+        asset_id = release_asset(published,metadata['asset'],metadata['size'],metadata['sha256'])
+        return metadata, advertised, canonical, asset_id
+    except RepositoryUnavailable:
+        raise UpdateCheckUnavailable('RELEASE_CHANNEL_UNAVAILABLE') from None
 
 
 def _tag_revision(raw, version):
@@ -227,30 +295,38 @@ def _tag_revision(raw, version):
         raise UpdateCheckUnavailable('INVALID_TAG_RESPONSE') from None
 
 
-def check(installed_version, *, runner=None, publisher=None, pinned=None):
+def check(installed_version, *, runner=None, publisher=None, pinned=None, fetch=None):
     base = {'installed_version': installed_version, 'repository': REPOSITORY}
     phase = 'SOURCE_CHECK'
     try:
         installed = _version(installed_version)
-        run = runner or _git
-        # Git's insteadOf may rewrite even a fixed argv URL. Do not connect
-        # unless Git reports the same exact source selected by this product.
-        if run(['--get-url', REMOTE], 3).strip() != REMOTE.encode('ascii'):
-            raise UpdateCheckUnavailable('SOURCE_REWRITTEN')
-        phase = 'RELEASE_READ'
-        metadata = (publisher or published_stable)()
-        latest = metadata['version']
-        remote_version = _version(latest)
-        phase = 'TAG_READ'
-        tag_ref = 'refs/tags/v' + latest
-        advertised = _tag_revision(run(['--tags', REMOTE, tag_ref, tag_ref + '^{}'], 12), latest)
-        phase = 'RELEASE_READ'
-        if (pinned or pinned_release)(latest, advertised) != metadata:
-            raise UpdateCheckUnavailable('RELEASE_CHANNEL_CHANGED')
+        if runner is None and publisher is None and pinned is None:
+            phase = 'RELEASE_READ'
+            metadata, advertised, canonical, _ = official_release(fetch=fetch)
+            latest = metadata['version']
+            remote_version = _version(latest)
+        else:
+            run = runner or _git
+            # Git's insteadOf may rewrite even a fixed argv URL. Do not connect
+            # unless Git reports the same exact source selected by this product.
+            if run(['--get-url', REMOTE], 3).strip() != REMOTE.encode('ascii'):
+                raise UpdateCheckUnavailable('SOURCE_REWRITTEN')
+            phase = 'RELEASE_READ'
+            metadata = (publisher or published_stable)()
+            latest = metadata['version']
+            remote_version = _version(latest)
+            phase = 'TAG_READ'
+            tag_ref = 'refs/tags/v' + latest
+            advertised = _tag_revision(run(['--tags', REMOTE, tag_ref, tag_ref + '^{}'], 12), latest)
+            phase = 'RELEASE_READ'
+            if (pinned or pinned_release)(latest, advertised) != metadata:
+                raise UpdateCheckUnavailable('RELEASE_CHANNEL_CHANGED')
+            canonical = REPOSITORY
         state = ('UPDATE_AVAILABLE' if remote_version > installed else
                  'UP_TO_DATE' if remote_version == installed else 'DEVELOPMENT_AHEAD')
         return dict(base, state=state, latest_version=latest, tag='v'+latest,
-            advertised_revision=advertised, package_manifest_sha256=metadata['package_manifest_sha256'])
+            advertised_revision=advertised, package_manifest_sha256=metadata['package_manifest_sha256'],
+            verified_repository=canonical)
     except (UpdateCheckUnavailable, OSError, subprocess.SubprocessError) as error:
         from .support_diagnostics import CODES
         code = (error.code if isinstance(error, UpdateCheckUnavailable) and error.code in CODES else

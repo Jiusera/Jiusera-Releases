@@ -24,15 +24,14 @@ from .own_connection_policy import atomic_write, locked, read_optional, read_reg
 from .own_connection_registry import mkdir
 from .own_update_package import (declared_manifest, prepare_previous, restore_previous_launch,
                                  retain_previous_cache, verify_runtime, verify_package)
-from .own_updates import (MAX_ASSET, OID, PLUGIN, PUBLIC_MARKET, REMOTE, REPOSITORY, SHA, VERSION,
-                          UpdateCheckUnavailable, _version, check, release_metadata)
+from .own_updates import (MAX_ASSET, OID, PLUGIN, PUBLIC_MARKET, SHA, VERSION,
+                          UpdateCheckUnavailable, _git, _version, check, official_release, repository_tag)
+from .github_repository import (COMPATIBILITY, RELEASE, RepositoryUnavailable, authenticated_json,
+                                market_repository)
 
-COMPATIBILITY_REPOSITORY = 'OpenAhoy/OpenAhoy-Distribution'
-GIT_MARKET_SOURCES = frozenset({
-    REMOTE, REMOTE.removesuffix('.git'), REPOSITORY, COMPATIBILITY_REPOSITORY,
-    'https://github.com/' + COMPATIBILITY_REPOSITORY,
-    'https://github.com/' + COMPATIBILITY_REPOSITORY + '.git',
-})
+COMPATIBILITY_REPOSITORY = COMPATIBILITY.preferred
+GIT_MARKET_SOURCES = frozenset(source for repository in (RELEASE,COMPATIBILITY)
+    for name in repository.aliases for source in (name,f'https://github.com/{name}',f'https://github.com/{name}.git'))
 BUNDLED_CLI = Path('/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex')
 ACTIVE = {'CHECKING', 'DOWNLOADING', 'VERIFYING', 'STAGED', 'WAITING_FOR_IDLE', 'INSTALLING'}
 REQUEST_ID = re.compile(r'[0-9a-f]{32}')
@@ -51,10 +50,13 @@ def require(condition, code):
 
 
 class ReleaseRedirect(HTTPRedirectHandler):
+    def __init__(self, origin):
+        self.origin = origin
+
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         from urllib.parse import urlsplit
         target = urlsplit(newurl)
-        if (target.scheme != 'https' or target.netloc not in
+        if (req.full_url != self.origin or target.scheme != 'https' or target.fragment or target.netloc not in
                 {'release-assets.githubusercontent.com', 'objects.githubusercontent.com'}):
             raise WCEError('UPDATE_SOURCE_UNSAFE')
         return super().redirect_request(req, fp, code, msg, headers, newurl)
@@ -63,15 +65,12 @@ class ReleaseRedirect(HTTPRedirectHandler):
 def release(version, revision, folder, progress):
     tag = 'v' + version
     filename = f'openahoy-{version}-macos-arm64.zip'
-    url = f'https://github.com/{REPOSITORY}/releases/download/{tag}/{filename}'
-    base = f'https://raw.githubusercontent.com/{REPOSITORY}/{revision}'
-    opener = build_opener(ReleaseRedirect())
-    with opener.open(base + '/RELEASE.json', timeout=15) as response:
-        raw = response.read(32769)
     try:
-        metadata = release_metadata(raw, version)
+        metadata, _, canonical, _ = official_release(version=version,revision=revision)
     except UpdateCheckUnavailable:
         raise WCEError('UPDATE_RELEASE_INVALID') from None
+    url = f'https://github.com/{canonical}/releases/download/{tag}/{filename}'
+    opener = build_opener(ReleaseRedirect(url))
     size = metadata['size']
     progress('DOWNLOADING', downloaded=0, total=size)
     archive = folder / filename
@@ -375,22 +374,33 @@ def _verify_git_market(run, codex_home, name, source, ref, version, manifest):
     verify_launch_modes(target)
 
 
-def _stable_rollback_ref(previous, original, manifest):
-    if isinstance(original, str) and (original == 'v' + previous or OID.fullmatch(original)):
-        return original
-    require(original in (None, 'main', 'refs/heads/main'), 'UPDATE_MARKETPLACE_UNSUPPORTED')
-    # A branch can advance independently of the installed plugin. Verify an
-    # immutable previous-version package before changing the registration.
-    tag = 'v' + previous
-    url = f'https://raw.githubusercontent.com/{REPOSITORY}/{tag}/package-manifest.json'
+def _stable_rollback_ref(previous, original, manifest, repository=RELEASE, *, fetch=None):
+    require(original in (None,'main','refs/heads/main','v'+previous)
+            or isinstance(original,str) and OID.fullmatch(original), 'UPDATE_MARKETPLACE_UNSUPPORTED')
     try:
-        with build_opener(ReleaseRedirect()).open(url, timeout=5) as response:
-            content = response.read(1024 * 1024 + 1)
-    except OSError:
+        revision = repository_tag(repository,previous,fetch=fetch)
+        if isinstance(original,str) and OID.fullmatch(original):
+            require(original==revision, 'UPDATE_ROLLBACK_REF_UNAVAILABLE')
+        content = repository.contents('package-manifest.json',revision,fetch=fetch,limit=1024*1024)
+    except (RepositoryUnavailable,UpdateCheckUnavailable):
         raise WCEError('UPDATE_ROLLBACK_REF_UNAVAILABLE') from None
-    require(len(content) <= 1024 * 1024 and sha256(content).hexdigest() == manifest,
-            'UPDATE_ROLLBACK_REF_UNAVAILABLE')
-    return tag
+    require(sha256(content).hexdigest()==manifest, 'UPDATE_ROLLBACK_REF_UNAVAILABLE')
+    return 'v'+previous
+
+
+def verified_market_source(source, version, manifest):
+    try:
+        repository = market_repository(source)
+        fetch = authenticated_json if repository == COMPATIBILITY else None
+        name = repository.resolve(fetch=fetch)
+        revision = repository_tag(repository,version,fetch=fetch)
+        contents = repository.contents('package-manifest.json',revision,fetch=fetch,limit=1024*1024)
+        require(sha256(contents).hexdigest()==manifest, 'UPDATE_MANIFEST_MISMATCH')
+        canonical = f'https://github.com/{name}.git'
+        require(_git(['--get-url',canonical],3).strip()==canonical.encode('ascii'), 'UPDATE_SOURCE_UNSAFE')
+        return repository, fetch, canonical
+    except (RepositoryUnavailable,UpdateCheckUnavailable):
+        raise WCEError('UPDATE_SOURCE_UNSAFE') from None
 
 
 def install(previous, version, target, manifest_sha, registry, folder, progress, *, run=cli):
@@ -433,7 +443,8 @@ def install(previous, version, target, manifest_sha, registry, folder, progress,
     previous_package = prepare_previous(old, previous, rollback, verify_launch_modes)
     rollback_manifest = previous_package.manifest
     if git_market:
-        rollback_ref = _stable_rollback_ref(previous, old_ref, rollback_manifest)
+        market_repo, market_fetch, new_source = verified_market_source(source,version,manifest_sha)
+        rollback_ref = _stable_rollback_ref(previous,old_ref,rollback_manifest,market_repo,fetch=market_fetch)
     progress('WAITING_FOR_IDLE')
     with maintenance(registry):
         require(read_market(path)[0] == raw and installed(run('list')) == active, 'UPDATE_MARKETPLACE_CHANGED')
@@ -463,11 +474,11 @@ def install(previous, version, target, manifest_sha, registry, folder, progress,
                         # Only remove the Git registration we just selected.
                         current = tomllib.loads(read_market(codex_home / 'config.toml')[0].decode())[
                             'marketplaces'][market_name]
-                        require(current.get('source_type') == 'git' and current.get('source') == source
+                        require(current.get('source_type') == 'git' and current.get('source') == new_source
                                 and current.get('ref') == target_ref, 'UPDATE_MARKETPLACE_CHANGED')
                         run('marketplace', 'remove', market_name)
-                    run('marketplace', 'add', source, '--ref', rollback_ref)
-                    _verify_git_market(run, codex_home, market_name, source, rollback_ref, previous, rollback_manifest)
+                    run('marketplace', 'add', new_source, '--ref', rollback_ref)
+                    _verify_git_market(run, codex_home, market_name, new_source, rollback_ref, previous, rollback_manifest)
                     if not installed(run('list', '--marketplace', market_name)):
                         run('add', selector)
                     verify_installation(previous, selector, rollback_manifest, run('list'))
@@ -475,7 +486,7 @@ def install(previous, version, target, manifest_sha, registry, folder, progress,
                 target_ref = 'v' + version
                 run('marketplace', 'remove', market_name)
                 try:
-                    run('marketplace', 'add', source, '--ref', target_ref)
+                    run('marketplace', 'add', new_source, '--ref', target_ref)
                 except WCEError:
                     if not any(entry['name'] == market_name for entry in run('marketplace', 'list')['marketplaces']):
                         restore_git_market()
@@ -483,7 +494,7 @@ def install(previous, version, target, manifest_sha, registry, folder, progress,
                     raise
                 try:
                     # Verify the bytes the host will actually install, before activating them.
-                    _verify_git_market(run, codex_home, market_name, source, target_ref, version, manifest_sha)
+                    _verify_git_market(run, codex_home, market_name, new_source, target_ref, version, manifest_sha)
                 except (WCEError, OSError, ValueError, KeyError, TypeError):
                     if not (old.parent / version).exists():
                         restore_git_market(remove_target=True)

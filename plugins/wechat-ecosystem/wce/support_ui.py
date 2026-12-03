@@ -41,12 +41,28 @@ window.OASupport={mount(rpc){
   else {if(retained){show(retained);$('oaSupportQuery').hidden=false;}await run(async()=>{const value=await call('READ');pendingRows=value.pending||[];$('oaSupportPending').replaceChildren();for(const [index,row]of pendingRows.entries()){const option=document.createElement('option');option.value=String(index);option.textContent=row.title;$('oaSupportPending').append(option);}$('oaSupportPendingPanel').hidden=!pendingRows.length;if(pendingRows.length)await resume(pendingRows[0]);});}
   buttons();
  }
- async function result(value,{openDraft=false}={}){$('oaSupportResult').hidden=true;$('oaSupportResult').removeAttribute('href');ui.raw($('oaSupportResult'),'');const confirmed=value?.state==='SUBMITTED'&&report&&value.report_id===report.report_id&&value.digest===report.digest&&/^https:\/\/github\.com\/OpenAhoy\/OpenAhoy-Feedback\/issues\/[1-9][0-9]*$/.test(value.url||'');if(value?.state==='SUBMITTED'&&!confirmed){say('提交回执未匹配原反馈，只查询原提交，不会重复发送。');$('oaSupportQuery').hidden=false;return;}report={...report,...value};$('oaSupportQuery').hidden=!['PENDING','WEB_DRAFT'].includes(value.state);if(value.state==='SUBMITTED'){say('反馈已提交，诊断信息已自动附上。');$('oaSupportResult').href=value.url;ui.raw($('oaSupportResult'),value.url);$('oaSupportResult').hidden=false;if(confirmed&&mode==='feedback'){box.close();submittedNotice();}}
+ async function result(value,{openDraft=false}={}){$('oaSupportResult').hidden=true;$('oaSupportResult').removeAttribute('href');ui.raw($('oaSupportResult'),'');const confirmed=value?.state==='SUBMITTED'&&report&&value.report_id===report.report_id&&value.digest===report.digest&&/^https:\/\/github\.com\/(?:Jiusera|OpenAhoy)\/(?:Jiusera|OpenAhoy)-Feedback\/issues\/[1-9][0-9]*$/.test(value.url||'');if(value?.state==='SUBMITTED'&&!confirmed){say('提交回执未匹配原反馈，只查询原提交，不会重复发送。');$('oaSupportQuery').hidden=false;return;}report={...report,...value};$('oaSupportQuery').hidden=!['PENDING','WEB_DRAFT'].includes(value.state);if(value.state==='SUBMITTED'){say('反馈已提交，诊断信息已自动附上。');$('oaSupportResult').href=value.url;ui.raw($('oaSupportResult'),value.url);$('oaSupportResult').hidden=false;if(confirmed&&mode==='feedback'){box.close();submittedNotice();}}
+ else if(value.state==='WEB_DRAFT'&&!value.url){say('暂无法核对官方反馈地址。原草稿已保留，请稍后查询。');}
  else if(value.state==='WEB_DRAFT'){say('已准备好包含诊断信息的 GitHub 反馈草稿，请在 GitHub 页面提交；当前尚未创建 Issue。');$('oaSupportResult').href=value.url;ui.set($('oaSupportResult'),'打开已填写的 GitHub 反馈');$('oaSupportResult').hidden=false;if(openDraft&&openLinks){try{await rpc('ui/open-link',{url:value.url});}catch(_){say('宿主未确认打开，请使用上方已填写的官方反馈链接；尚未确认提交。');}}}
  else if(value.state==='REJECTED')say('GitHub 明确拒绝了提交（HTTP {0}），不会自动重试。',value.http_status);
  else if(value.state==='PREPARED')say('诊断信息已自动准备，点击提交才会发送。');
  else say('提交结果待确认，只查询原反馈，不会重复发送。');}
- $('oaSupportResult').addEventListener('click',e=>{if(!openLinks)return;e.preventDefault();void run(async()=>{const url=$('oaSupportResult').href;if(!url.startsWith('https://github.com/OpenAhoy/OpenAhoy-Feedback/issues/'))return;const r=await rpc('ui/open-link',{url});if(!r||r.isError)say('宿主未确认打开 GitHub 页面，请使用上方链接。');});});
+ $('oaSupportResult').addEventListener('click',e=>{
+  e.preventDefault();if(!e.isTrusted||!report)return;
+  void run(async()=>{
+   const current=await call('STATUS',identity()),url=current?.url;
+   if(!/^https:\/\/github\.com\/(?:Jiusera|OpenAhoy)\/(?:Jiusera|OpenAhoy)-Feedback\/issues\/(?:[1-9][0-9]*$|new(?:\?|$))/.test(url||'')){
+    say('暂无法核对官方反馈地址，原回执已保留。');return;
+   }
+   if(openLinks){
+    const opened=await rpc('ui/open-link',{url});
+    if(!opened||opened.isError)say('当前宿主未确认打开 GitHub。');
+   }else if(!window.open(url,'_blank','noopener,noreferrer')){
+    $('oaSupportResult').href=url;ui.raw($('oaSupportResult'),url);
+    say('当前宿主未确认打开 GitHub，可复制上方已核对的链接。');
+   }
+  });
+ });
  feedback.addEventListener('click',()=>open('feedback'));diagnostics.addEventListener('click',()=>open('diagnostics'));$('oaSupportClose').addEventListener('click',()=>box.close());$('oaSupportPending').addEventListener('change',()=>run(()=>resume(pendingRows[Number($('oaSupportPending').value)])));$('oaSupportNew').addEventListener('click',()=>{reset();$('oaSupportForm').hidden=false;$('oaSupportReview').open=false;$('oaSupportCopy').hidden=true;say('原待确认反馈仍可从上方查询，不会重发原请求。');buttons();});
  $('oaSupportReview').addEventListener('toggle',()=>{if(box.open&&mode==='feedback'&&$('oaSupportReview').open&&!report)void run(prepare);});
  $('oaSupportDescription').addEventListener('input',()=>{reset();$('oaSupportPreview').value=ui.format('描述已更新，提交时会自动附上新的脱敏信息。');$('oaSupportCopy').hidden=true;buttons();});

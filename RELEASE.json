@@ -1,20 +1,26 @@
 {
   "schema": 1,
   "product": "OpenAhoy",
-  "version": "0.7.125",
-  "tag": "v0.7.125",
+  "version": "0.7.126",
+  "tag": "v0.7.126",
   "repository": "OpenAhoy/OpenAhoy-Releases",
   "platform": "macos-arm64",
   "marketplace": "openahoy-distribution",
   "plugin": "wechat-ecosystem",
   "marketplace_source": "https://github.com/OpenAhoy/OpenAhoy-Releases.git",
   "plugin_path": "./plugins/wechat-ecosystem",
-  "asset": "openahoy-0.7.125-macos-arm64.zip",
-  "asset_url": "https://github.com/OpenAhoy/OpenAhoy-Releases/releases/download/v0.7.125/openahoy-0.7.125-macos-arm64.zip",
-  "sha256": "a7dc019fea902dcc6e0473170a5a5a49cdacabb5f384029e0a840923832629e7",
-  "size": 25555623,
-  "package_manifest_sha256": "6dc78002c175f43b1b381b4d4615ace2f44b261c9e1053b1b7070a7d1fb045f5",
-  "payload_count": 889,
+  "asset": "openahoy-0.7.126-macos-arm64.zip",
+  "asset_url": "https://github.com/OpenAhoy/OpenAhoy-Releases/releases/download/v0.7.126/openahoy-0.7.126-macos-arm64.zip",
+  "sha256": "487a4802983e5994c94f83bc0cadea905d75715c48af4741165bf6d95df5f661",
+  "size": 25590491,
+  "package_manifest_sha256": "43d37305ae82a84a32fd07c9beb297c769a1095eea25eca0eeaa4cb27ad3e8be",
+  "payload_count": 892,
   "contains_user_accounts": false,
-  "codex_install_source": "Git marketplace; release ZIP is supplementary"
+  "codex_install_source": "Git marketplace; release ZIP is supplementary",
+  "repository_transition": {
+    "owner_id": 355684321,
+    "repository_id": 1456144456,
+    "preferred_repository": "Jiusera/Jiusera-Releases",
+    "stable_repository_id": 1456144456
+  }
 }

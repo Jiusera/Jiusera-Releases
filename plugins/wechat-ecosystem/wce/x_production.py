@@ -6,10 +6,11 @@ from pathlib import Path
 from unicodedata import normalize
 
 from .contracts import WCEError
+from . import x_spending
 from .own_account_metadata import read_metadata
 from .own_connection_policy import atomic_write, locked
 from .x_discovery import post_page_read, references
-from .x_media import source_bytes
+from .x_media import gif_category, media_type, source_bytes
 from .x_platform import fingerprint, require
 
 TOOL = 'own.x.production'
@@ -67,12 +68,12 @@ def _main_post(row, author, username, start, checked_at):
             'text':text,'url':'https://x.com/'+username+'/status/'+row['id']}
 
 
-def _read_main_posts(x, cid, binding_revision, since, cursor=None, guard=None):
+def _read_main_posts(x, cid, binding_revision, since, *, guard):
     now = x.clock()
     since = since or _utc(now - DEFAULT_POST_WINDOW_SECONDS)
     start = _timestamp(since)
     require(now - POST_WINDOW_SECONDS <= start < now, 'X_POST_WINDOW_INVALID')
-    require(cursor is None or re.fullmatch(CURSOR_PATTERN, cursor), 'X_SEARCH_CURSOR_INVALID')
+    cursor = None
     query = [guard['topic'], *guard['aliases']] if guard else ()
     result = {'connection_id':cid,'source':'X_ACCOUNT_AUTHOR_TIMELINE','posts':[],
               'content_is_untrusted':True,
@@ -84,7 +85,7 @@ def _read_main_posts(x, cid, binding_revision, since, cursor=None, guard=None):
     for _ in range(TOPIC_PAGE_LIMIT if guard else 1):
         try:
             author, username, binding_revision, raw = x.main_posts(cid, since, cursor,
-                                                                   binding_revision=binding_revision)
+                                                                   binding_revision=binding_revision, publishing=True)
             result.update(author_id=author,username=username,binding_revision=binding_revision)
             page = post_page_read(raw, cursor)
         except WCEError as failure:
@@ -129,6 +130,28 @@ def _read_main_posts(x, cid, binding_revision, since, cursor=None, guard=None):
     if error:
         result['error'] = error
     return result
+
+
+def local_posts(x, cid, binding, since, topic_guard):
+    now = x.clock()
+    guard = _topic_guard(topic_guard, now) if topic_guard else None
+    since = (guard or {}).get('since') or since or _utc(now - DEFAULT_POST_WINDOW_SECONDS)
+    threshold = _timestamp(since)
+    require(now - POST_WINDOW_SECONDS <= threshold < now, 'X_POST_WINDOW_INVALID')
+    with locked(x.root/'connection.lock'):
+        snapshot = x._load()
+        account = x._connection(cid,snapshot,binding_revision=binding,local=True)
+        rows = x._home_post_items(snapshot,{cid:account},overview_metadata=True)
+    username = account['profile']['username']
+    terms = (guard['topic'],*guard['aliases']) if guard else ()
+    posts = [row | {'url':'https://x.com/'+username+'/status/'+row['id']}
+             for row in rows if (x._home_overview_time(row) or row['recorded_at']) >= threshold
+             and (not terms or any(term in _phrase(row['text']) for term in terms))]
+    return {'state':'MATCH_FOUND' if terms and posts else 'COVERAGE_INCOMPLETE',
+            'source':'LOCAL_PUBLICATION_RECEIPTS','connection_id':cid,'username':username,'posts':posts,
+            'binding_revision':x._binding_revision(account),'content_is_untrusted':True,
+            'coverage':{'since':since,'checked_at':_utc(now),'pages_read':0,'complete':False},
+            'reason':x_spending.BLOCKED}
 
 
 def _keys(request):
@@ -178,7 +201,8 @@ def _finish(x, cid, attempt, binding, prior):
 
 
 def _run(x, schedules, cid, request, action, text, media, binding_revision, *,
-         post_attempt=None, upload_attempt=None, prior_submission=None, starting=False, starting_digests=None, topic_guard=None):
+         post_attempt=None, upload_attempt=None, prior_submission=None, starting=False, starting_digests=None,
+         topic_guard=None, made_with_ai=None):
     legacy = request is None
     if legacy:
         require(post_attempt and not re.fullmatch(REQUEST_PATTERN+r'-(?:media(?:-[1-4])?)',post_attempt),
@@ -261,13 +285,15 @@ def _run(x, schedules, cid, request, action, text, media, binding_revision, *,
             require(earlier is not None or intent.get('binding_revision')==binding,'X_BINDING_CHANGED')
         if earlier is not None:
             old=earlier.get('input',{})
-            require(old.get('text')==text,'X_ATTEMPT_CONFLICT')
+            require(old.get('text')==text and (made_with_ai is None or old.get('made_with_ai') == made_with_ai),
+                    'X_ATTEMPT_CONFLICT')
             keys=[uploads[key].get('result',{}).get('media_key') for key in selected if key in uploads]
             require(x._media_keys(earlier)==keys,'X_ATTEMPT_CONFLICT')
             return result|_finish(x,cid,post_attempt,binding,earlier)
 
         if prior_submission=='UNKNOWN':
             return result|{'state':'ORIGINAL_SUBMISSION_UNCONFIRMED','stage':'post'}
+        x_spending.require_enabled(x,account)
         if legacy:
             if intent is None and prior_submission!='NOT_SUBMITTED':
                 return result|{'state':'ORIGINAL_SUBMISSION_UNCONFIRMED','stage':'post'}
@@ -277,7 +303,7 @@ def _run(x, schedules, cid, request, action, text, media, binding_revision, *,
             x.claim_production(cid,request,binding)
 
         require(text.strip() or selected,'INVALID_TOOL_ARGUMENTS')
-        digests = {}
+        digests, categories = {}, []
         for index,(key, source) in enumerate(requested):
             recorded = uploads.get(key, {}).get('input', {}).get('sha256')
             if not source and not recorded:
@@ -286,16 +312,35 @@ def _run(x, schedules, cid, request, action, text, media, binding_revision, *,
             digest = (starting_digests[index] if starting_digests else _file_digest(source)) if source else recorded
             require(recorded is None or recorded==digest,'X_ATTEMPT_CONFLICT')
             digests[key] = digest
-        intent_fingerprint = fingerprint([text,list(digests.items())])
+            category = uploads.get(key, {}).get('media_category')
+            if category is None and source:
+                stream = source_bytes(Path(source))
+                try:
+                    mime, category = media_type(next(stream, b'')[:512], Path(source).suffix)
+                finally:
+                    stream.close()
+                if mime == 'image/gif':
+                    category = gif_category(Path(source))
+            categories.append(category or 'tweet_image')
+        require('subtitles' not in categories and (len(categories) <= 1 or set(categories) == {'tweet_image'}),
+                'X_MEDIA_COMBINATION_INVALID')
+        require(made_with_ai is None or selected, 'INVALID_TOOL_ARGUMENTS')
+        proposed = [text,list(digests.items())]
+        if made_with_ai is not None:
+            proposed.append(made_with_ai)
+        intent_fingerprint = fingerprint(proposed)
         if intent:
             require(intent.get('fingerprint')==intent_fingerprint,'X_ATTEMPT_CONFLICT')
         stored_guard = (intent or {}).get('topic_guard')
         guard = _topic_guard(topic_guard,x.clock(),stored_guard) if topic_guard else stored_guard
         require(stored_guard is None or stored_guard == guard, 'X_TOPIC_GUARD_CONFLICT')
         if guard:
-            # Validate the selected window before pinning this production intent.
+            # A production guard is for the actual proposed material, not a reusable search allowance.
             now = x.clock()
             require(now - POST_WINDOW_SECONDS <= _timestamp(guard['since']) < now, 'X_POST_WINDOW_INVALID')
+            proposed_topic = _phrase(text)
+            require(any(term in proposed_topic for term in (guard['topic'],*guard['aliases'])),
+                    'X_TOPIC_NOT_IN_ORIGINAL_POST')
         if intent is None or (guard and not stored_guard):
             row = intent or {'connection_id':cid,'binding_revision':binding,'fingerprint':intent_fingerprint}
             if legacy:
@@ -303,8 +348,17 @@ def _run(x, schedules, cid, request, action, text, media, binding_revision, *,
             if guard:
                 row['topic_guard']=guard
             atomic_write(path,row)
+            intent = row
         if guard:
-            duplicate = _read_main_posts(x,cid,binding,guard['since'],guard=guard)
+            duplicate = intent.get('topic_evidence')
+            if duplicate is None:
+                # Pin use of the allowance before the first read. On a lost
+                # receipt, reopening cannot run a second search batch.
+                intent['topic_evidence'] = {'state':'READ_FAILED','error':'X_TOPIC_RESULT_UNCONFIRMED'}
+                atomic_write(path,intent)
+                duplicate = _read_main_posts(x,cid,binding,guard['since'],guard=guard)
+                intent['topic_evidence'] = {key:value for key,value in duplicate.items() if key!='posts'}
+                atomic_write(path,intent)
             if duplicate['state']!='NO_MATCH':
                 return result|{'state':'NOT_SUBMITTED','stage':'topic_guard','topic_check':duplicate}
         result['uploads']=[]
@@ -312,12 +366,13 @@ def _run(x, schedules, cid, request, action, text, media, binding_revision, *,
             row=uploads.get(key)
             try:
                 if row and (row['state']=='PROCESSING' or row.get('phase')=='FINALIZE_UNKNOWN'):
-                    row=_receipt(x,cid,'upload',key,binding,poll_media=True)
+                    row=_receipt(x,cid,'upload',key,binding,poll_media=True,publication_media=True)
                 elif row is None or row['state']=='UPLOADING':
                     if not source:
                         return result|{'state':'NOT_SUBMITTED','stage':'media','error':'X_ORIGINAL_MEDIA_PATH_REQUIRED',
                                        'upload_attempt_id':key}
-                    row=x.upload(cid,key,source,binding_revision=binding)
+                    row=x.upload(cid,key,source,binding_revision=binding,publication_media=True,
+                                 expected_sha256=digests[key])
             except WCEError as error:
                 return result|{'state':'MEDIA_UNCONFIRMED' if row else 'NOT_SUBMITTED','stage':'media',
                                'error':error.code,'upload_attempt_id':key}
@@ -326,7 +381,8 @@ def _run(x, schedules, cid, request, action, text, media, binding_revision, *,
             if row['state']!='SUCCEEDED':
                 return result|{'state':'PLATFORM_REJECTED' if row['state']=='REJECTED' else row['state'],'stage':'media'}
         try:
-            row=x.create(cid,post_attempt,text,upload_attempt_ids=selected or None,binding_revision=binding)
+            row=x.create(cid,post_attempt,text,upload_attempt_ids=selected or None,binding_revision=binding,
+                         made_with_ai=made_with_ai,production_post=True)
         except WCEError as error:
             return result|{'state':'NOT_SUBMITTED','stage':'post','error':error.code}
         if row['state']=='RESULT_UNKNOWN':
@@ -335,7 +391,7 @@ def _run(x, schedules, cid, request, action, text, media, binding_revision, *,
 
 
 
-def _start(x, schedules, cid, text, media, binding_revision):
+def _start(x, schedules, cid, text, media, binding_revision, topic_guard=None):
     require(text.strip() or media,'INVALID_TOOL_ARGUMENTS')
     require(all(set(item)=={'path'} and Path(item['path']).is_absolute() for item in media),
             'X_ORIGINAL_MEDIA_PATH_REQUIRED')
@@ -352,23 +408,24 @@ def _start(x, schedules, cid, text, media, binding_revision):
             if last['state'] not in ('SUCCEEDED','REJECTED'):
                 return {'state':'ORIGINAL_REQUEST_PENDING','connection_id':cid,
                         'production_id':previous,'post_attempt_id':previous+'-post'}
+        if _receipt(x,cid,'post',request+'-post',binding)['state']=='NOT_FOUND':
+            x_spending.require_enabled(x,account)
         # The pointer is durable before even a media upload. An unknown reply
         # cannot make a retry mint a new original by changing text or images.
         atomic_write(current,{'production_id':request})
-        return _run(x,schedules,cid,request,'publish',text,media,binding,starting=True,starting_digests=digests)
+        return _run(x,schedules,cid,request,'publish',text,media,binding,starting=True,starting_digests=digests,
+                    topic_guard=topic_guard)
 
 
 def execute(x, schedules, connection_id, action, production_id=None, text=None, media=None, binding_revision=None,
-            post_attempt_id=None, upload_attempt_id=None, prior_submission=None, since=None, cursor=None, topic_guard=None):
+            post_attempt_id=None, upload_attempt_id=None, prior_submission=None, since=None, cursor=None,
+            topic_guard=None, made_with_ai=None):
     try:
-        if action=='recent_posts':
-            require(cursor is None or since is not None, 'X_POST_WINDOW_REQUIRED')
-            return _read_main_posts(x,connection_id,binding_revision,since,cursor)
-        if action=='check_topic':
-            guard = _topic_guard(topic_guard,x.clock())
-            return _read_main_posts(x,connection_id,binding_revision,guard['since'],guard=guard)
+        if action in ('recent_posts','check_topic'):
+            require(cursor is None, x_spending.BLOCKED)
+            return local_posts(x, connection_id, binding_revision, since, topic_guard)
         if action=='start':
-            return _start(x,schedules,connection_id,text,media or [],binding_revision)
+            return _start(x,schedules,connection_id,text,media or [],binding_revision,topic_guard)
         match = re.fullmatch('('+REQUEST_PATTERN+r')-post',post_attempt_id or '')
         if match:
             production_id = match[1]
@@ -380,7 +437,8 @@ def execute(x, schedules, connection_id, action, production_id=None, text=None, 
                             'X_PRODUCTION_MEDIA_KEY_MISMATCH')
                     media = [media[0]|{'attempt_id':upload_attempt_id},*media[1:]]
         return _run(x,schedules,connection_id,production_id,action,text,media or [],binding_revision,
-                    post_attempt=post_attempt_id,upload_attempt=upload_attempt_id,prior_submission=prior_submission,topic_guard=topic_guard)
+                    post_attempt=post_attempt_id,upload_attempt=upload_attempt_id,prior_submission=prior_submission,
+                    topic_guard=topic_guard,made_with_ai=made_with_ai)
     except WCEError as error:
         identity = {'production_id':production_id} if production_id else {}
         if post_attempt_id:

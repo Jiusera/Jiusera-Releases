@@ -102,23 +102,23 @@ class Review(unittest.TestCase):
         api, keychain = Mock(), Mock()
         keychain.load.return_value = Secret(json.dumps({'access_token':'fixture-original','refresh_token':'fixture-refresh'}))
         platform = XPlatform(root=self.root, api=api, keychain=keychain, clock=lambda:now)
-        connection = {'state':'BOUND','expires_at':now,'credential_scope':'fixture-scope'}
+        connection = {'state':'BOUND','expires_at':now,'credential_scope':'fixture-scope','scope':['tweet.write']}
         value = {'client_id':'fixture-app','connections':{'x-123':connection}}
         observed = []
         with patch.object(platform, '_save', side_effect=lambda data: observed.append(deepcopy(data))):
             api.refresh.side_effect=[WCEError('X_HTTP_429'), XResponseUnknown('TIMEOUT')]
             with self.assertRaisesRegex(WCEError,'X_HTTP_429'):
-                platform._access(value,'x-123')
+                platform._access(value,'x-123',publishing=True)
             self.assertEqual(connection['state'],'BOUND')
             self.assertEqual(connection['expires_at'],now)
             keychain.put.assert_not_called()
             with self.assertRaisesRegex(WCEError,'X_REFRESH_RESULT_UNKNOWN'):
-                platform._access(value,'x-123')
+                platform._access(value,'x-123',publishing=True)
             self.assertEqual(connection['state'],'REFRESH_UNKNOWN')
             self.assertEqual([r['connections']['x-123']['state'] for r in observed],
                              ['REFRESHING','BOUND','REFRESHING','REFRESH_UNKNOWN'])
             with self.assertRaisesRegex(WCEError,'X_REFRESH_RESULT_UNKNOWN'):
-                platform._access(value,'x-123')
+                platform._access(value,'x-123',publishing=True)
             self.assertEqual(api.refresh.call_count,2)
 
     def test_04_schedule_proven_no_change_releases_only_original_request(self):

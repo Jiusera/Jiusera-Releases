@@ -4,6 +4,7 @@ from typing import NamedTuple
 import re
 from unicodedata import category
 
+from .x_spending import block_nonpublication
 from .contracts import WCEError
 from .x_api import X_STREAM_PARTITIONS
 from .own_connection_policy import locked
@@ -1343,6 +1344,7 @@ def read(platform, connection_id, operation, *, resource_id=None, max_results=No
                 and (len(set(resource_id.split('-'))) != 2 or owner not in resource_id.split('-'))):
             raise WCEError('X_READ_RESOURCE_MISMATCH')
         path = route.path.format(owner=owner, id=resource_id,media_key=media_key)
+        block_nonpublication()
         token = platform.app_access.token(account) if operation in APP_ONLY else platform._access(state,connection_id)
         if operation=='space_buyers':
             source=platform.api.request('GET',f'/2/spaces/{resource_id}',token=token,

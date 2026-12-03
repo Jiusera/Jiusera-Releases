@@ -81,7 +81,7 @@ HOME_HTML = """<style>
  </header>
  <section class="oa-x-home-posts" aria-labelledby="xHomePostsTitle">
   <header><h2 id="xHomePostsTitle">最近帖子</h2>
-    <button type="button" id="xHomeLoad">更新关注者与帖子</button></header>
+    <button type="button" id="xHomeLoad">刷新本机回执</button></header>
   <p id="xHomePostsState" role="status"></p>
   <ol id="xHomePostRows" aria-label="本号最近帖子"></ol>
  </section>
@@ -288,6 +288,7 @@ body.oa-management.oa-native.oa-x-workspace:has(#xOverview:not([hidden]),#xHome:
 #xAuthorization #xSaveApplication{margin-top:5px}
 .oa-management.oa-native .oa-x-binding-step input{background:var(--surface)}
 .oa-management.oa-native:not(.oa-x-developer-open) #xSettings:has(>#xAuthorization:not([hidden]))>:not(#xAuthorization,#xWorkspaceBack){display:none!important}
+.oa-x-publication-spending{margin-block:6px 14px}.oa-x-publication-spending label{display:flex;align-items:center;gap:8px;min-height:36px}
 .oa-x-callback{display:block;overflow-wrap:anywhere}.oa-x-billing-actions{display:flex;gap:8px;flex-wrap:wrap}
 </style><section id="xCapabilities" class="oa-x-capabilities" aria-label="X 平台能力" hidden>
 <h2>X 平台能力</h2><ul class="oa-x-features"><li><strong>账号与帖子</strong><span>授权、资料、原文上下文</span></li><li><strong>主动发现</strong><span>人物、主题、交友、指定回复</span></li><li><strong>文字、图片、GIF 与视频</strong><span>官方上传、异步处理、发帖与独立读回；实际格式和权益由 X 核验</span></li><li><strong>按原帖回复</strong><span>官方条件允许时执行、关系读回</span></li></ul>
@@ -301,12 +302,17 @@ body.oa-management.oa-native.oa-x-workspace:has(#xOverview:not([hidden]),#xHome:
 <p id="xDeveloperNotice" class="help" role="status"></p>
 <form id="xAppBearer" class="oa-x-binding-step" autocomplete="off" hidden>
 <h4>应用级 X API 读取</h4>
-<p class="help">使用这个开发者应用的 Bearer Token，可使用应用级运营读取，包括全历史计数、项目帖子用量和流诊断。读取可能计费。</p>
+<p class="help">可保留本机应用凭据。应用级运营读取在仅发帖计费模式下暂停。</p>
 <label for="xAppBearerInput">Bearer Token</label>
 <input id="xAppBearerInput" type="password" autocomplete="new-password" spellcheck="false" maxlength="4096" required>
 <div class="actions"><button id="xAppBearerSave" type="submit">保存到本机钥匙串</button></div>
 <p id="xAppBearerState" class="help" role="status"></p>
 </form></section>
+<section id="xPublicationSpending" class="oa-x-publication-spending" hidden aria-label="X 发帖费用">
+<label><input id="xPublicationSpendingToggle" type="checkbox" role="switch" aria-describedby="xPublicationSpendingHint">允许发帖产生费用</label>
+<p id="xPublicationSpendingHint" class="help">仅适用于当前账号的发帖、原稿配图、必要查重和原帖核对。关闭后，定时发布也会等待打开。</p>
+<p id="xPublicationSpendingStatus" class="help" role="status"></p>
+</section>
 <section aria-label="X 内容生产与发布" class="oa-x-production"><h3>内容生产与发布</h3>
 <p id="xProductionAccount" class="help" hidden>选择已绑定的 X 账号。</p>
 <div id="xProductionPreferences" class="oa-x-production-preferences"></div>
@@ -375,7 +381,7 @@ window.OAXManagement = {
    $('xBindingConsole').disabled=!ready||busy||!target;
    const assist=$('xSetupAssist');assist.hidden=!sendChatRequest;assist.disabled=!ready||busy||!!setup||!!target?.loading;
   };
-  const errors={X_OWN_CLIENT_ID_REQUIRED:'请输入你自己应用的 OAuth 2.0 Client ID。',X_APPLICATION_NAME_INVALID:'请输入有效的应用名称。',X_SELECT_EXISTING_ACCOUNT:'这个账号已绑定。请选择该账号，再点击「为当前账号切换应用」。',X_APPLICATION_CHANGED:'应用已切换，请刷新后检查当前账号。',X_APPLICATION_REQUIRED:'Jiusera 的 X 接入暂未就绪，请联系产品维护者。',X_CALLBACK_PORT_BUSY:'本机已有 X 授权正在进行，请回到原授权页面完成或取消。',X_AUTHORIZATION_IN_PROGRESS:'本机已有 X 授权正在进行，请在原页面完成或取消。',X_AUTHORIZATION_SESSION_MISMATCH:'此页面不是原授权会话，未取消其他授权。',X_AUTHORIZATION_ACCOUNT_MISMATCH:'重新授权返回的账号与所选账号不同，原绑定未替换。',X_AUTHORIZATION_DENIED:'你已在 X 页面取消授权。',X_AUTHORIZATION_SCOPES_INVALID:'X 未授予所需权限，请重新核对官方授权。',X_KEYCHAIN_ACCESS_REQUIRED:'请在系统钥匙串授权提示中处理访问请求。'};
+  const errors={X_BINDING_IDENTITY_FREE_UNVERIFIED:'X 未确认账号身份查询免费，暂不能在插件中新增绑定或重新授权。',X_OWN_CLIENT_ID_REQUIRED:'请输入你自己应用的 OAuth 2.0 Client ID。',X_APPLICATION_NAME_INVALID:'请输入有效的应用名称。',X_SELECT_EXISTING_ACCOUNT:'这个账号已绑定。请选择该账号，再点击「为当前账号切换应用」。',X_APPLICATION_CHANGED:'应用已切换，请刷新后检查当前账号。',X_APPLICATION_REQUIRED:'Jiusera 的 X 接入暂未就绪，请联系产品维护者。',X_CALLBACK_PORT_BUSY:'本机已有 X 授权正在进行，请回到原授权页面完成或取消。',X_AUTHORIZATION_IN_PROGRESS:'本机已有 X 授权正在进行，请在原页面完成或取消。',X_AUTHORIZATION_SESSION_MISMATCH:'此页面不是原授权会话，未取消其他授权。',X_AUTHORIZATION_ACCOUNT_MISMATCH:'重新授权返回的账号与所选账号不同，原绑定未替换。',X_AUTHORIZATION_DENIED:'你已在 X 页面取消授权。',X_AUTHORIZATION_SCOPES_INVALID:'X 未授予所需权限，请重新核对官方授权。',X_KEYCHAIN_ACCESS_REQUIRED:'请在系统钥匙串授权提示中处理访问请求。'};
   async function action(op,args={}){const current=generation,result=await call(op,args);if(!ready||current!==generation)throw new Error('X_VIEW_CLOSED');if(result?.isError||!result?.structuredContent)throw new Error(result?.structuredContent?.error||result?.content?.[0]?.text||'X_UNAVAILABLE');return result.structuredContent;}
   function stop(){if(timer!==null)clearTimeout(timer);timer=null;}
   function schedule(){stop();if(ready&&waiting&&document.visibilityState!=='hidden')timer=setTimeout(()=>{timer=null;requestRead();},1500);}
@@ -391,7 +397,7 @@ window.OAXManagement = {
    $('xRefreshBilling').disabled=app?.mode!=='OWN_APP';
    $('xOpenConsole').hidden=app?.mode!=='OWN_APP';
    format().set($('xBillingApplication'),app?.mode==='OWN_APP'?'应用 {0} · Client ID 尾号 {1}':app?'现有应用':'选择已绑定的 X 账号。',app?.name||'',app?.client_id_suffix||'');
-   format().set($('xBillingStatus'),app?.mode==='OWN_APP'?'点击刷新，从 X 获取余额。':app?'切换到自己的开发者应用后可查看余额。':'');
+   format().set($('xBillingStatus'),app?.mode==='OWN_APP'?'余额接口的免费性未获确认。可在 X Developer Console 查看。':app?'切换到自己的开发者应用后可查看余额。':'');
   }
   async function readBilling(){
    updateBilling();
@@ -403,6 +409,9 @@ window.OAXManagement = {
    try{
     const result=await action('BILLING',{connection_id:row.connection_id,expected_application:app.selection});
     if(!isCurrent())return;
+    if(result.state==='UNAVAILABLE'&&result.reason==='X_CREDITS_FREE_UNVERIFIED'){
+     format().set(status,'余额接口的免费性未获确认。可在 X Developer Console 查看。');return;
+    }
     if(result.state!=='AVAILABLE'||result.connection_id!==row.connection_id||result.application!==app.selection||result.source!=='X_API'||result.currency!=='USD')throw new Error('X_APPLICATION_CHANGED');
     const money=new Intl.NumberFormat(document.documentElement.lang,{style:'currency',currency:'USD',maximumFractionDigits:6});
     for(const [id,key] of [['xTotalBalance','total_balance'],['xPrepaidBalance','prepaid_balance'],['xFreeBalance','free_balance']])$(id).textContent=money.format(result[key]);
@@ -701,6 +710,7 @@ function OAXOverviewCredits({scope,read,label}){
    ?JSON.stringify([row.connection_id,row.binding_revision,row.billing.selection]):'';
  const eligible=row=>pin(row)&&row.state==='BOUND_IDLE'&&row.authorization?.state!=='REFRESH_UNKNOWN';
  const notes={
+   X_CREDITS_FREE_UNVERIFIED:'免费性未获确认 · 仅显示已有余额',
    X_HTTP_401:'X 未接受当前授权（401）',X_HTTP_403:'X 拒绝读取此应用余额（403）',
    X_HTTP_402:'X 当前限制额度读取（402）',X_HTTP_429:'X 限流，稍后自动再查（429）',
    X_REAUTHORIZATION_REQUIRED:'当前授权不可用',X_REFRESH_RESULT_UNKNOWN:'续期结果待核',
@@ -772,6 +782,7 @@ function OAXOverviewCredits({scope,read,label}){
    if(code==='X_BINDING_CHANGED'||code==='X_APPLICATION_CHANGED'||code==='X_CONNECTION_NOT_FOUND'){
      record.value=null;record.due=Infinity;return;
    }
+   if(code==='X_CREDITS_FREE_UNVERIFIED'){record.due=now+interval;return;}
    const restricted=/^X_HTTP_40[123]$/.test(code);
    const delay=restricted?3*interval:interval*2**Math.min(record.failures-1,3);
    record.due=Math.max(now+delay,Number.isSafeInteger(retryAt)?retryAt*1000:0);

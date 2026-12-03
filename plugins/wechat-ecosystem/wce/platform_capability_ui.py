@@ -90,6 +90,7 @@ function OAPlatformCapabilityCheck({tool,ui,select,back,accountName}){
    X_RATE_LIMITED:'X 限流，稍后可再检测',
    X_READ_QUOTA_EXCEEDED:'X 应用额度不足，可稍后再检测',
    X_READ_PERMISSION_DENIED:'X 明确拒绝本次读取',
+   X_SPEND_PUBLICATION_ONLY:'本机费用设置仅允许发帖相关请求，未联网检测',
    X_OPERATIONS_SCOPE_REQUIRED:'本号缺少本动作的 OAuth 权限',
    X_REAUTHORIZATION_REQUIRED:'原授权不可用，需要重新授权',
    X_REFRESH_DUE:'已绑定，下次使用时自动续期',
@@ -363,7 +364,9 @@ function OAPlatformCapabilityCheck({tool,ui,select,back,accountName}){
        for(const row of rows){
          let item=xResult(row,current,result,limited);
          const app=result.application_probe?.state;
-         if(remote&&row.probe&&row.probe!=='profile'&&(!batch||row.batch)&&item.state!=='FAILED'&&
+         if(remote&&row.probe&&result.network_policy==='PUBLICATION_ONLY'){
+           if(item.state!=='PASS')item=failure('X_SPEND_PUBLICATION_ONLY');
+         }else if(remote&&row.probe&&row.probe!=='profile'&&(!batch||row.batch)&&item.state!=='FAILED'&&
              result.state==='OBSERVED'&&(row.application?app==='CONFIGURED_UNVERIFIED':result.credentials_current)){
            const operation=row.probe==='posts_list'?'CAPABILITY_POSTS':'CAPABILITY_READ';
            const target=operation==='CAPABILITY_POSTS'?{connection_id:current.connection_id}:

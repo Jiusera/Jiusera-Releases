@@ -1,0 +1,259 @@
+"""Exercise the installed normal MCP router and real XHTTP with only an isolated opener."""
+from datetime import datetime, timezone
+from io import BytesIO
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest import TestCase, main
+from unittest.mock import patch
+from urllib.error import HTTPError
+from urllib.parse import parse_qs, urlsplit
+
+from wce.contracts import Secret, WCEError
+from wce.own_connection_policy import atomic_write
+from wce.own_connection_tools import ConnectionRouter
+from wce.own_plugin import PersonalStdioServer
+from wce.x_api import SCOPES, XHTTP
+from wce.x_platform import XPlatform, fingerprint
+from wce.x_spending import BLOCKED, DISABLED
+
+NOW = datetime(2026, 12, 3, 2, tzinfo=timezone.utc).timestamp()
+A, B = 'x-123', 'x-456'
+PROFILE = {'id':'123','username':'fixture_a','name':'Fixture A'}
+
+
+class Keychain:
+    def __init__(self):
+        self.values = {}
+    def put(self, scope, token):
+        self.values[scope] = token
+    def load(self, scope):
+        return self.values.get(scope)
+
+
+class Opener:
+    def __init__(self):
+        self.pending, self.calls = [], []
+    def queue(self, verb, path, reply, status=200):
+        self.pending.append((verb,path,reply,status))
+    def open(self, request, timeout):
+        url = urlsplit(request.full_url)
+        assert url.netloc == 'api.x.com'
+        verb = request.get_method()
+        query = parse_qs(url.query)
+        owner = request.get_header('Authorization')
+        assert owner in ('Bearer fixture-123','Bearer fixture-456',None)
+        self.calls.append((verb,url.path,query,owner))
+        if not self.pending:
+            raise AssertionError(f'Unexpected X request: {verb} {url.path}')
+        expected_verb,path,reply,status = self.pending.pop(0)
+        assert (verb,url.path) == (expected_verb,path)
+        if isinstance(reply, Exception):
+            raise reply
+        file = BytesIO(json.dumps(reply).encode())
+        if status != 200:
+            raise HTTPError(request.full_url,status,'Fixture',{},file)
+        return file
+
+
+class TestPublicationSpending(TestCase):
+    def setUp(self):
+        scratch = TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.root = Path(scratch.name)
+        self.api, self.opener, self.keychain = XHTTP(),Opener(),Keychain()
+        self.api.opener = self.opener
+        self.x = XPlatform(root=self.root/'x',api=self.api,keychain=self.keychain,clock=lambda:NOW)
+        self.x._prepare()
+        accounts = {}
+        self.rev = {}
+        for cid, application, name in ((A,'fixture-client-a','fixture_a'),(B,'fixture-client-b','fixture_b')):
+            uid = cid[2:]
+            scope = fingerprint(['x',application,uid])
+            self.rev[cid] = fingerprint([cid,'binding'])
+            accounts[cid] = {'connection_id':cid,'profile':{'id':uid,'name':name,'username':name},
+                             'client_id':application,'application_name':name,'credential_scope':scope,
+                             'scope':list(SCOPES),'expires_at':NOW+7200,'state':'BOUND',
+                             'binding_revision':self.rev[cid]}
+            self.keychain.put(scope,Secret(json.dumps({'access_token':'fixture-'+uid,'refresh_token':'fixture-refresh'})))
+        atomic_write(self.x.root/'connection.json',{'schema':3,'connections':accounts,'retired':{},'client_id':''})
+        self.image = self.root/'sample.png'
+        self.image.write_bytes(b'\x89PNG\r\n\x1a\n'+bytes(1000))
+        self.make_server()
+        self.change(B,False)
+    def make_server(self):
+        router = ConnectionRouter(launcher=Path(__file__),registry=self.root/'connections.json')
+        with patch('wce.x_protocol.XPlatform',return_value=self.x):
+            self.server = PersonalStdioServer(router)
+        self.server.dispatch({'jsonrpc':'2.0','id':1,'method':'initialize','params':{
+            'protocolVersion':'2025-11-25','capabilities':{},'clientInfo':{'name':'synthetic','version':'1'}}})
+        self.server.dispatch({'jsonrpc':'2.0','method':'notifications/initialized'})
+    def call(self, name, **args):
+        rpc = self.server.dispatch({'jsonrpc':'2.0','id':2,'method':'tools/call',
+                                    'params':{'name':name,'arguments':args}})
+        self.assertIn('result',rpc)
+        return rpc['result']
+    def ok(self, name, **args):
+        result = self.call(name,**args)
+        self.assertFalse(result['isError'],result)
+        return result['structuredContent']
+    def error(self,name,code,**args):
+        result=self.call(name,**args)
+        self.assertTrue(result['isError'],result)
+        self.assertEqual(result['structuredContent']['error'],code)
+    def ui(self,operation,**arguments):
+        return self.ok('x.ui.action',operation=operation,arguments=arguments)
+    def change(self,cid,enabled):
+        known = self.ui('PUBLICATION_SPENDING',connection_id=cid,binding_revision=self.rev[cid])
+        return self.ui('PUBLICATION_SPENDING_SAVE',connection_id=cid,binding_revision=self.rev[cid],
+                       enabled=enabled,expected_enabled=known['enabled'],confirm=True)
+    def local_receipt(self,cid,attempt,kind,content,value):
+        path = self.x._attempt_path(cid,kind,attempt)
+        atomic_write(path,{'attempt_id':attempt,'connection_id':cid,'kind':kind,'state':'SUCCEEDED',
+                          'created_at':NOW-50000,'input':content,'result':value,
+                          'application_scope':self.x._connection(cid)['credential_scope']},maximum=None)
+    def queue_post(self,text,media=False,outcome=200):
+        pid='90001'
+        if media:
+            k='3_888'
+            self.opener.queue('POST','/2/media/upload',{'data':{'id':'888','media_key':k,'expires_after_secs':900}})
+        self.opener.queue('POST','/2/tweets',{'data':{'id':pid}},outcome)
+        if outcome==200:
+            data=PROFILE|{'id':pid,'author_id':'123','text':text,'created_at':'2026-12-03T01:59:42Z',
+                          'public_metrics':{'like_count':0}}
+            body={'data':data}
+            if media:
+                data['attachments']={'media_keys':[k]}
+                body['includes']={'media':[{'media_key':k,'type':'photo','url':'https://pbs.twimg.com/media/fixture.jpg'}]}
+            self.opener.queue('GET','/2/tweets/'+pid,body)
+    def test_nonpublication_routes_block_both_accounts_with_no_dispatched_request(self):
+        for cid in (A,B):
+            old_search={'connection_id':cid,'discovery_type':'topics','query':'from:fixture_a is:reply','max_results':100,
+                        'end_time':'2026-12-03T01:00:00Z'}
+            for page in range(10):
+                self.error('x.posts.search',BLOCKED,**(old_search|({'next_token':'p'+str(page)} if page else {})))
+            for page in range(150):
+                self.error('x.operations.read',BLOCKED,connection_id=cid,operation='home_timeline',
+                           max_results=5,pagination_token='p'+str(page))
+            self.error('x.posts.list',BLOCKED,connection_id=cid)
+            self.error('x.profile.read',BLOCKED,connection_id=cid)
+            self.error('x.posts.read',BLOCKED,connection_id=cid,post_id='900')
+            self.error('x.posts.context',BLOCKED,connection_id=cid,post_id='900')
+            self.error('x.users.lookup',BLOCKED,connection_id=cid,username='fixture_a')
+            self.error('x.posts.reply',BLOCKED,connection_id=cid,attempt_id='reply',parent_id='900',text='Unrelated')
+            self.error('x.connections.list',BLOCKED,recovery={'tool':'x.posts.search','arguments':old_search})
+            self.error('x.ui.action',BLOCKED,operation='CAPABILITY_READ',arguments={
+              'binding_revision':self.rev[cid],'read':{'connection_id':cid,'operation':'home_timeline'}})
+            cap=self.ui('CAPABILITY_EVIDENCE',connection_id=cid,binding_revision=self.rev[cid],verify_profile=True)
+            self.assertEqual(cap['profile_probe'],{'state':BLOCKED,'dispatched':False})
+            self.error('x.media.upload',BLOCKED,connection_id=cid,attempt_id='standalone-media',image_path=str(self.image))
+            credits=self.ui('BILLING',connection_id=cid,binding_revision=self.rev[cid],
+                            expected_application=self.x._connection(cid)['credential_scope'])
+            self.assertEqual(credits.get('reason'),'X_CREDITS_FREE_UNVERIFIED')
+            self.error('x.ui.action','X_BINDING_IDENTITY_FREE_UNVERIFIED',operation='AUTHORIZE',
+                       arguments={'expected_connection_id':cid})
+        self.assertEqual(self.opener.calls,[])
+    def test_switch_persists_and_publication_and_original_verify_use_only_a(self):
+        self.assertTrue(self.ui('PUBLICATION_SPENDING',connection_id=A,binding_revision=self.rev[A])['enabled'])
+        disabled=self.ok('own.x.production',connection_id=B,action='start',text='Original topic')
+        self.assertEqual(disabled['error'],DISABLED)
+        self.error('x.posts.create',DISABLED,connection_id=B,attempt_id='b-post',text='Original topic')
+        self.assertEqual(self.opener.calls,[])
+        self.queue_post('Original topic',media=True)
+        done=self.ok('own.x.production',connection_id=A,action='start',text='Original topic',
+                     media=[{'path':str(self.image)}])
+        self.assertEqual(done['state'],'MATCHED',done)
+        self.assertEqual(len(self.opener.calls),3)
+        self.assertTrue(all(r[3]=='Bearer fixture-123' for r in self.opener.calls))
+        self.error('x.posts.create','X_ORIGINAL_ACCOUNT_MISMATCH',connection_id=B,
+                   attempt_id=done['post_attempt_id'],text='Original topic')
+        self.change(A,False)
+        self.x=XPlatform(root=self.x.root,api=self.api,keychain=self.keychain,clock=lambda:NOW)
+        self.make_server()
+        stopped=self.ok('own.x.production',connection_id=A,action='verify',production_id=done['production_id'])
+        self.assertEqual(stopped['error'],DISABLED)
+        status=self.ok('own.x.production',connection_id=A,action='status',production_id=done['production_id'])
+        self.assertEqual(status['state'],'SUCCEEDED')
+        self.assertFalse(self.ui('PUBLICATION_SPENDING',connection_id=A,binding_revision=self.rev[A])['enabled'])
+        self.assertEqual(len(self.opener.calls),3)
+        self.change(B,True)
+        self.assertTrue(self.ui('PUBLICATION_SPENDING',connection_id=B,binding_revision=self.rev[B])['enabled'])
+        self.assertFalse(self.ui('PUBLICATION_SPENDING',connection_id=A,binding_revision=self.rev[A])['enabled'])
+    def test_reporting_local_history_and_missing_vs_zero(self):
+        self.local_receipt(A,'original-a','post',{'text':'Earlier post'},{'post_id':'101'})
+        self.local_receipt(A,'reply-a','reply',{'text':'Reply by A'},{'post_id':'202'})
+        self.local_receipt(B,'original-b','post',{'text':'Earlier B'},{'post_id':'303'})
+        path=self.x._home_feed_path(A)
+        atomic_write(path,{'binding_revision':self.rev[A],'feed':{'observed_at':NOW-2000,'items':[{
+            'id':'101','author_id':'123','text':'Earlier post','post_kind':'original',
+            'created_at':'2026-12-02T01:00:00Z','public_metrics':{'like_count':0}}]}},maximum=None)
+        for period in ('daily','weekly'):
+            report=self.ok('own.x.report',connection_id=A,period=period)
+            self.assertEqual([row['id'] for row in report['posts']],['101'],report)
+            self.assertEqual(report['metrics']['like_count'],{'known_total':0,'posts_with_metric':1})
+            self.assertNotIn('reply_count',report['metrics'])
+            self.assertEqual(report['coverage'],'LOCAL_RECEIPTS_ONLY')
+        local=self.ok('own.x.production',connection_id=A,action='check_topic',topic_guard={'topic':'Earlier post'})
+        self.assertEqual(local['state'],'MATCH_FOUND')
+        self.assertFalse(local['coverage']['complete'])
+        self.assertEqual(self.opener.calls,[])
+    def test_pinned_topic_budget_is_not_repeatable_or_transferable(self):
+        original='fixture-original-topic'
+        args={'connection_id':A,'action':'publish','post_attempt_id':original,'prior_submission':'NOT_SUBMITTED',
+              'text':'Original topic','topic_guard':{'topic':'Original topic'}}
+        for n in range(4):
+            self.opener.queue('GET','/2/users/123/tweets',{'data':[],'meta':{'result_count':0,'next_token':f'p{n}'}})
+        result=self.ok('own.x.production',**args)
+        self.assertEqual(result['topic_check']['state'],'COVERAGE_INCOMPLETE')
+        result=self.ok('own.x.production',**args)
+        self.assertEqual(result['topic_check']['state'],'COVERAGE_INCOMPLETE')
+        self.error('x.posts.create','X_USE_ORIGINAL_TOPIC_GUARD',connection_id=A,attempt_id=original,text='Original topic')
+        self.assertEqual(len(self.opener.calls),4)
+        self.assertTrue(all(row[2]['exclude']==['replies,retweets'] for row in self.opener.calls))
+        result=self.ok('own.x.production',**(args|{'post_attempt_id':'another-post','topic_guard':{'topic':'Unrelated'}}))
+        self.assertEqual(result['error'],'X_TOPIC_NOT_IN_ORIGINAL_POST')
+        self.assertEqual(len(self.opener.calls),4)
+    def test_authorized_legacy_schedule_does_not_bypass_the_switch(self):
+        pid='x-scheduled-'+'1'*32
+        schedule={'last_run':{'run_id':pid,'state':'RUNNING','post_attempt_id':pid+'-post',
+                              'upload_attempt_id':pid+'-media','automation_id':'old-task'},
+                  'tasks':[{'id':'old-task','status':'ACTIVE'}],
+                  'observed':{'binding_marker':self.x.automation_binding(A)}}
+        with patch.object(self.x.schedules,'read',return_value=schedule):
+            self.change(A,False)
+            self.error('x.media.upload',DISABLED,connection_id=A,attempt_id=pid+'-media',image_path=str(self.image))
+            self.assertEqual(self.opener.calls,[])
+            self.change(A,True)
+            self.queue_post('Planned post',media=True)
+            done=self.ok('own.x.production',connection_id=A,action='publish',production_id=pid,text='Planned post',
+                         media=[{'path':str(self.image)}])
+            self.assertEqual(done['state'],'MATCHED',done)
+            self.assertEqual([row[:2] for row in self.opener.calls],[('POST','/2/media/upload'),
+                 ('POST','/2/tweets'),('GET','/2/tweets/90001')])
+    def test_publishing_off_no_renewal_and_expired_grant_renews_only_during_publish(self):
+        snapshot=self.x._load()
+        snapshot['connections'][A]['expires_at']=NOW-1
+        self.x._save(snapshot)
+        self.error('x.profile.read',BLOCKED,connection_id=A)
+        self.change(A,False)
+        self.error('x.posts.create',DISABLED,connection_id=A,attempt_id='due-post',text='Expired grant')
+        self.assertEqual(self.opener.calls,[])
+        self.change(A,True)
+        self.opener.queue('POST','/2/oauth2/token',{'access_token':'fixture-123','token_type':'bearer',
+                                                  'expires_in':7200})
+        self.queue_post('Expired grant')
+        done=self.ok('own.x.production',connection_id=A,action='start',text='Expired grant')
+        self.assertEqual(done['state'],'MATCHED',done)
+        self.assertEqual([r[1] for r in self.opener.calls],['/2/oauth2/token','/2/tweets','/2/tweets/90001'])
+    def test_transport_default_denies_even_allowed_paths_without_wire_grant(self):
+        for method,path in [('POST','/2/tweets'),('GET','/2/tweets/900'),('GET','/2/users/me'),
+                            ('POST','/2/media/upload'),('GET','/2/usage/credits')]:
+            with self.assertRaises(WCEError):
+                self.api.request(method,path)
+        with self.assertRaises(WCEError):
+            self.api.stream_sample('/2/tweets/search/stream',Secret('synthetic'))
+        self.assertEqual(self.opener.calls,[])
+
+
+if __name__ == '__main__':
+    main()

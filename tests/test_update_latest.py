@@ -27,7 +27,8 @@ MANIFEST = 'd' * 64
 def release_row(version):
     row = json.loads((ROOT / 'RELEASE.json').read_bytes())
     name = f'openahoy-{version}-macos-arm64.zip'
-    return dict(row, version=version, tag='v' + version, asset=name,
+    return dict(row, version=version, tag='v' + version, asset=name, repository=updates.REPOSITORY,
+                marketplace_source=updates.REMOTE,
                 asset_url=f'{updates.RELEASES}/download/v{version}/{name}',
                 package_manifest_sha256=MANIFEST)
 
@@ -265,15 +266,15 @@ class Install(unittest.TestCase):
     def test_default_branch_gets_verified_previous_tag_before_switch(self):
         prior = b'original verified manifest bytes'
         digest = sha256(prior).hexdigest()
-        with patch.object(installation, 'build_opener') as build:
-            fetch = build.return_value.open
-            fetch.return_value = BytesIO(prior)
+        with patch.object(installation, 'repository_tag', return_value=PIN), patch.object(
+                installation.RELEASE.__class__, 'contents', return_value=prior) as data:
             self.assertEqual(installation._stable_rollback_ref('0.6.81', None, digest), 'v0.6.81')
-            self.assertTrue(fetch.call_args.args[0].endswith('/v0.6.81/package-manifest.json'))
-            fetch.return_value = BytesIO(b'wrong package')
+            data.assert_called_once_with('package-manifest.json', PIN, fetch=None, limit=1024*1024)
+            data.return_value = b'wrong package'
             with self.assertRaisesRegex(WCEError, 'UPDATE_ROLLBACK_REF_UNAVAILABLE'):
                 installation._stable_rollback_ref('0.6.81', 'main', digest)
-        self.assertEqual(installation._stable_rollback_ref('0.6.81', 'v0.6.81', digest), 'v0.6.81')
+            data.return_value = prior
+            self.assertEqual(installation._stable_rollback_ref('0.6.81', 'v0.6.81', digest), 'v0.6.81')
         with self.assertRaisesRegex(WCEError, 'UPDATE_MARKETPLACE_UNSUPPORTED'):
             installation._stable_rollback_ref('0.6.81', 'elsewhere', digest)
 

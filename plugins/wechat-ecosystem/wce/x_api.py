@@ -14,6 +14,7 @@ from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from .contracts import Secret, WCEError
+from .x_spending import guard
 
 SCOPES = ('tweet.read', 'users.read', 'tweet.write', 'media.write', 'offline.access')
 RELATION_SCOPES = SCOPES + ('follows.read', 'follows.write')
@@ -155,6 +156,7 @@ class XHTTP:
         if not (collection_write or operations_read or relation_list or relation_profile or unfollow or article_write) and (method, path) != ('GET', '/2/usage/credits') and (method not in {'GET', 'POST'} or re.fullmatch(
                 r'/2/(oauth2/token|users/me|users/by/username/[A-Za-z0-9_]{1,15}|users/[0-9]{1,19}/tweets|tweets/search/recent|tweets(?:/[0-9]{1,19})?|media/upload(?:/initialize|/[0-9]{1,19}/(?:append|finalize))?)', path) is None):
             raise WCEError('X_ENDPOINT_UNSUPPORTED')
+        guard(self, method, path, body, query)
         url = 'https://api.x.com' + path
         if query:
             url += '?' + urlencode(query)
@@ -231,6 +233,7 @@ class XHTTP:
             raise WCEError('X_READ_REQUEST_INVALID')
         if type(token) is not Secret:
             raise WCEError('X_INVALID_CREDENTIAL')
+        guard(self, 'GET', path)
         url = 'https://api.x.com'+path
         if maximum is not None:
             query = {'partition':partition}
@@ -353,13 +356,15 @@ class XHTTP:
             query['pagination_token'] = cursor
         if start_time:
             query['start_time'] = start_time
+            if not user_post_read:
+                query['exclude'] = 'replies,retweets'
         return self.request('GET', '/2/users/' + identifier(user_id) + '/tweets', token=token, query=query,
                             user_post_read=user_post_read)
 
     def main_posts(self, token, user_id, start_time, cursor=None):
         query = {'max_results': 25, 'start_time': start_time, 'exclude': 'replies,retweets',
-                 'post.fields': 'id,text,created_at,note_post,withheld',
-                 'expansions': 'author_id,referenced_posts'}
+                 'post.fields': 'id,text,created_at,note_post,withheld,referenced_posts',
+                 'expansions': 'author_id'}
         if cursor:
             query['pagination_token'] = cursor
         return self.request('GET', '/2/users/' + identifier(user_id) + '/tweets', token=token,
@@ -367,10 +372,10 @@ class XHTTP:
 
     def post(self, token, post_id, *, user_post_read=False, include_note=False):
         query = self.post_query()
-        query['expansions'] += ',referenced_posts'
+        query['post.fields'] += ',referenced_posts'
         query['media.fields'] += ',preview_image_url'
         if user_post_read or include_note:
-            query['post.fields'] += ',note_post'
+            query['post.fields'] += ',note_post,public_metrics'
         return self.request('GET', '/2/tweets/' + identifier(post_id), token=token, query=query,
                             user_post_read=user_post_read)
 
@@ -420,6 +425,8 @@ class XHTTP:
             query['pagination_token'] = cursor
         if start_time:
             query['start_time'] = start_time
+            if not user_post_read:
+                query['exclude'] = 'replies,retweets'
         return self.request('GET', '/2/users/' + identifier(user_id) + '/tweets', token=token, query=query)
 
     def reply(self, token, post_id, text):

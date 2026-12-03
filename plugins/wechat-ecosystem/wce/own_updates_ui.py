@@ -99,7 +99,7 @@ SCRIPT = FALLBACK + r'''
 window.OASoftwareUpdates={mount(rpc,installed){
  'use strict';
  const ui=globalThis.OAUI||globalThis.OAPlainUI;
- const repository='OpenAhoy/OpenAhoy-Releases',versionPattern=/^(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$/;
+ const repository='Jiusera/Jiusera-Releases',versionPattern=/^(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$/;
  const box=document.createElement('section');box.className='oa-software-update';ui.attr(box,'aria-label','Jiusera 软件更新');box.dataset.state='NOT_CHECKED';
  box.innerHTML=__UPDATE_HTML__;
  const slot=document.getElementById('softwareUpdateSlot');if(!slot)throw new Error('UPDATE_VIEW_UNAVAILABLE');slot.append(box);ui.scan?.(box);
@@ -126,7 +126,8 @@ window.OASoftwareUpdates={mount(rpc,installed){
  let ready=false,closed=false,checking=false,starting=false,reading=false,latest=null,job='STATUS_UNAVAILABLE',pollTimer;
  let pendingRequest=null,canOpenLinks=false,blurred=false,lastCheckAt=null,lastStable=null,automatic=false;
  let jobHelp=false,readJob=false,stableCheckedAt=0,percent=null,manualCheck=false;
- let feedbackAction=null,jobMessage=null,checkMessage=null;
+ let feedbackAction=null,jobMessage=null,checkMessage=null,verifiedRepository=repository;
+ const officialAddress=/^(Jiusera|OpenAhoy)\/(Jiusera|OpenAhoy)-Releases$/i;
  try{
   const stored=sessionStorage.getItem(pendingKey);
   if(requestPattern.test(stored))pendingRequest=stored;
@@ -269,6 +270,14 @@ window.OASoftwareUpdates={mount(rpc,installed){
  function showDiscovery(value){
   checkMessage=null;lastStable=value.latest_version;ui.raw(stable,lastStable);detail(checkDetail,null);
   latest=value.state==='UPDATE_AVAILABLE'?value:null;
+  if(typeof value.verified_repository==='string'&&officialAddress.test(value.verified_repository)){
+    verifiedRepository=value.verified_repository;
+    document.querySelectorAll('.wb-about-links a').forEach(link=>{
+      const parsed=new URL(link.href);
+      if(parsed.origin==='https://github.com'&&parsed.pathname.startsWith('/'+repository+'/'))
+        link.href='https://github.com/'+verifiedRepository+parsed.pathname.slice(repository.length+1)+parsed.hash;
+    });
+  }
   box.dataset.discovery=value.state;
   if(latest)paintAvailable();
   else ui.set(status,value.state==='UP_TO_DATE'?'当前已是最新版本':'当前运行的是较新的开发版本。');
@@ -530,7 +539,7 @@ window.OASoftwareUpdates={mount(rpc,installed){
  }));
  helpButton.addEventListener('click',event=>{
   if(event.isTrusted&&canOpenLinks)void rpc('ui/open-link',{
-   url:'https://github.com/OpenAhoy/OpenAhoy-Releases/blob/main/UPDATE_PROMPT.md'
+   url:'https://github.com/'+verifiedRepository+'/blob/main/UPDATE_PROMPT.md'
   }).catch(()=>{});
  });
  return {ready(capabilities){
