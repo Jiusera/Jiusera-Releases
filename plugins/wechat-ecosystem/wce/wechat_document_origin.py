@@ -132,7 +132,7 @@ def _recover_different(binding, linked, args, value, opener, origins):
     if (not src or value.get('http_status') != 200 or value.get('request_key') != key or
             not ref or not value.get('document_version')):
         return {**value,'source_recovery':'ORIGINAL_UNVERIFIED'}
-    with authorized_write(binding.registry,args['connection_id']) as caller:
+    with authorized_write(binding.registry,args['connection_id'],ordinary=True) as caller:
         if caller != origins.check('create_key',stamp):
             raise WCEError('WECHAT_DRAFT_CODEX_SOURCE_UNVERIFIED')
         if args.get('expected_draft_ref',ref) != ref:
@@ -157,6 +157,26 @@ def _recover_different(binding, linked, args, value, opener, origins):
         return {**value,'source_recovery':'VERIFIED' if owner == src else 'ORIGINAL_MISMATCH'}
 
 
+def _ordinary_create(binding,linked,args,opener,call,origins,req):
+    from .wechat_managed_write import HTTP_FAILURES
+    path = origins.path('create_dispatch',req)
+    with locked(path.with_suffix('.lock')):
+        receipt = read_optional(path)
+        if receipt and receipt['input']!=digest(args):
+            raise WCEError('WECHAT_DRAFT_TARGET_CHANGED')
+        if receipt is None or receipt['attempted']:
+            # Older reservations cannot prove that their POST never left.
+            return call(binding,linked,{'action':'create_status','connection_id':args['connection_id'],
+                                        'request_key':args['request_key']},opener)
+        atomic_write(path,{**receipt,'attempted':True})
+        value = call(binding,linked,args,opener)
+        # For create, these states can only come from the capability preflight.
+        # Once the POST starts, the transport projects a lost reply as RESULT_UNKNOWN.
+        if value.get('state') in (*HTTP_FAILURES.values(),'WECHAT_MANAGED_ACTION_UNAVAILABLE'):
+            atomic_write(path,receipt)
+        return value
+
+
 def managed(binding, linked, args, opener, call):
     action, cid = args['action'], args['connection_id']
     origins = Origins(binding.registry,cid)
@@ -171,7 +191,8 @@ def managed(binding, linked, args, opener, call):
         return value
     if action not in MANAGED_WRITES:
         return call(binding,linked,args,opener)
-    with authorized_write(binding.registry,cid) as caller:
+    ordinary = action in {'upload','create','update','publish_ordinary'} and 'production_batch' not in args
+    with authorized_write(binding.registry,cid,ordinary=ordinary) as caller:
         gen = linked['generation']
         key = args.get('request_key')
         source = caller
@@ -204,6 +225,8 @@ def managed(binding, linked, args, opener, call):
                 if (existing.get('http_status'),existing.get('reason')) != (404,'REQUEST_RECORD_NOT_VISIBLE'):
                     raise WCEError('WECHAT_DRAFT_CODEX_SOURCE_UNVERIFIED')
                 origins.pin_target(caller,'draft_key',key)
+                if action=='create' and _batch_save.get() is None:
+                    origins.put('create_dispatch',req,{'input':digest(args),'attempted':False})
                 source = origins.put('create_key',req,caller)
                 if action == 'create':
                     stable = _stable_articles(args['articles'])
@@ -238,7 +261,10 @@ def managed(binding, linked, args, opener, call):
         if 'campaign_ref' in args:
             source = origins.check('campaign',[gen,args['campaign_ref']])
         verify_source(binding.registry,cid,source)
-        value = call(binding,linked,args,opener)
+        if action=='create' and _batch_save.get() is None:
+            value = _ordinary_create(binding,linked,args,opener,call,origins,req)
+        else:
+            value = call(binding,linked,args,opener)
         if action == 'upload' and value.get('state') == 'VERIFIED' and value.get('media_ref'):
             origins.put('media',[gen,value['media_ref']],caller)
         if action in ('create','compose_broadcast_draft'):
@@ -294,7 +320,7 @@ def direct(registry,name,args,call):
         return value
     if name not in DIRECT_WRITES:
         return call(name,args)
-    with authorized_write(registry,cid) as source:
+    with authorized_write(registry,cid,ordinary=True) as source:
         if name in ('own.assets.import','own.assets.receive'):
             targets.start(registry,source,args,'upload')
         if family=='prepare' and 'bundle_id' not in args and not origins.get('prepare_key',args['request_key']):
@@ -350,7 +376,8 @@ def manual(registry,name,args,call):
             or name=='own.wechat.content' and action in CONTENT_WRITES):
         return call(name,args)
     origins = Origins(registry,cid)
-    with authorized_write(registry,cid) as source:
+    ordinary = name=='own.wechat.content' and action in {'upload_image','upload_media','upload_media_file','create_news','create_picture','update_news','update_picture'}
+    with authorized_write(registry,cid,ordinary=ordinary) as source:
         if action in ('upload_image','upload_media','upload_media_file','create_news','create_picture') and not origins.get('manual_key',args['request_key']):
             targets.start(registry,source,args, 'upload' if action.startswith('upload') else action)
         input_sources = []

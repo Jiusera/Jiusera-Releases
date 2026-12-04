@@ -17,9 +17,9 @@ def _paths(registry, source, production):
 
 
 TOOL = 'own.wechat.production.target'
-SPEC = schema({'production_id':ID},{'full_eight':{'type':'boolean'}})
+SPEC = schema({'production_id':ID},{'connection_id':ID,'full_eight':{'type':'boolean'}})
 DESCRIPTOR = {'name':TOOL,'title':'本次公众号制作目标','inputSchema':SPEC,
-              'description':'Resolve the current chat’s target for one production. Reuse its exact account binding for new work; choose only when multiple accounts qualify. '
+              'description':'Resolve the current chat’s target for one production. An ordinary draft needs no chat setup. Pass connection_id when the user or original job identifies the account; never guess among multiple accounts. '
                             'Read the selected account’s production_rules manifest and verified field chunks before creating new content. '
                             'Set full_eight only at the start of a new production using the selected account’s full-eight preference, '
                             'never when restoring an old batch.'}
@@ -35,7 +35,6 @@ class Candidate(NamedTuple):
 
 _NO_MEMBERSHIP = {'CODEX_ACCOUNT_SCOPE_NOT_SET','CODEX_CHAT_OUTSIDE_ACCOUNT_SCOPE',
                   'CONNECTION_DISABLED','CONNECTION_NOT_BOUND'}
-_CONFIG = '公众号 → 本号配置 → Codex 项目与对话'
 
 
 def _candidates(registry):
@@ -43,9 +42,11 @@ def _candidates(registry):
 
     _,data,_ = scope.workspace_descriptor(registry)
     ids = list(data['connections'])
+    registered = set(ids)
     unresolved = []
     try:
         cache = ComponentBinding(registry)._cache() or {}
+        registered.update(_cid(r['appid']) for r in cache.get('rows', ()))
         ids += [_cid(r['appid']) for r in cache.get('rows', ()) if r['state']=='ACTIVE']
     except (WCEError,OSError):
         unresolved.append((None,True,'CODEX_TARGET_CANDIDATES_UNVERIFIED'))
@@ -62,7 +63,7 @@ def _candidates(registry):
             rule = snapshot['rule']
             explicit = bool(rule and rule['mode']!='project' and any(thread['id']==tid for thread in rule['threads']))
             possible_exact = explicit
-            source = scope.source_at(path,workspace,cid,tid,snapshot=snapshot,authority=authority)
+            source = scope.source_at(path,workspace,cid,tid,snapshot=snapshot,authority=authority,ordinary=True)
         except (WCEError,OSError) as exc:
             code = getattr(exc,'code','CODEX_TARGET_CANDIDATES_UNVERIFIED')
             if code not in _NO_MEMBERSHIP:
@@ -70,10 +71,17 @@ def _candidates(registry):
             continue
         seen.add(path)
         known.append(Candidate(source,path,authority,explicit,explicit and 'authority' not in snapshot))
-    return known,[(possible_exact,code) for path,possible_exact,code in unresolved if path not in seen]
+    return known,[(possible_exact,code) for path,possible_exact,code in unresolved if path not in seen], len(registered)
 
 
-def _target(known, unresolved):
+def _target(known, unresolved, registered):
+    scoped = [item for item in known if 'account_authority' not in item.source]
+    if scoped:
+        known = scoped
+    elif unresolved:
+        known = []
+    elif known and registered>1:
+        return 'TARGET_SELECTION_REQUIRED'
     if len(known)>1:
         return 'TARGET_SELECTION_REQUIRED'
     if len(known)==1:
@@ -102,9 +110,9 @@ def _verify_choice(registry, source, choice):
 
 
 def _pending_reply(state, production):
-    recovery = ('请在目标公众号配置中找到这份制作单，点「用本号制作」。'
+    recovery = ('请指定本次使用的公众号，沿原制作单和该号 connection_id 继续。'
                 if state=='TARGET_SELECTION_REQUIRED' else
-                f'部分账号或关联暂时无法核实。请在原对话打开「{_CONFIG}」读取本号关联，再查原制作单。')
+                '部分账号或关联暂时无法核实。若原委托已指定公众号，请用该号 connection_id 和原 production_id 重查；目标不清时请先选号。')
     return {'state':state,'production_id':production,'recovery':recovery}
 
 
@@ -137,29 +145,49 @@ def resolve_work(registry, args, *, on_new=None):
     choice = read_optional(path)
     candidate = None
     if not choice:
-        candidate = _target(*_candidates(registry))
+        requested = args.get('connection_id')
+        if requested:
+            account_path,workspace,authority = scope.account_context(registry,requested)
+            snapshot = scope.stored(account_path)
+            source = scope.source_at(account_path,workspace,requested,tid,snapshot=snapshot,authority=authority,ordinary=True)
+            rule = snapshot['rule']
+            exact = bool(rule and rule['mode']!='project' and any(row['id']==tid for row in rule['threads']))
+            candidate = Candidate(source,account_path,authority,exact,exact and 'authority' not in snapshot)
+        else:
+            candidate = _target(*_candidates(registry))
         if isinstance(candidate,Candidate):
             _pin_legacy(registry,candidate)
     with locked(index.with_suffix('.lock')):
         choice = read_optional(path)
         waiting = read_optional(index) or []
         if choice:
+            if args.get('connection_id',choice['source']['connection_id']) != choice['source']['connection_id']:
+                raise WCEError('WECHAT_DRAFT_TARGET_CHANGED')
             try:
-                source = scope.require_source(registry,choice['source']['connection_id'])
+                source = scope.require_source(registry,choice['source']['connection_id'],ordinary=True)
             except WCEError as exc:
                 if exc.code in {'CONNECTION_NOT_BOUND','CONNECTION_DISABLED'}:
                     raise WCEError('CODEX_SCOPE_AUTHORITY_CHANGED') from None
                 raise
+            # Re-saving an identical chat default renumbers the rule. Only a
+            # still-unstarted, authority-pinned assignment can adopt that revision.
+            original = choice['source']
+            if (not choice.get('root') and source!=original and 'account_authority' not in source
+                    and choice.get('authority') and (original | {'revision':source['revision']}) == source):
+                _,_,current_authority = scope.account_context(registry,source['connection_id'])
+                if choice['authority']==current_authority:
+                    choice = {**choice,'source':source}
+                    atomic_write(path,choice)
             authority = _verify_choice(registry,source,choice)
             if 'authority' not in choice:
                 atomic_write(path,{**choice,'authority':authority})
         elif isinstance(candidate,Candidate):
-            source = scope.require_source(registry,candidate.source['connection_id'])
+            source = scope.require_source(registry,candidate.source['connection_id'],ordinary=True)
             _verify_choice(registry,source,{'source':candidate.source,'authority':candidate.authority})
             atomic_write(path,{'source':source,'authority':candidate.authority})
             if production in waiting:
                 atomic_write(index,[key for key in waiting if key!=production])
-            elif on_new is not None:
+            elif on_new is not None and 'account_authority' not in source:
                 on_new(source,production)
         else:
             if candidate=='TARGET_SELECTION_REQUIRED' and production not in waiting:
@@ -172,7 +200,7 @@ def pending(registry, cid):
     if not scope.caller.get():
         return []
     try:
-        source = scope.require_source(registry, cid)
+        source = scope.require_source(registry, cid,ordinary=True)
     except WCEError:
         return []
     index, _ = _paths(registry, source, '')
@@ -182,7 +210,7 @@ def pending(registry, cid):
 
 def choose(registry, args):
     cid, production = args['connection_id'], args['production_id']
-    with scope.authorized_write(registry, cid) as source:
+    with scope.authorized_write(registry, cid,ordinary=True) as source:
         if source['revision'] != args['expected_revision']:
             raise WCEError('CODEX_SCOPE_CHANGED_RELOAD')
         index, path = _paths(registry, source, production)

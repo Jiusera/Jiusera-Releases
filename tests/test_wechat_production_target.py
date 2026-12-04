@@ -107,10 +107,13 @@ class WechatTargetTests(unittest.TestCase):
         self.calls.append((method,url.path,*identity))
         if url.path=='/capabilities' and method=='GET':
             return 200,{'state':'OBSERVED','generation':linked['generation'],
-                        'actions':{'draft_create':{'enabled':True}},'media_limits_bytes':{}}
+                        'actions':{'draft_create':{'enabled':True},'ordinary_publish':{'enabled':True}},'media_limits_bytes':{}}
         if url.path=='/media/'+('b'*48) and method=='GET':
             return 200,{'state':'VERIFIED','media_ref':'b'*48,'kind':'cover','source_sha256':'c'*64,
                         'mime_type':'image/png','size_bytes':100}
+        if url.path=='/publications' and method=='POST':
+            return 200,{'state':'ACCEPTED','mode':'publish','request_key':key,'attempt_id':'f'*48,
+                        'appid':linked['appid'],'generation':linked['generation'],'publish_id':'9911'}
         if url.path=='/drafts':
             if method=='POST':
                 self.assertNotIn(identity,self.unknown | self.saved.keys())
@@ -126,8 +129,8 @@ class WechatTargetTests(unittest.TestCase):
         raise AssertionError((method,path))
 
     def test_current_chat_card_binds_once_even_with_known_directory(self):
-        no_link = self.target('before-link',error='CODEX_ACCOUNT_SCOPE_NOT_SET')
-        self.assertIn('尚未关联',no_link['recovery'])
+        no_link = self.target('before-link')
+        self.assertEqual(no_link['state'],'TARGET_SELECTION_REQUIRED')
         with patch.object(scope,'local_directory',return_value=nullcontext(DirectoryFixture())):
             result = self.rpc('tools/call',{'name':SETUP,'arguments':{'connection_id':A},
                                             '_meta':{'threadId':THREAD}})
@@ -142,7 +145,7 @@ class WechatTargetTests(unittest.TestCase):
         self.open_server()
         for pid in ('scheduled-10','scheduled-16'):
             self.assertEqual(self.target(pid)['connection_id'],A)
-        self.target('scheduled-16',OTHER,error='CODEX_ACCOUNT_SCOPE_NOT_SET')
+        self.assertEqual(self.target('scheduled-16',OTHER)['state'],'TARGET_SELECTION_REQUIRED')
         self.target('scheduled-16',None,error='CODEX_CURRENT_CHAT_REQUIRED')
         self.save(B,thread=OTHER)
         self.assertEqual(self.target('scheduled-16',OTHER)['connection_id'],B)
@@ -159,6 +162,53 @@ class WechatTargetTests(unittest.TestCase):
             self.assertEqual((ready['state'],ready['request_key']),('CREATED',key))
         self.assertEqual([call[3] for call in self.calls if call[0]=='POST'],
                          [name+'--draft' for name in ('ordinary-first','ordinary-next','scheduled-10','scheduled-13')])
+
+    def test_single_account_no_window_configuration_create_and_publish(self):
+        self.bindings = self.bindings[:1]
+        self.write_bindings()
+        for thread,work in [(OTHER,'isolated-one'),(THREAD,'isolated-two')]:
+            self.assertEqual(self.target(work,thread)['connection_id'],A)
+            self.assertIsNone(self.view(A,thread)['rule'])
+        with patch.object(writes,'_capability_view',return_value={'state':'WECHAT_READ_UNAVAILABLE'}):
+            before=self.tool(MANAGED,{'action':'create','connection_id':A,'request_key':'isolated-two--draft',
+                                 'confirm':True,'articles':[{'title':'Fixture','cover_ref':'b'*48,'content':'<p>fixture</p>'}]})
+            self.assertEqual(before['state'],'WECHAT_READ_UNAVAILABLE')
+            self.assertFalse(any(call[0]=='POST' for call in self.calls))
+        draft=self.tool(MANAGED,{'action':'create','connection_id':A,'request_key':'isolated-two--draft',
+                                 'confirm':True,'articles':[{'title':'Fixture','cover_ref':'b'*48,'content':'<p>fixture</p>'}]})
+        self.assertEqual(draft['state'],'CREATED')
+        result=self.tool(MANAGED,{'action':'publish_ordinary','connection_id':A,'confirm':True,
+            'request_key':'isolated-two--publish','draft_ref':draft['draft_ref'],'expected_projection_sha256':'d'*64,
+            'article_count':1})
+        self.assertEqual(result['state'],'ACCEPTED',result)
+        self.assertEqual([call[1] for call in self.calls if call[0]=='POST'],['/drafts','/publications'])
+
+    def test_old_unassigned_jobs_after_resave_use_the_named_account(self):
+        self.save(A)
+        path,_,_ = scope.account_context(self.registry,B)
+        original = scope.stored
+        def offline(other):
+            if other==path:
+                raise WCEError('CONNECTION_METADATA_LIMIT')
+            return original(other)
+        jobs = ['scheduled-'+hour for hour in ('01','04','07','10')]
+        self.assertEqual(self.target('old-selected-no-dispatch')['connection_id'],A)
+        with patch.object(scope,'stored',side_effect=offline):
+            for job in jobs:
+                self.assertEqual(self.target(job)['state'],'TARGET_CANDIDATES_UNVERIFIED')
+            self.tool(scope.TOOL,{'connection_id':A,'action':'remove','expected_revision':1})
+            self.save(A)
+            info=self.tool(SETUP,{'connection_id':A})
+            self.assertTrue(info['associated'] and info['existing_rule'])
+            self.assertEqual((info['revision'],info['pending']),(3,[]))
+            self.assertEqual(self.target('old-selected-no-dispatch')['connection_id'],A)
+            for job in [*jobs,'new-16','new-19']:
+                self.assertEqual(self.target(job,connection_id=A)['connection_id'],A)
+            self.open_server()
+            for job in jobs:
+                self.assertEqual(self.target(job)['connection_id'],A)
+                self.target(job,connection_id=B,error='WECHAT_DRAFT_TARGET_CHANGED')
+        self.assertEqual(self.calls,[])
 
     def test_outage_unlinked_and_unknown_candidate_are_distinct(self):
         with patch.object(scope,'local_directory',return_value=nullcontext(DirectoryFixture())):
@@ -221,7 +271,7 @@ class WechatTargetTests(unittest.TestCase):
         self.assertEqual(self.view(A)['membership'],'RECOVERED_CURRENT')
         self.assertEqual(self.target(pid)['connection_id'],A)
         self.assertEqual(self.target('authorized-next-work')['connection_id'],A)
-        self.target('other-work',OTHER,error='CODEX_ACCOUNT_SCOPE_NOT_SET')
+        self.assertEqual(self.target('other-work',OTHER)['state'],'TARGET_SELECTION_REQUIRED')
         self.assertEqual(scope.stored(path)['revision'],legacy['revision'])
         self.assertEqual(scope.stored(path)['rule'],legacy['rule'])
         self.assertEqual({k:read_optional(choice)[k] for k in original_choice},original_choice)
@@ -308,7 +358,8 @@ class WechatTargetTests(unittest.TestCase):
         self.target('fixture-permission-reduced',error='CODEX_SCOPE_AUTHORITY_CHANGED')
         self.bindings[0]['state'] = 'REVOKED'
         self.write_bindings()
-        self.target('fixture-revoked',error='CODEX_ACCOUNT_SCOPE_NOT_SET')
+        self.assertEqual(self.target('fixture-revoked')['state'],'TARGET_SELECTION_REQUIRED')
+        self.target('fixture-revoked',connection_id=A,error='CONNECTION_NOT_BOUND')
         self.target('fixture-generation-2',error='CODEX_SCOPE_AUTHORITY_CHANGED')
         self.assertEqual(self.calls,[])
 
@@ -347,6 +398,8 @@ class WechatTargetTests(unittest.TestCase):
         self.assertEqual(reply['state'],'RESULT_UNKNOWN',reply)
         self.open_server()
         self.assertEqual(self.target(pid)['connection_id'],A)
+        duplicate = self.tool(MANAGED,args | {'connection_id':A})
+        self.assertEqual(duplicate['state'],'WECHAT_READ_UNAVAILABLE')
         self.tool(MANAGED,{'action':'create_status','connection_id':A,'request_key':key})
         self.assertEqual([call for call in self.calls if call[0]=='POST'],[('POST','/drafts',APPS[0],key)])
         self.assertEqual(self.calls[-1],('GET','/drafts',APPS[0],key))

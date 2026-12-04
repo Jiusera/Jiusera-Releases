@@ -9,7 +9,6 @@ from .own_connection_policy import atomic_write, read_optional
 BLOCKED = 'X_SPEND_PUBLICATION_ONLY'
 DISABLED = 'X_PUBLICATION_SPEND_DISABLED'
 CREDITS_UNVERIFIED = 'X_CREDITS_FREE_UNVERIFIED'
-AUTH_UNVERIFIED = 'X_BINDING_IDENTITY_FREE_UNVERIFIED'
 
 # A wire grant is private to the synchronous operation, API adapter and exact
 # object. Neither a tool argument nor OAuth scopes can grant a route.
@@ -40,10 +39,6 @@ def block_nonpublication():
     raise WCEError(BLOCKED)
 
 
-def require_free_binding():
-    raise WCEError(AUTH_UNVERIFIED)
-
-
 def require_enabled(platform, connection):
     enabled, _ = preference(platform, connection)
     if not enabled or 'tweet.write' not in connection['scope']:
@@ -65,7 +60,12 @@ def guard(api, method, path, body=None, query=None):
         raise WCEError(CREDITS_UNVERIFIED if path == '/2/usage/credits' else BLOCKED)
     _, operation, target = permission
     permitted = (
-        operation == 'refresh' and (method, path) == ('POST', '/2/oauth2/token')
+        operation == 'authorization_code' and (method, path) == ('POST', '/2/oauth2/token')
+        and isinstance(body, dict) and set(body) == {'client_id','grant_type','code','code_verifier','redirect_uri'}
+        and body['client_id'] == target and body['grant_type'] == 'authorization_code'
+        or operation == 'binding_identity' and (method, path) == ('GET', '/2/users/me')
+        and query == {'user.fields':'id,name,username,profile_image_url'}
+        or operation == 'refresh' and (method, path) == ('POST', '/2/oauth2/token')
         and isinstance(body, dict) and body.get('grant_type') == 'refresh_token'
         or operation == 'post' and (method, path) == ('POST', '/2/tweets')
         and isinstance(body, dict) and set(body) <= {'text', 'media', 'made_with_ai'}

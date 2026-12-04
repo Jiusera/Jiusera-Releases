@@ -399,9 +399,8 @@ class XPlatform:
             identifier(expected_user_id)
             if expected_connection_id is not None and expected_connection_id != 'x-' + expected_user_id:
                 raise WCEError('X_AUTHORIZATION_ACCOUNT_MISMATCH')
-        # The callback needs an X user lookup to prove the grant's identity.
-        # X prices user reads and does not document an exemption here.
-        x_spending.require_free_binding()
+        if not same_application or not set(scopes).issubset(prior['scope']):
+            raise WCEError('X_BINDING_IDENTITY_FREE_UNVERIFIED')
         # All host processes share this OS lock for the fixed callback listener.
         if self.flow:
             if self.flow.snapshot()['state'] in {'AWAITING_AUTHORIZATION', 'EXCHANGING'}:
@@ -438,7 +437,8 @@ class XPlatform:
         secret = credential(token_value, scopes=scopes)
         expires_at = _credential_expiry(token_value, self.clock())
         tokens = json.loads(secret.reveal_for_adapter())
-        profile = self.api.profile(Secret(tokens['access_token']))
+        with x_spending.request(self.api, 'binding_identity'):
+            profile = self.api.profile(Secret(tokens['access_token']))
         cid = 'x-' + identifier(profile['id'])
         if ((expected_user_id is not None and profile['id'] != expected_user_id)
                 or (expected_connection_id is not None and cid != expected_connection_id)):
@@ -465,6 +465,11 @@ class XPlatform:
             c = {'connection_id': 'x-' + profile['id'], 'profile': profile, 'scope': list(scopes),
                  'expires_at': expires_at,
                  'state': 'BOUND', 'credential_scope': scope, 'binding_revision': secrets.token_hex(32)}
+            if (expected_connection_id==cid and previous and previous['state']=='REFRESH_UNKNOWN'
+                    and previous['credential_scope']==scope and set(previous['scope'])==set(scopes)):
+                # Same grant owner, application and permissions. Unsent work still
+                # references this binding; its original attempt receipts remain authoritative.
+                c['binding_revision'] = self._binding_revision(previous)
             if previous and 'removal_marker' in previous:
                 c['removal_marker'] = previous['removal_marker']
             if application_name is not None:

@@ -11,6 +11,7 @@ import time
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 from .contracts import WCEError
+from . import x_spending
 from .x_api import CALLBACK, SCOPES
 
 
@@ -113,7 +114,8 @@ class OAuthFlow:
             if 'error' in values:
                 result, state = {'error': 'X_AUTHORIZATION_DENIED'}, 'DENIED'
             else:
-                tokens = self.api.exchange(self.client_id, values['code'][0], verifier)
+                with x_spending.request(self.api, 'authorization_code', self.client_id):
+                    tokens = self.api.exchange(self.client_id, values['code'][0], verifier)
                 result = self.finish(self.client_id, tokens, self.commit_guard)
                 state = 'BOUND'
         except AuthorizationAccountMismatch as error:

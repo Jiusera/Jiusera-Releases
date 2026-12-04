@@ -228,9 +228,17 @@ def manage(registry, args):
         return {'state':'OBSERVED','revision':current['revision'],'rule':current['rule']}
 
 
-def source_at(path,workspace,cid,tid,*,snapshot=None,authority=None):
+def source_at(path,workspace,cid,tid,*,snapshot=None,authority=None,ordinary=False):
     current = stored(path) if snapshot is None else snapshot
     rule = current['rule']
+    outside_threads = rule and rule['mode']!='project' and tid not in {t['id'] for t in rule['threads']}
+    if ordinary and tid and authority and (current['revision']==0 and rule is None or outside_threads):
+        if current.get('authority',authority)!=authority:
+            raise WCEError('CODEX_SCOPE_AUTHORITY_CHANGED')
+        # The account grant supplies the authority. Keep the actual originating
+        # chat on its receipt without creating a chat membership rule.
+        return {'host':HOST,'thread_id':tid,'project_id':None,'revision':current['revision'],
+                'connection_id':cid,'workspace':workspace,'account_authority':authority}
     if not rule:
         raise WCEError('CODEX_ACCOUNT_SCOPE_NOT_SET')
     if not tid:
@@ -252,16 +260,19 @@ def source_at(path,workspace,cid,tid,*,snapshot=None,authority=None):
             'connection_id':cid,'workspace':workspace}
 
 
-def require_source(registry,connection_id):
+def require_source(registry,connection_id,*,ordinary=False):
     path,workspace,authority=account_context(registry,connection_id)
-    return source_at(path,workspace,connection_id,caller.get(),authority=authority)
+    return source_at(path,workspace,connection_id,caller.get(),authority=authority,ordinary=ordinary)
 
 
 def verify_source(registry,connection_id,source):
     path,workspace,authority = account_context(registry,connection_id)
-    current = source_at(path,workspace,connection_id,caller.get(),authority=authority)
     if not isinstance(source,dict) or not valid_id(source.get('thread_id')):
         raise WCEError('CODEX_DRAFT_SOURCE_UNVERIFIED')
+    ordinary = 'account_authority' in source
+    if ordinary and (source['account_authority']!=authority or source['thread_id']!=caller.get()):
+        raise WCEError('CODEX_DRAFT_SOURCE_CHANGED')
+    current = source_at(path,workspace,connection_id,caller.get(),authority=authority,ordinary=ordinary)
     original = current if source['thread_id']==current['thread_id'] else source_at(path,workspace,connection_id,source['thread_id'],authority=authority)
     if original!=source:
         raise WCEError('CODEX_DRAFT_SOURCE_CHANGED')
@@ -269,15 +280,15 @@ def verify_source(registry,connection_id,source):
 
 
 @contextmanager
-def authorized_write(registry,connection_id):
+def authorized_write(registry,connection_id,*,ordinary=False):
     path,workspace,authority=account_context(registry,connection_id)
     if path in held.get():
-        yield source_at(path,workspace,connection_id,caller.get(),authority=authority)
+        yield source_at(path,workspace,connection_id,caller.get(),authority=authority,ordinary=ordinary)
         return
     with locked(path.with_suffix('.lock'),shared=True):
         token=held.set((*held.get(),path))
         try:
-            yield source_at(path,workspace,connection_id,caller.get(),authority=authority)
+            yield source_at(path,workspace,connection_id,caller.get(),authority=authority,ordinary=ordinary)
         finally:
             held.reset(token)
 
@@ -287,7 +298,7 @@ def recovery_hint(result):
         return
     code = (result.get('structuredContent') or {}).get('error')
     if code=='WECHAT_PRODUCTION_TARGET_REQUIRED':
-        hint = '当前对话可为多个公众号制作。请在「公众号 → 目标号配置 → Codex 项目与对话」找到本制作单，点「用本号制作」，再沿原制作单继续。'
+        hint = '请指定本次使用的公众号，再沿原制作单继续。'
     elif code in {'WECHAT_DRAFT_TARGET_CHANGED','WECHAT_PRODUCTION_ALREADY_ASSIGNED'}:
         hint = '本制作单已有目标。请回原号继续；另一份新稿使用独立制作单。'
     elif code=='CODEX_LEGACY_CHAT_RECOVERY_REQUIRED':
@@ -297,7 +308,7 @@ def recovery_hint(result):
     elif code=='CODEX_DIRECTORY_UNAVAILABLE':
         hint = '当前宿主无法核对 Codex 项目目录。请在原对话打开「公众号 → 本号配置 → Codex 项目与对话」，可选「仅当前原生对话」并保存，再查原制作单。'
     elif code=='CODEX_TARGET_CANDIDATES_UNVERIFIED':
-        hint = '部分候选账号无法核实。请在原对话打开「公众号 → 本号配置 → Codex 项目与对话」读取本号关联，再查原制作单。'
+        hint = '部分候选账号无法核实。原委托已指定公众号时，请沿原制作单传该号 connection_id 重查。'
     elif code=='CODEX_SCOPE_AUTHORITY_CHANGED':
         hint = '本号连接或授权已变更。请在原对话打开「公众号 → 本号配置 → Codex 项目与对话」核对本号，已提交的操作只按原键查回。'
     elif code=='CODEX_ACCOUNT_SCOPE_NOT_SET':

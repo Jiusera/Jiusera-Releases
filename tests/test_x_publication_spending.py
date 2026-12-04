@@ -112,11 +112,15 @@ class TestPublicationSpending(TestCase):
         atomic_write(path,{'attempt_id':attempt,'connection_id':cid,'kind':kind,'state':'SUCCEEDED',
                           'created_at':NOW-50000,'input':content,'result':value,
                           'application_scope':self.x._connection(cid)['credential_scope']},maximum=None)
-    def queue_post(self,text,media=False,outcome=200):
+    def queue_post(self,text,media=False,outcome=200,*,chunked=False):
         pid='90001'
         if media:
             k='3_888'
-            self.opener.queue('POST','/2/media/upload',{'data':{'id':'888','media_key':k,'expires_after_secs':900}})
+            endpoint='/2/media/upload/initialize' if chunked else '/2/media/upload'
+            self.opener.queue('POST',endpoint,{'data':{'id':'888','media_key':k,'expires_after_secs':900}})
+            if chunked:
+                self.opener.queue('POST','/2/media/upload/888/append',{})
+                self.opener.queue('POST','/2/media/upload/888/finalize',{'data':{'id':'888'}})
         self.opener.queue('POST','/2/tweets',{'data':{'id':pid}},outcome)
         if outcome==200:
             data=PROFILE|{'id':pid,'author_id':'123','text':text,'created_at':'2026-12-03T01:59:42Z',
@@ -150,9 +154,91 @@ class TestPublicationSpending(TestCase):
             credits=self.ui('BILLING',connection_id=cid,binding_revision=self.rev[cid],
                             expected_application=self.x._connection(cid)['credential_scope'])
             self.assertEqual(credits.get('reason'),'X_CREDITS_FREE_UNVERIFIED')
-            self.error('x.ui.action','X_BINDING_IDENTITY_FREE_UNVERIFIED',operation='AUTHORIZE',
-                       arguments={'expected_connection_id':cid})
         self.assertEqual(self.opener.calls,[])
+    def test_restore_original_application_from_unknown_renewal(self):
+        from http.server import ThreadingHTTPServer
+        from functools import partial
+        from wce.x_oauth import OAuthFlow
+        self.x.flow_factory = partial(OAuthFlow, server_factory=lambda address, handler:
+                                      ThreadingHTTPServer(('127.0.0.1',0), handler))
+        for args in ({'client_id':'new-fixture','application_name':'New'},
+                     {'expected_connection_id':B,'client_id':'different-fixture','application_name':'Other'}):
+            self.error('x.ui.action','X_BINDING_IDENTITY_FREE_UNVERIFIED',operation='AUTHORIZE',arguments=args)
+        self.error('x.ui.action','X_BINDING_IDENTITY_FREE_UNVERIFIED',operation='RELATIONS_AUTHORIZE',
+                   arguments={'connection_id':B})
+        self.assertEqual(self.opener.calls,[])
+        for returned_id, final in [('123','FAILED'),('456','BOUND')]:
+            value = self.x._load()
+            value['connections'][B]['state'] = 'REFRESH_UNKNOWN'
+            atomic_write(self.x.root/'connection.json',value)
+            original = self.x._load()['connections'][B]
+            started = self.ui('AUTHORIZE',expected_connection_id=B)
+            query = parse_qs(urlsplit(started['authorization_url']).query)
+            self.assertEqual(query['client_id'],[original['client_id']])
+            self.assertFalse(self.x.flow.consume({'state':['wrong-state'],'code':['fixture-code']}))
+            self.opener.queue('POST','/2/oauth2/token',{'access_token':'fixture-456','refresh_token':'fixture-refresh',
+                              'token_type':'bearer','expires_in':7200,'scope':' '.join(SCOPES)})
+            self.opener.queue('GET','/2/users/me',{'data':{'id':returned_id,'username':'fixture','name':'Fixture'}})
+            self.assertTrue(self.x.flow.consume({'state':query['state'],'code':['fixture-code']}))
+            snapshot = self.x.flow.snapshot()
+            self.assertEqual(snapshot['state'],final,snapshot)
+            if final=='FAILED':
+                self.assertEqual(self.x._load()['connections'][B],original)
+            self.x.flow.close()
+        self.assertEqual([call[1] for call in self.opener.calls],['/2/oauth2/token','/2/users/me']*2)
+        self.assertEqual(self.x._load()['connections'][B]['state'],'BOUND')
+        self.error('x.posts.create',DISABLED,connection_id=B,attempt_id='restored-b',text='fixture')
+        self.error('x.media.upload',BLOCKED,connection_id=B,attempt_id='media-b',image_path=str(self.image))
+        self.assertEqual(len(self.opener.calls),4)
+
+    def test_unsubmitted_original_media_after_oauth_and_unknown_does_not_repost(self):
+        from functools import partial
+        from http.server import ThreadingHTTPServer
+        from base64 import b64decode
+        from wce.x_oauth import OAuthFlow
+        self.x.flow_factory = partial(OAuthFlow, server_factory=lambda addr, handler:
+                                      ThreadingHTTPServer(('127.0.0.1',0),handler))
+        gif = self.root/'original.gif'
+        gif.write_bytes(b64decode('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=='))
+        for media in (gif,self.image):
+            args = dict(connection_id=A,action='publish',post_attempt_id='original-post-'+media.suffix[1:],
+                        upload_attempt_id='original-media-'+media.suffix[1:],text='Fixture '+media.suffix,
+                        prior_submission='NOT_SUBMITTED',media=[{'path':str(media)}])
+            value=self.x._load()
+            value['connections'][A]['state']='REFRESH_UNKNOWN'
+            atomic_write(self.x.root/'connection.json',value)
+            before=len(self.opener.calls)
+            blocked=self.ok('own.x.production',**args)
+            self.assertEqual((blocked['state'],blocked['error'],blocked['uploads']),
+                             ('NOT_SUBMITTED','X_REFRESH_RESULT_UNKNOWN',[]))
+            self.assertEqual(len(self.opener.calls),before)
+            auth=self.ui('AUTHORIZE',expected_connection_id=A)
+            query=parse_qs(urlsplit(auth['authorization_url']).query)
+            self.opener.queue('POST','/2/oauth2/token',{'access_token':'fixture-123','refresh_token':'fixture-refresh',
+                              'token_type':'bearer','expires_in':7200,'scope':' '.join(SCOPES)})
+            self.opener.queue('GET','/2/users/me',{'data':PROFILE})
+            self.x.flow.consume({'state':query['state'],'code':['fixture']})
+            self.assertEqual(self.x.flow.snapshot()['state'],'BOUND')
+            self.x.flow.close()
+            self.queue_post(args['text'],media=True,chunked=media==gif)
+            recovered=self.ok('own.x.production',**args)
+            self.assertEqual(recovered['state'],'MATCHED',(recovered,self.opener.calls[before:]))
+            uploads = (['/2/media/upload/initialize','/2/media/upload/888/append','/2/media/upload/888/finalize']
+                       if media==gif else ['/2/media/upload'])
+            self.assertEqual([r[1] for r in self.opener.calls[before:]],
+                             ['/2/oauth2/token','/2/users/me',*uploads,'/2/tweets','/2/tweets/90001'])
+        count=len(self.opener.calls)
+        missing=self.ok('own.x.production',connection_id=A,action='publish',post_attempt_id='absent-unknown',
+                        text='Fixture',prior_submission='UNKNOWN')
+        self.assertEqual(missing['state'],'ORIGINAL_SUBMISSION_UNCONFIRMED')
+        self.assertEqual(len(self.opener.calls),count)
+        lost = dict(connection_id=A,action='publish',text='Lost acknowledgment',post_attempt_id='lost-ack',
+                    prior_submission='NOT_SUBMITTED')
+        self.opener.queue('POST','/2/tweets',OSError('synthetic lost acknowledgment'))
+        self.assertEqual(self.ok('own.x.production',**lost)['state'],'RESULT_UNKNOWN')
+        self.assertEqual(self.ok('own.x.production',**lost)['state'],'RESULT_UNKNOWN')
+        self.assertEqual([r[1] for r in self.opener.calls[count:]],['/2/tweets'])
+
     def test_switch_persists_and_publication_and_original_verify_use_only_a(self):
         self.assertTrue(self.ui('PUBLICATION_SPENDING',connection_id=A,binding_revision=self.rev[A])['enabled'])
         disabled=self.ok('own.x.production',connection_id=B,action='start',text='Original topic')
