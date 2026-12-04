@@ -1505,7 +1505,7 @@ SCRIPT = r'''
   }});
  document.querySelectorAll('[data-workspace-project]').forEach(button=>button.addEventListener('click',()=>$('contextSettingsTab').click()));
  let xToolsOrigin=null;
- const xOverviewCredits=OAXOverviewCredits({read:xPanelRead,label:row=>name(row)||row.username||row.account_id,
+ const xOverviewCredits=OAXOverviewCredits({openConsole:()=>openXLink('https://console.x.com/'),label:row=>name(row)||row.username||row.account_id,
    scope:()=>{
      const accounts=rows.filter(row=>row.platform_id===xPlatform&&row.connection_id!=='x-unavailable');
      const active=ready&&!closed&&isXWorkspace()&&!xBindingOpen&&!checkingPlatform()&&
@@ -1699,8 +1699,8 @@ SCRIPT = r'''
  let xHomeScope='',xHomeRun=0,xHomeTimer=0,xHomeReloadLocal=null;
  let xHomeLocal=[],xHomeFeed=null;
  const xHomePostRows=$('xHomePostRows'),xHomePostsState=$('xHomePostsState'),xHomeLoad=$('xHomeLoad');
- const xHomeAuthText={REFRESH_DUE:'已绑定，下次使用时自动续期',REFRESHING:'已绑定，正在续期',
-   REFRESH_UNKNOWN:'续期结果待核，原任务仍可查询。',ACTION_REQUIRED:'原授权不可用，需要重新授权。',
+ const xHomeAuthText={REFRESH_DUE:'已绑定，获准发帖时自动续期',REFRESHING:'已绑定，正在续期',
+   REFRESH_UNKNOWN:'续期结果待核，原任务仍可查询。',ACTION_REQUIRED:'原授权不可用，请重新授权原应用。',
    RECORDED:''};
  function xHomeAccount(){
    const row=isXWorkspace()&&!$('xHome').hidden?current():null;
@@ -2234,7 +2234,8 @@ SCRIPT = r'''
    transferOffer,transferChallenge]);
  const componentWorkspaceIssues=new Set(['WORKSPACE_AUTHENTICATION_REQUIRED',
    'WORKSPACE_NOT_REGISTERED','WORKSPACE_REVOKED','WORKSPACE_PROOF_RECOVERY_REQUIRED',
-   'WORKSPACE_LOCAL_STATE_UNAVAILABLE','WECHAT_WORKSPACE_PROOF_INVALID']);
+   'WORKSPACE_LOCAL_STATE_UNAVAILABLE','WECHAT_WORKSPACE_PROOF_INVALID',
+   'WECHAT_WORKSPACE_RUNTIME_UNAVAILABLE','WECHAT_WORKSPACE_KEYCHAIN_UNAVAILABLE']);
  const componentMessages={
    STARTING:'微信正在准备扫码授权。请检查原授权结果。',
    PENDING:'扫码入口已就绪。请打开微信扫码，完成后回来检查结果。',
@@ -2269,7 +2270,8 @@ SCRIPT = r'''
    TRANSFER_NOT_READY:'还没有已核实的转移请求。请检查本次授权。',
    TRANSFERRED:'公众号已转移到本工作区。可以查看本号授权状态。',
    TICKET_OR_COMPONENT_UNAVAILABLE:'公众号扫码暂不可用，官网尚未取得可用微信平台票据或组件凭证。',
-   WECHAT_WORKSPACE_KEYCHAIN_UNAVAILABLE:'系统暂时无法读取此工作区的扫码凭据。请确认本机能访问钥匙串，再重新检查。',
+   WECHAT_WORKSPACE_KEYCHAIN_UNAVAILABLE:'请先解锁登录钥匙串，再点「重新检查工作区」。若更换过 Python，请让安装维护人员在 Jiusera 工作区恢复原扫码所用的 Python 次版本，重开 Codex 后从本号继续。',
+   WECHAT_WORKSPACE_RUNTIME_UNAVAILABLE:'原扫码工作区使用的 Python 当前不可用。请恢复原解释器，再重开工作台并检查本号授权。',
    WECHAT_WORKSPACE_PROOF_INVALID:'本工作区的扫码凭据无法使用。请联系 Jiusera 支持核对登记。',
    WECHAT_COMPONENT_RESPONSE_INVALID:'扫码服务返回的入口或授权状态无效。请检查原授权结果。'
  };
@@ -2407,7 +2409,8 @@ SCRIPT = r'''
      if(!visible())return;
      const value=reply?.isError?{status:reply.structuredContent?.error||'WECHAT_COMPONENT_SERVICE_UNAVAILABLE'}:content(reply);
      const previous=componentState;
-     const preserve=(componentActive.has(previous)||componentTransfer)&&(componentWorkspaceIssues.has(value.status)||
+     const credentialBlocked=['WECHAT_WORKSPACE_KEYCHAIN_UNAVAILABLE','WECHAT_WORKSPACE_RUNTIME_UNAVAILABLE'].includes(value.status);
+     const preserve=!credentialBlocked&&(componentActive.has(previous)||componentTransfer)&&(componentWorkspaceIssues.has(value.status)||
        [componentLimit,'WORKSPACE_CONFLICT','WECHAT_COMPONENT_SERVICE_UNAVAILABLE','WECHAT_COMPONENT_RESPONSE_INVALID','REAUTH_TARGET_UNCONFIRMED'].includes(value.status));
      componentState=preserve?previous:value.status;
      if(!preserve){
@@ -2460,7 +2463,8 @@ SCRIPT = r'''
    }catch(error){
      if(!visible())return;
      clearComponentLink();
-     if(starting&&!componentActive.has(componentState))componentState='START_RECOVERY_REQUIRED';
+     if(componentWorkspaceIssues.has(error.message))componentState=error.message;
+     else if(starting&&!componentActive.has(componentState))componentState='START_RECOVERY_REQUIRED';
      componentInfo(error.message==='HOST_TIMEOUT'?
        'Codex 等待授权工具超时。请检查原授权结果，或关闭后回到同一账号继续。':
        componentMessages[error.message]||'暂时无法读取授权结果。请检查原授权，或关闭后回到同一账号继续。',error.message);

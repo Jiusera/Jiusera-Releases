@@ -250,6 +250,86 @@ class Install(unittest.TestCase):
         self.assertEqual(record.read_bytes(), original)
         worker.checker.assert_not_called()
 
+    def test_manual_reinstall_preserves_failed_attempt_and_checks_running_slot(self):
+        current, prior = '0.7.128', '0.7.127'
+        selector = 'wechat-ecosystem@local'
+        package = self.path / 'plugins/cache/local/wechat-ecosystem' / current
+        launcher = package / 'scripts/wce_mcp.sh'
+        launcher.parent.mkdir(parents=True)
+        launcher.write_bytes(b'#!/bin/sh\n')
+        launcher.chmod(0o755)
+        identity = package / 'plugin.json'
+        identity.write_text(json.dumps({'name': 'wechat-ecosystem', 'version': current}))
+        manifest = package / 'package-manifest.json'
+        manifest.write_text(json.dumps({'schema': 1, 'files': {
+            p.relative_to(package).as_posix(): sha256(p.read_bytes()).hexdigest() for p in (identity, launcher)}}))
+        pin = sha256(manifest.read_bytes()).hexdigest()
+        config = self.path / 'config.toml'
+        config.write_text(f'[plugins."{selector}"]\nenabled=true\n')
+        config.chmod(0o600)
+        rows = {'installed': [{'name': 'wechat-ecosystem', 'enabled': True, 'pluginId': selector, 'version': current}]}
+        worker = installation.UpdateInstaller(current, self.path / 'connections.json', run=Mock(return_value=rows))
+        worker.root.mkdir(mode=0o700)
+        receipt = worker.root / 'status.json'
+        def read_at(running):
+            with patch.object(installation, '__file__', str(running / 'wce/own_update_install.py')):
+                return worker.status()
+        with patch.dict(os.environ, CODEX_HOME=str(self.path)):
+            for code in ('UPDATE_CHECK_UNAVAILABLE', 'UPDATE_ASSET_HASH_MISMATCH'):
+                value = dict(state='FAILED', code=code, request_id='b' * 32, revision=PIN, version=current)
+                atomic_write(receipt, value)
+                original = receipt.read_bytes()
+                self.assertEqual(read_at(package)['history'], {'version': current, 'code': code})
+                self.assertEqual(read_at(package)['state'], 'LOADED')
+                self.assertEqual(read_at(self.path / 'different-market' / current), value)
+                self.assertEqual(receipt.read_bytes(), original)
+            # Locally discovered catalogs have no config registration and the CLI
+            # omits marketplaceSource on both its catalog and installed records.
+            local_root = self.path / 'home'
+            catalog = local_root / '.agents/plugins/marketplace.json'
+            catalog.parent.mkdir(parents=True)
+            source = local_root / 'separate/plugin'
+            source.mkdir(parents=True)
+            (source / 'package-manifest.json').write_bytes(manifest.read_bytes())
+            catalog.write_text(json.dumps({'name': 'local', 'plugins': [
+                {'name': 'wechat-ecosystem', 'source': {'source': 'local', 'path': './separate/plugin'}}]}))
+            row = rows['installed'][0]
+            row['source'] = {'source': 'local', 'path': str(source)}
+            market = {'name': 'local', 'root': str(local_root)}
+            markets = {'marketplaces': [market]}
+            worker.run.side_effect = lambda *args, **kwargs: markets if args == ('marketplace', 'list') else rows
+            stale = dict(value, version=prior)
+            atomic_write(receipt, stale)
+            original_stale = receipt.read_bytes()
+            with patch.dict(os.environ, HOME=str(local_root)):
+                self.assertEqual(read_at(package)['history'], {'version': prior, 'code': code})
+                markets['marketplaces'].append(market.copy())
+                self.assertEqual(read_at(package), stale)
+                markets['marketplaces'].pop()
+                row['source']['path'] = str(package)
+                self.assertEqual(read_at(package), stale)
+                row['source']['path'] = str(source)
+                row['marketplaceSource'] = {'sourceType': 'git', 'source': 'different'}
+                self.assertEqual(read_at(package), stale)
+            self.assertEqual(receipt.read_bytes(), original_stale)
+            atomic_write(receipt, value)
+            worker.version = prior
+            previous = package.parent / prior
+            self.assertEqual(read_at(previous), value)
+            stage = worker.root / (current + '-' + PIN)
+            stage.mkdir(mode=0o700)
+            atomic_write(stage / 'verified.json', {'manifest': '0' * 64})
+            self.assertEqual(read_at(previous), value)
+            atomic_write(stage / 'verified.json', {'manifest': pin})
+            self.assertEqual(read_at(previous)['state'], 'INSTALLED_RELOAD_REQUIRED')
+            self.assertEqual(read_at(self.path / 'other-market' / prior), value)
+            worker.version = current
+            launcher.write_bytes(b'changed')
+            self.assertEqual(read_at(package), value)
+            rows['installed'].clear()
+            self.assertEqual(read_at(package), value)
+            self.assertEqual(receipt.read_bytes(), original)
+
     def test_older_receipt_without_an_id_is_archived_before_a_new_attempt(self):
         worker = installation.UpdateInstaller('0.6.81', self.path / 'connections.json',
             checker=Mock(return_value={'state': 'CHECK_UNAVAILABLE'}), download=Mock(), switch=Mock())

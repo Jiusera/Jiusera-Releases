@@ -27,16 +27,22 @@ def catalog():
             for key, (name, light, dark) in _PLATFORMS.items()}
 
 
-def label(platform_id, fallback):
-    value = catalog().get(platform_id)
-    if value is None:
+def label(platform_id, fallback, *, shared_sources=False):
+    entry = _PLATFORMS.get(platform_id)
+    if entry is None:
         return escape(fallback)
-    images = '<img class="oa-platform-logo" src="' + value['light'] + '" alt="">'
-    if value['dark'] != value['light']:
-        images = ('<img class="oa-platform-logo oa-platform-logo--light" src="' + value['light'] + '" alt="">'
-                  '<img class="oa-platform-logo oa-platform-logo--dark" src="' + value['dark'] + '" alt="">')
+    name, light, dark = entry
+
+    def image(theme, file, suffix=''):
+        source = (' data-platform-source="' + theme + '"' if shared_sources else
+                  ' src="' + _source(file) + '"')
+        return '<img class="oa-platform-logo' + suffix + '"' + source + ' alt="">'
+
+    images = (image('light', light) if light == dark else
+              image('light', light, ' oa-platform-logo--light') +
+              image('dark', dark, ' oa-platform-logo--dark'))
     return ('<span class="oa-platform-mark" data-brand="' + platform_id + '" aria-hidden="true">' + images
-            + '</span><span class="oa-platform-label">' + escape(value['name']) + '</span>')
+            + '</span><span class="oa-platform-label">' + escape(name) + '</span>')
 
 
 def script():
@@ -76,6 +82,10 @@ def script():
   }
   if(presentation==='dock')return;
   const text=document.createElement('span');text.className='oa-platform-label';if(ui&&(value||!fallback))ui.set(text,value?.name||'原平台当前不可用');else text.textContent=value?value.name:fallback;button.append(text);
+ }
+ for(const image of document.querySelectorAll('.oa-platform-mark > img[data-platform-source]')){
+  const mark=marks[image.parentElement.dataset.brand];
+  if(mark)image.src=sources[mark[image.dataset.platformSource]];
  }
  return {decorate};
 })();

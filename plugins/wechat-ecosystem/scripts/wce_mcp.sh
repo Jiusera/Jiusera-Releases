@@ -5,6 +5,16 @@ if [ "$(/usr/bin/uname -s)" != Darwin ] || [ "$(/usr/bin/uname -m)" != arm64 ]; 
     exit 78
 fi
 selected=''
+unset JIUSERA_WECHAT_RUNTIME_MISSING
+# A successful workspace read records only the Homebrew Python minor, never a command.
+hint="${HOME:-}/.wce/wechat-python-minor"
+preferred=''
+if [ -z "${OPENAHOY_PYTHON:-}" ] && [ -n "${HOME:-}" ] && [ ! -L "$HOME/.wce" ] &&
+   [ -f "$hint" ] && [ ! -L "$hint" ] && IFS= read -r minor < "$hint"; then
+    case "$minor" in
+        3.[1-9][0-9]) preferred="/opt/homebrew/bin/python$minor" ;;
+    esac
+fi
 if [ -n "${OPENAHOY_PYTHON:-}" ]; then
     candidates="$OPENAHOY_PYTHON"
 else
@@ -17,7 +27,11 @@ probe() {
 if [ -n "${OPENAHOY_PYTHON:-}" ]; then
     if probe "$OPENAHOY_PYTHON"; then selected="$OPENAHOY_PYTHON"; fi
 else
+    if [ -n "$preferred" ]; then
+        if probe "$preferred"; then selected="$preferred"; else export JIUSERA_WECHAT_RUNTIME_MISSING=1; fi
+    fi
     for candidate in $candidates; do
+        [ -z "$selected" ] || break
         if probe "$candidate"; then selected="$candidate"; break; fi
     done
 fi

@@ -113,7 +113,7 @@ def execute(binding, linked, args, opener):
     http, value = _request(binding,linked,path,opener=opener)
     unavailable = {'state':'WECHAT_READ_UNAVAILABLE'}
     if http != 200:
-        return {'state':HTTP_FAILURES.get(http,'WECHAT_READ_UNAVAILABLE')}
+        return {'state':HTTP_FAILURES.get(http,'WECHAT_READ_UNAVAILABLE'),**({'http_status':http} if http else {})}
     if value.get('state') == 'WECHAT_REJECTED' and type(value.get('errcode')) is int and 0<value['errcode']<1000000:
         return {'state':'WECHAT_REJECTED','error_code':value['errcode']}
     if value.get('state') != 'OBSERVED' or not _safe_integer(value.get('fetched_at')) or not value['fetched_at']:

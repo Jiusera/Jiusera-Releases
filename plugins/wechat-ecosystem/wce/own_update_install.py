@@ -37,9 +37,11 @@ ACTIVE = {'CHECKING', 'DOWNLOADING', 'VERIFYING', 'STAGED', 'WAITING_FOR_IDLE', 
 REQUEST_ID = re.compile(r'[0-9a-f]{32}')
 SELECTOR = re.compile(r'wechat-ecosystem@([A-Za-z0-9_-]+)')
 BUSY_CODES = {'CONNECTION_BUSY', 'CONNECTION_START_PENDING', 'UPDATE_BUSINESS_BUSY'}
+PREINSTALL_FAILURES = {'UPDATE_CHECK_UNAVAILABLE', 'UPDATE_ASSET_HASH_MISMATCH'}
 UPDATE_HISTORY = {('BUSY', code) for code in BUSY_CODES} | {
     ('FAILED', 'CONNECTION_NOT_COMMITTED'), ('FAILED', 'UPDATE_ACTIVITY_UNVERIFIED'),
     ('FAILED', 'UPDATE_OLD_CACHE_RETENTION_FAILED')}
+RECONCILABLE_RECEIPTS = UPDATE_HISTORY | {('FAILED', code) for code in PREINSTALL_FAILURES}
 PREVIOUS_RECEIPT = 'UPDATE_PREVIOUS_INSTALL_RECEIPT'
 RECEIPT_RACE_CODES = {'BOOTSTRAP_PATH_CHANGED', 'LOCAL_FILE_CHANGED', 'INVALID_LOCAL_FILE'}
 
@@ -403,14 +405,7 @@ def verified_market_source(source, version, manifest):
         raise WCEError('UPDATE_SOURCE_UNSAFE') from None
 
 
-def install(previous, version, target, manifest_sha, registry, folder, progress, *, run=cli):
-    active = installed(run('list'))
-    require(len(active) == 1 and active[0]['version'] == previous, 'UPDATE_INSTALLED_VERSION_CHANGED')
-    row = active[0]
-    selector = row['pluginId']
-    market_name = selector.removeprefix(PLUGIN + '@')
-    require(re.fullmatch(r'[A-Za-z0-9_-]+', market_name) and selector == PLUGIN + '@' + market_name,
-            'UPDATE_MARKETPLACE_UNSUPPORTED')
+def _local_catalog(run, market_name):
     markets = [item for item in run('marketplace', 'list')['marketplaces'] if item['name'] == market_name]
     require(len(markets) == 1, 'UPDATE_MARKETPLACE_UNSUPPORTED')
     market = markets[0]
@@ -419,6 +414,18 @@ def install(previous, version, target, manifest_sha, registry, folder, progress,
     data = json.loads(raw)
     matches = [item for item in data['plugins'] if item['name'] == PLUGIN]
     require(data['name'] == market_name and len(matches) == 1, 'UPDATE_MARKETPLACE_UNSUPPORTED')
+    return market, path, raw, data, matches
+
+
+def install(previous, version, target, manifest_sha, registry, folder, progress, *, run=cli):
+    active = installed(run('list'))
+    require(len(active) == 1 and active[0]['version'] == previous, 'UPDATE_INSTALLED_VERSION_CHANGED')
+    row = active[0]
+    selector = row['pluginId']
+    market_name = selector.removeprefix(PLUGIN + '@')
+    require(re.fullmatch(r'[A-Za-z0-9_-]+', market_name) and selector == PLUGIN + '@' + market_name,
+            'UPDATE_MARKETPLACE_UNSUPPORTED')
+    market, path, raw, data, matches = _local_catalog(run, market_name)
     codex_home = Path(os.environ.get('CODEX_HOME', str(Path.home() / '.codex')))
     market_source = market.get('marketplaceSource') or {}
     git_market = market_name == PUBLIC_MARKET and market_source.get('sourceType') == 'git'
@@ -604,26 +611,24 @@ class UpdateInstaller:
         target = value.get('version')
         if not isinstance(target, str) or not VERSION.fullmatch(target) or target == self.version:
             return False
-        if value.get('state') == 'INSTALLED_RELOAD_REQUIRED':
-            return True
-        return (_version(target) < _version(self.version)
-                and (value.get('state'), value.get('code')) ==
-                    ('INSTALL_UNKNOWN', 'UPDATE_INSTALL_READBACK_FAILED'))
+        # A newer running package cannot establish the outcome of an unknown write.
+        return value.get('state') == 'INSTALLED_RELOAD_REQUIRED'
 
     def _historical_update_result(self, value):
         target = value.get('version')
         superseded = self._superseded_receipt(value)
-        if ((not superseded and (value.get('state'), value.get('code')) not in UPDATE_HISTORY)
+        if ((not superseded and (value.get('state'), value.get('code')) not in RECONCILABLE_RECEIPTS)
                 or not isinstance(target, str) or not VERSION.fullmatch(target)):
             return value
         try:
             home = Path(os.environ.get('CODEX_HOME', str(Path.home() / '.codex')))
-            settings = tomllib.loads(read_market(home / 'config.toml')[0].decode())['plugins']
+            config = tomllib.loads(read_market(home / 'config.toml')[0].decode())
+            settings = config['plugins']
             selectors = [key for key, row in settings.items()
                          if SELECTOR.fullmatch(key) and row.get('enabled') is True]
             require(len(selectors) == 1, 'UPDATE_INSTALL_READBACK_FAILED')
             selector = selectors[0]
-            if superseded and value.get('plugin_id') is not None:
+            if value.get('plugin_id') is not None:
                 require(selector == value['plugin_id'], 'UPDATE_INSTALL_READBACK_FAILED')
             marketplace = SELECTOR.fullmatch(selector)[1]
             rows = self.run('list', '--marketplace', marketplace, timeout=12)
@@ -637,8 +642,40 @@ class UpdateInstaller:
                     'UPDATE_INSTALL_READBACK_FAILED')
             package = home / 'plugins/cache' / marketplace / PLUGIN / current
             manifest = sha256((package / 'package-manifest.json').read_bytes()).hexdigest()
+            running = Path(__file__).resolve().parent.parent
+            if current == target and value.get('manifest_sha256') is not None:
+                require(manifest == value['manifest_sha256'], 'UPDATE_INSTALL_READBACK_FAILED')
+            if value.get('code') in PREINSTALL_FAILURES and _version(current) > _version(target):
+                # This receipt describes an older download. Pin the running payload
+                # to the independently registered local source for this install.
+                market, catalog_path, _, _, matches = _local_catalog(self.run, marketplace)
+                market_root = catalog_path.parents[2]
+                require(market_root.is_absolute(), 'UPDATE_MARKETPLACE_CHANGED')
+                row = candidates[0]
+                for record in (market, row):
+                    if 'marketplaceSource' in record:
+                        require(record['marketplaceSource'] == {'sourceType': 'local', 'source': str(market_root)},
+                                'UPDATE_MARKETPLACE_CHANGED')
+                # The host also discovers a local catalog directly under HOME.
+                if 'marketplaceSource' not in market:
+                    require(market_root.is_relative_to(Path.home()), 'UPDATE_MARKETPLACE_CHANGED')
+                registration = config.get('marketplaces', {}).get(marketplace, {})
+                require(isinstance(registration, dict)
+                        and registration.get('source_type', 'local') == 'local'
+                        and registration.get('source', str(market_root)) == str(market_root),
+                        'UPDATE_MARKETPLACE_CHANGED')
+                entry = matches[0]['source']
+                require(isinstance(entry, dict) and entry.get('source') == 'local', 'UPDATE_MARKETPLACE_CHANGED')
+                relative = Path(entry['path'])
+                source = market_root / relative
+                require(not relative.is_absolute() and source.resolve() == source
+                        and source.is_relative_to(market_root) and source != package
+                        and row.get('source') == {'source': 'local', 'path': str(source)},
+                        'UPDATE_MARKETPLACE_CHANGED')
+                require(sha256(read_market(source / 'package-manifest.json')[0]).hexdigest() == manifest,
+                        'UPDATE_MANIFEST_MISMATCH')
             if current == self.version:
-                require(Path(__file__).resolve().parent.parent == package, 'UPDATE_INSTALL_READBACK_FAILED')
+                require(running == package, 'UPDATE_INSTALL_READBACK_FAILED')
                 state = 'LOADED'
             else:
                 # The running package may have been pruned after a host install.
@@ -647,6 +684,8 @@ class UpdateInstaller:
                 require(current == target and isinstance(revision, str) and OID.fullmatch(revision),
                         'UPDATE_INSTALL_READBACK_FAILED')
                 staged = read_optional(self.root / (target + '-' + revision) / 'verified.json') or {}
+                if value.get('code') in PREINSTALL_FAILURES:
+                    require(running == package.parent / self.version, 'UPDATE_INSTALL_READBACK_FAILED')
                 require(staged.get('manifest') == manifest, 'UPDATE_INSTALL_READBACK_FAILED')
                 state = 'INSTALLED_RELOAD_REQUIRED'
             self.readback(current, selector, manifest, rows)
@@ -737,7 +776,7 @@ class UpdateInstaller:
                     value = dict(value, state='INSTALLING')
         if value['state'] == 'INSTALLED_RELOAD_REQUIRED' and value.get('version') == self.version:
             return self._loaded_history(dict(value, state='LOADED'))
-        if (value.get('state'), value.get('code')) in UPDATE_HISTORY:
+        if (value.get('state'), value.get('code')) in RECONCILABLE_RECEIPTS:
             return self._historical_update_result(value)
         return value
 

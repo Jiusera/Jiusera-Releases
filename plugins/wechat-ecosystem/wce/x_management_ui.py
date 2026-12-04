@@ -701,31 +701,23 @@ window.OAXManagement = {
 SCRIPT += PUBLISH_SCRIPT
 
 SCRIPT += r'''
-function OAXOverviewCredits({scope,read,label}){
- const interval=5*60*1000, records=new Map();
+function OAXOverviewCredits({scope,openConsole,label}){
  const dock=document.querySelector('.wb-dock');
  const hex=/^[a-f0-9]{64}$/;
- let timeout=0,flight=null,accountLayout='',disposed=false;
+ let accountLayout='',disposed=false;
  let panel,accounts,details,detailTarget='',items=[];
  const pin=row=>row?.billing&&hex.test(row.binding_revision)&&hex.test(row.billing.selection)&&hex.test(row.billing.application_key)
    ?JSON.stringify([row.connection_id,row.binding_revision,row.billing.selection]):'';
- const eligible=row=>pin(row)&&row.state==='BOUND_IDLE'&&row.authorization?.state!=='REFRESH_UNKNOWN';
- const notes={
-   X_CREDITS_FREE_UNVERIFIED:'免费性未获确认 · 仅显示已有余额',
-   X_HTTP_401:'X 未接受当前授权（401）',X_HTTP_403:'X 拒绝读取此应用余额（403）',
-   X_HTTP_402:'X 当前限制额度读取（402）',X_HTTP_429:'X 限流，稍后自动再查（429）',
-   X_REAUTHORIZATION_REQUIRED:'当前授权不可用',X_REFRESH_RESULT_UNKNOWN:'续期结果待核',
-   X_BINDING_CHANGED:'绑定已变更，等待账号刷新',X_APPLICATION_CHANGED:'应用已变更，等待账号刷新',
-   TIMEOUT:'余额查询超时',TRANSPORT_ERROR:'网络暂不可用',HOST_TIMEOUT:'宿主读取超时',
-   RESPONSE_DECODE_ERROR:'X 响应暂不可读',X_CREDITS_RESPONSE_INVALID:'X 余额字段不完整'
- };
  function number(value){
    return new Intl.NumberFormat(document.documentElement.lang,{style:'currency',currency:'USD',
      currencyDisplay:'code',maximumFractionDigits:6}).format(value);
  }
  function node(tag){return document.createElement(tag);}
  function updateRow(item,row,shared){
-   const record=records.get(pin(row)), value=record?.value;
+   const sample=row.billing?.cached_balance;
+   const value=pin(row)&&sample?.application===row.billing.selection&&sample.binding_revision===row.binding_revision&&
+     sample.source==='X_API'&&sample.currency==='USD'&&Number.isFinite(sample.total_balance)&&sample.total_balance>=0&&
+     Number.isFinite(sample.checked_at)&&sample.checked_at>0&&sample.checked_at<=8640000000000?sample:null;
    const amount=value?number(value.total_balance):'—';
    const button=item.firstElementChild;
    OAUI.raw(button.querySelector('[data-credit-value]'),amount);
@@ -743,10 +735,8 @@ function OAXOverviewCredits({scope,read,label}){
      OAUI.raw(date,'');
    }
    const hint=!row.billing&&row.own_application==='UNCONFIGURED'?'共享应用 · 余额不可见':
-     (notes[record?.error]||(record?.error?'余额暂不可读':
-       !eligible(row)?(row.authorization?.state==='REFRESH_UNKNOWN'?'续期结果待核':'当前授权不可用'):
-       !value?(record?.busy?'正在读取余额…':'尚未取得余额'):''));
-   const suffix=[hint?OAUI.format(hint):'',shared?OAUI.format('同一应用 · 共用额度'):'',
+     '免费性未获确认 · 仅显示已有余额';
+   const suffix=[OAUI.format(hint),shared?OAUI.format('同一应用 · 共用额度'):'',
                  value?.prepaid_balance<0?OAUI.format('预付余额 {0}',[number(value.prepaid_balance)]):''];
    OAUI.raw(details.querySelector('[data-credit-note]'),suffix.filter(Boolean).join(' · '));
  }
@@ -756,8 +746,16 @@ function OAXOverviewCredits({scope,read,label}){
      const title=node('span');title.id='xCreditsOverviewTitle';OAUI.set(title,'X API 余额');
      accounts=node('ul');accounts.id='xCreditsAccounts';
      details=node('dialog');details.id='xCreditDetails';details.setAttribute('aria-labelledby','xCreditDetailsTitle');
-     details.innerHTML='<h2 id="xCreditDetailsTitle"></h2><p data-credit-value></p><time></time><p data-credit-note></p><form method="dialog"><button type="submit"></button></form>';
-     OAUI.set(details.querySelector('button'),'关闭');panel.append(title,accounts,details);
+     details.innerHTML='<h2 id="xCreditDetailsTitle"></h2><p data-credit-value></p><time></time><p data-credit-note></p><p data-credit-link-error role="status"></p><button type="button" data-credit-console></button><form method="dialog"><button type="submit"></button></form>';
+     const consoleButton=details.querySelector('[data-credit-console]');
+     OAUI.set(consoleButton,'打开 X 开发者控制台');
+     consoleButton.onclick=event=>{
+       if(!event.isTrusted)return;
+       const status=details.querySelector('[data-credit-link-error]');
+       OAUI.raw(status,'');
+       void openConsole().catch(()=>OAUI.set(status,'当前宿主无法打开控制台。'));
+     };
+     OAUI.set(details.querySelector('button[type=submit]'),'关闭');panel.append(title,accounts,details);
    }
    if(!panel.isConnected)dock.prepend(panel);
    const layout=JSON.stringify(rows.map(row=>[row.connection_id,label(row)]));
@@ -769,82 +767,27 @@ function OAXOverviewCredits({scope,read,label}){
        item.dataset.creditConnection=row.connection_id;
        OAUI.raw(title,label(row));
        value.dataset.creditValue='';button.type='button';button.setAttribute('aria-haspopup','dialog');
-       button.onclick=()=>{detailTarget=row.connection_id;details.showModal();sync();};
+       button.onclick=()=>{detailTarget=row.connection_id;OAUI.raw(details.querySelector('[data-credit-link-error]'),'');details.showModal();sync();};
        button.append(title,value);item.append(button);return item;
      });
      accounts.replaceChildren(...items);
    }
    rows.forEach((row,index)=>updateRow(items[index],row,grouped(row)));
  }
- function rememberFailure(record,code,retryAt){
-   record.error=code;
-   record.failures+=1;
-   const now=Date.now();
-   if(code==='X_BINDING_CHANGED'||code==='X_APPLICATION_CHANGED'||code==='X_CONNECTION_NOT_FOUND'){
-     record.value=null;record.due=Infinity;return;
-   }
-   if(code==='X_CREDITS_FREE_UNVERIFIED'){record.due=now+interval;return;}
-   const restricted=/^X_HTTP_40[123]$/.test(code);
-   const delay=restricted?3*interval:interval*2**Math.min(record.failures-1,3);
-   record.due=Math.max(now+delay,Number.isSafeInteger(retryAt)?retryAt*1000:0);
- }
- async function fetchBalance(row,record,key){
-   try{
-     const result=await read('BILLING',{connection_id:row.connection_id,expected_application:row.billing.selection,
-       binding_revision:row.binding_revision});
-     if(disposed||records.get(key)!==record)return;
-     if(result.connection_id!==row.connection_id||result.binding_revision!==row.binding_revision||
-         result.application!==row.billing.selection)throw new Error('X_BINDING_CHANGED');
-     if(result.state==='RATE_LIMITED'){rememberFailure(record,'X_HTTP_429',result.retry_at);return;}
-     if(result.state==='UNAVAILABLE'){rememberFailure(record,result.reason||'TRANSPORT_ERROR');return;}
-     if(result.state!=='AVAILABLE'||result.source!=='X_API'||result.currency!=='USD'||
-        !Number.isFinite(result.total_balance)||result.total_balance<0||!Number.isFinite(result.prepaid_balance)||
-        !Number.isFinite(result.checked_at)||result.checked_at<=0||result.checked_at>8640000000000)
-       throw new Error('X_CREDITS_RESPONSE_INVALID');
-     record.value=result;
-     record.error='';record.failures=0;record.due=Date.now()+interval;
-   }catch(error){
-     if(!disposed&&records.get(key)===record)rememberFailure(record,error.message);
-   }finally{
-     record.busy=false;flight=null;sync();
-   }
- }
  function sync(){
-   clearTimeout(timeout);
    if(disposed)return;
    const active=scope();
-   const known=new Set(active.rows.map(pin).filter(Boolean));
-   for(const key of records.keys())if(!known.has(key))records.delete(key);
    if(!active.overview||!active.rows.length){if(details?.open)details.close();panel?.remove();return;}
-   if(document.hidden)return;
    const groups=new Map();
    for(const row of active.rows){
      const app=row.billing?.application_key;
      if(hex.test(app))groups.set(app,(groups.get(app)||0)+1);
    }
    const grouped=row=>groups.get(row.billing?.application_key)>1;
-   let next=null;
-   for(const row of active.rows){
-     if(!eligible(row))continue;
-     const key=pin(row);
-     if(!records.has(key))records.set(key,{value:null,error:'',failures:0,due:0,busy:false});
-     const record=records.get(key);
-     if(!next||record.due<next.record.due)next={key,row,record};
-   }
-   const begin=!flight&&next&&next.record.due<=Date.now();
-   if(begin){flight=next.key;next.record.busy=true;}
    paintOverview(active.rows,grouped);
-   if(begin)void fetchBalance(next.row,next.record,next.key);
-   else if(!flight&&next&&Number.isFinite(next.record.due)){
-     timeout=setTimeout(sync,Math.min(2**31-1,Math.max(1,next.record.due-Date.now())));
-   }
  }
- document.addEventListener('visibilitychange',sync);
- addEventListener('pageshow',sync);
  return {sync,dispose(){
-   disposed=true;clearTimeout(timeout);records.clear();panel?.remove();
-   document.removeEventListener('visibilitychange',sync);
-   removeEventListener('pageshow',sync);
+   disposed=true;if(details?.open)details.close();panel?.remove();
  }};
 }
 '''

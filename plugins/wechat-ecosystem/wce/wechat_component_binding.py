@@ -715,6 +715,8 @@ class ComponentBinding:
                     return {'status': 'REAUTH_TARGET_UNAVAILABLE' if connection_id else 'WORKSPACE_PROOF_NOT_CONFIGURED'}
                 proof = None if begin else self.proof.read()
                 if not begin and proof is None:
+                    if self._load_flow() is not None or self._cache(include_removed=True) is not None or self._removals():
+                        return {'status': 'WORKSPACE_PROOF_RECOVERY_REQUIRED'}
                     return {'status': 'WORKSPACE_PROOF_NOT_CONFIGURED'}
                 # Keep a single workspace proof and original request across windows
                 # and across native MCP processes.
@@ -743,7 +745,7 @@ class ComponentBinding:
                     return self._action(operation, proof, target, connection_id, first_direct)
             except WCEError as error:
                 if error.code in {'WECHAT_COMPONENT_SERVICE_UNAVAILABLE', 'WECHAT_WORKSPACE_KEYCHAIN_UNAVAILABLE',
-                                  'WECHAT_WORKSPACE_PROOF_INVALID', 'WORKSPACE_LOCAL_STATE_UNAVAILABLE'}:
+                                  'WECHAT_WORKSPACE_RUNTIME_UNAVAILABLE', 'WECHAT_WORKSPACE_PROOF_INVALID', 'WORKSPACE_LOCAL_STATE_UNAVAILABLE'}:
                     return {'status': error.code}
                 raise
 

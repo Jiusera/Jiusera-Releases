@@ -198,7 +198,7 @@ function OAXNativePublish(tool,current,openLink,ui){
     error.message==='X_REFRESH_RESULT_UNKNOWN'?'本号续期结果待核。请到本号设置点「重新授权原应用」，完成后按原请求查回。':
     error.message==='X_REFRESH_NOT_SENT'?'本号续期请求未送达。这次发帖尚未提交，可沿原任务再次操作。':
     error.message==='X_HTTP_429'?'X 限流。请稍后用原任务查询或继续。':
-    error.message==='X_REAUTHORIZATION_REQUIRED'?'X 原授权不可用。原任务仍可查询。': '未能确认 · '+(/^[A-Z][A-Z0-9_]{2,76}$/.test(error.message)?error.message:'请查询原请求');
+    error.message==='X_REAUTHORIZATION_REQUIRED'?'X 原授权不可用。请重新授权原应用，再沿原任务继续。': '未能确认 · '+(/^[A-Z][A-Z0-9_]{2,76}$/.test(error.message)?error.message:'请查询原请求');
   }finally{if(live()){busy=false;controls();}}
  }
  post.oninput=media.oninput=()=>{if(!busy)resetProbe();};

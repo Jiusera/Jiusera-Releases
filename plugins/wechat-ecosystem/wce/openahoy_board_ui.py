@@ -591,7 +591,7 @@ function OAOpenAhoyBoard({ui,decorate,avatar,manage,reload,openLink,checkService
  }
  function status(row){
    if(row.platform_id==='douyin')return '本机已绑定抖音身份';
-   if(row.authorization?.state==='REFRESH_DUE')return '已绑定，下次使用时自动续期';
+   if(row.authorization?.state==='REFRESH_DUE')return '已绑定，获准发帖时自动续期';
    if(row.authorization?.state==='REFRESHING')return '已绑定，正在续期';
    if(row.authorization?.state==='REFRESH_UNKNOWN')return '续期结果待核，原绑定和回执仍保留';
    if(row.authorization?.state==='ACTION_REQUIRED'||row.error==='XHS_LOGIN_REQUIRED')return '需要重新授权';

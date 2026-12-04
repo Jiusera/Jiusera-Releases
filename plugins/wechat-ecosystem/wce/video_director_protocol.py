@@ -1,6 +1,6 @@
 """Native Codex and MCP App entry points for the project-local director desk."""
 from copy import deepcopy
-from functools import lru_cache, partial
+from functools import cached_property, lru_cache, partial
 import json
 from pathlib import Path
 import tempfile
@@ -11,9 +11,7 @@ from .own_contracts import SPECS as ARTICLE_SPECS
 from .tools import schema
 from .video_director_look import look_schema
 from .video_director import Director, WORK_FIELDS, canvas_state, lookup, primary_reference_index, require, work_view
-from . import video_director_delivery as delivery
 from . import character_library as characters
-from . import asset_image_library as asset_images
 from . import gallery_cache
 from . import studio_showcase, stage_assets, asset_trial, music_presets, source_library
 from .video_director_media import (CATALOG, IMAGE_CHUNK, IMAGE_ROLES, compute_request, import_image_chunk, models, preview_image,
@@ -247,12 +245,21 @@ class DirectorRouter:
         self.jobs = inner.video_jobs
         self.director = Director(self.jobs.projects)
         self.characters = characters.CharacterLibrary(self.director)
-        self.stage = stage_assets.StageLibrary(self.director)
         from .video_vidmuse_panel import VidMusePanel
         self.vidmuse_panel = VidMusePanel(self)
-        self.trial = asset_trial.AssetTrial(self)
         self.registry = self.director.projects.registry
-        self.gallery = gallery_cache.Gallery(self)
+
+    @cached_property
+    def stage(self):
+        return stage_assets.StageLibrary(self.director)
+
+    @cached_property
+    def trial(self):
+        return asset_trial.AssetTrial(self)
+
+    @cached_property
+    def gallery(self):
+        return gallery_cache.Gallery(self)
 
     def __getattr__(self, name):
         return getattr(self.inner, name)
@@ -334,8 +341,10 @@ class DirectorRouter:
         if command in gallery_cache.ACTIONS:
             return self.gallery.call(command, args)
         if command == 'asset_image_library':
+            from . import asset_image_library as asset_images
             return asset_images.catalog(self.director)
         if command in {'asset_image_original', 'asset_image_thumbnail'}:
+            from . import asset_image_library as asset_images
             return asset_images.original(self.director, args, thumbnail=command.endswith('thumbnail'))
         if command == 'character_library':
             return self.characters.list()
@@ -370,6 +379,7 @@ class DirectorRouter:
         if command == 'projects':
             return {'projects': self.director.registered()}
         if command == 'overview':
+            from . import video_director_delivery as delivery
             project = args['project_id']
             work_id = args.get('work_id')
             inbox = delivery.inbox_id(project)
@@ -434,6 +444,7 @@ class DirectorRouter:
             except OSError:
                 raise WCEError('DIRECTOR_IMAGE_IMPORT_UNAVAILABLE') from None
         if command in ('deliveries', 'poll_delivery', 'work_video_chunk', 'canvas_video_chunk', 'canvas_video_frame', 'canvas_video_frames'):
+            from . import video_director_delivery as delivery
             project = args['project_id']
             root, pin = self.director.project(project)
             state = self.director.load(project, self.director.storage(root, pin))

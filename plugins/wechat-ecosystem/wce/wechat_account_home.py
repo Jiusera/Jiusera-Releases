@@ -655,14 +655,16 @@ function OAWechatAccountHome(tool,readAnalytics,readAudience,go,openPublished,bi
    else if(state==='DELAYED')notes.add(ui.format('部分日统计尚未就绪，微信建议次日 08:00 后查看。'));
    else if(state==='UPSTREAM_FAILED')notes.add(ui.format('部分统计暂时无法读取。'));
  }
- async function managedStatistics(row,isCurrent,dates){
+ async function managedStatistics(row,isCurrent,dates,refresh){
    const grant=row.component_grant;
    if(grant?.state!=='ACTIVE'){
      manageAudience({reason:'WORKSPACE_ACCESS_DENIED'});received('wxHomeStatsState','部分统计接口权限不足。');return;
    }
    const key=JSON.stringify([tuple(row),dates[0],dates.at(-1)]);
    let {content,fan}=managedSnapshots.get(key)||{};
-   let readingContent=true,readingFan=true,grantChanged=false;
+   const now=Date.now();
+   const revisit=part=>!refresh&&now-(part?.checkedAt||0)<60000;
+   let readingContent=!revisit(content),readingFan=!revisit(fan),grantChanged=false;
    const notices=new Set(),empty=dates.map(date=>({date}));
    function paint(){
      const notes=new Set([...(fan?.notes||[]),...notices]);
@@ -695,34 +697,48 @@ function OAWechatAccountHome(tool,readAnalytics,readAudience,go,openPublished,bi
        const value=reply?.structuredContent;
        if(!reply?.isError&&value?.state==='OBSERVED'&&value.connection_id===row.connection_id&&
           value.grant_generation===grant.generation)return value;
-       if(value?.state==='OBSERVED'||value?.state==='GRANT_CHANGED')return {state:'GRANT_CHANGED'};
+       if(value?.state==='OBSERVED'||['GRANT_CHANGED','WORKSPACE_AUTH_REQUIRED'].includes(value?.state))
+         return {state:'GRANT_CHANGED'};
        return {state:wechatStatisticsFailure(value)};
      }catch(_){return {state:'WECHAT_READ_UNAVAILABLE'};}
    };
    async function readContent(){
+     if(!readingContent)return content.daily;
      const result=grant.permissions?.includes(7)?await observe('article_account_summary',rangeFor(dates)):{state:'WORKSPACE_ACCESS_DENIED'};
      if(!isCurrent()||grantChanged)return;
      if(result.state==='GRANT_CHANGED'){revoke();return;}
      readingContent=false;
+     if(result.state==='WORKSPACE_ACCESS_DENIED'){content=null;save();}
      const valid=result.state==='OBSERVED'&&Array.isArray(result.items)&&
        result.items.every(item=>item.date>=dates[0]&&item.date<=dates.at(-1));
      if(!valid)notices.add(ui.format(result.state==='OBSERVED'?'微信回报的日期区间不一致。':wechatStatisticsMessage(result.state)));
      else if(result.delayed===true)addStatus(notices,{state:'DELAYED'});
      else{
-       content={daily:verifiedRows(dates,result.items,contentFields),stamp:isCount(result.fetched_at)?result.fetched_at:0};
+       content={checkedAt:Date.now(),daily:verifiedRows(dates,result.items,contentFields),stamp:isCount(result.fetched_at)?result.fetched_at:0};
        save();
      }
      paint();
      return content?.daily;
    }
    async function readFans(){
+     if(!readingFan)return;
      const notes=new Set(),rows={readers:[],cumulative_followers:[]};
-     let stamp=0,audienceAt=-1,shownTodo=false,hasCoverage=false,audience=fan?.audience;
+     let stamp=0,audienceAt=-1,shownTodo=false,hasCoverage=false,audience=fan?.audience,checkComplete=true,routeUnavailable=false;
      for(const windows of readWindows(dates)){
        const result=await observe('overview',rangeFor(windows.current));
        if(!isCurrent()||grantChanged)return;
        if(result.state==='GRANT_CHANGED'){revoke();return;}
-       if(result.state!=='OBSERVED'){notes.add(ui.format(wechatStatisticsMessage(result.state)));continue;}
+       if(result.state!=='OBSERVED'){
+         notes.add(ui.format(wechatStatisticsMessage(result.state)));checkComplete=false;
+         routeUnavailable=result.state==='READ_UNAVAILABLE';
+         if(result.state==='WORKSPACE_ACCESS_DENIED'){
+           fan=audience=null;get('wxHomeAudience').removeAttribute('data-observed');
+           manageAudience({reason:result.state});save();
+           readingFan=false;notices.add(ui.format(wechatStatisticsMessage(result.state)));paint();return;
+         }
+         if(routeUnavailable)break;
+         continue;
+       }
        if(!shownTodo){
          const pendingButtons=[];
          for(const [key,view,label] of [['ordinary','publish','普通发表待查'],['broadcast','publish','群发待查'],
@@ -745,9 +761,10 @@ function OAWechatAccountHome(tool,readAnalytics,readAudience,go,openPublished,bi
        }
        for(const [key,window] of Object.entries(windows)){
          const report=result.comparison?.[key];
-         if(!matchesRange(report?.requested,rangeFor(window))){notes.add(ui.format('微信回报的日期区间不一致。'));continue;}
+         if(!matchesRange(report?.requested,rangeFor(window))){checkComplete=false;notes.add(ui.format('微信回报的日期区间不一致。'));continue;}
          for(const type of Object.keys(rows)){
            const feed=report[type];addStatus(notes,feed);
+           if(feed?.state!=='OBSERVED')checkComplete=false;
            if(!['OBSERVED','PARTIAL'].includes(feed?.state)||!Array.isArray(feed.items)||!Array.isArray(feed.days))continue;
            hasCoverage=true;
            const confirmed=new Set(feed.days.filter(day=>day.state==='OBSERVED'&&window.includes(day.requested_date)).map(day=>day.requested_date));
@@ -756,7 +773,7 @@ function OAWechatAccountHome(tool,readAnalytics,readAudience,go,openPublished,bi
          }
        }
      }
-     if(audienceAt<0){
+     if(audienceAt<0&&!routeUnavailable){
        try{
          const value=await readAudience(row,false);
          if(!isCurrent()||grantChanged)return;
@@ -767,7 +784,7 @@ function OAWechatAccountHome(tool,readAnalytics,readAudience,go,openPublished,bi
      }
      readingFan=false;
      if(hasCoverage){
-       fan={cumulative:verifiedRows(dates,rows.cumulative_followers,['cumulative_users']),
+       fan={checkedAt:checkComplete?Date.now():0,cumulative:verifiedRows(dates,rows.cumulative_followers,['cumulative_users']),
          followers:verifiedRows(dates,rows.readers,['new_users','cancelled_users'],true),stamp,notes,audience};
        save();
      }else{
@@ -784,7 +801,7 @@ function OAWechatAccountHome(tool,readAnalytics,readAudience,go,openPublished,bi
    get('wxHomeStats').hidden=!direct(row);
    received('wxHomeRange','北京时间 {0}',dates[0]+' – '+dates.at(-1));
    received('wxHomeStatsState','正在读取本号统计…');
-   if(!direct(row))return managedStatistics(row,isCurrent,dates);
+   if(!direct(row))return managedStatistics(row,isCurrent,dates,refresh);
    try{
      const result=await readAnalytics({connection_id:row.connection_id,days:HOME_DAYS,refresh,summary_only:true,
        ...(row.binding_revision?{binding_revision:row.binding_revision}:{})});
@@ -805,6 +822,8 @@ function OAWechatAccountHome(tool,readAnalytics,readAudience,go,openPublished,bi
    }catch(_){if(isCurrent())received('wxHomeStatsState','统计暂时无法读取。');}
  }
  async function releases(row,isCurrent){
+   const scope=tuple(row);
+   const articleStillVisible=()=>identity===scope&&!section.hidden;
    const grant=row.component_grant;
    const managed=grant?.state==='ACTIVE'&&grant.permissions?.includes(7);
    if(!managed&&!direct(row)){received('wxHomeRecentState','本号未获得已发表读取权限。');return;}
@@ -814,6 +833,14 @@ function OAWechatAccountHome(tool,readAnalytics,readAudience,go,openPublished,bi
        {action:'list_published',connection_id:row.connection_id,offset:0,...(managed?{}:{count:5})});
      if(!isCurrent())return;
      const value=reply?.structuredContent;
+     if(managed&&(value?.state==='GRANT_CHANGED'||value?.state==='WORKSPACE_AUTH_REQUIRED'||
+         value?.state==='WORKSPACE_ACCESS_DENIED'||[401,403].includes(value?.http_status)||
+         value?.state==='OBSERVED'&&(value.connection_id!==row.connection_id||value.grant_generation!==grant.generation))){
+       slides=[];carousel.hidden=true;clearTimeout(rotation);
+       hotList.replaceChildren();hotDetails.hidden=hotButton.hidden=true;moreHot.hidden=true;
+       received('wxHomePopularState','');received('wxHomeSlideAnnouncement','');
+       received('wxHomeRecentState','本号未获得已发表读取权限。');return;
+     }
      if(reply?.isError||!Array.isArray(value?.items)||value.error_code!==undefined||
        managed&&(value.state!=='OBSERVED'||value.connection_id!==row.connection_id||value.grant_generation!==grant.generation))throw Error('load');
      const items=value.items.filter(group=>wechatPublishedArticleId(group.article_id));
@@ -823,8 +850,8 @@ function OAWechatAccountHome(tool,readAnalytics,readAudience,go,openPublished,bi
        return (Array.isArray(entries)?entries:[]).flatMap((entry,index)=>{
          if(typeof entry?.title!=='string'||!entry.title.trim()||entry.deleted||entry.is_deleted)return [];
          const url=wechatPublishedURL(entry.url);
-         const detail=()=>{if(isCurrent())openPublished(group.article_id,index,managed);};
-         const open=()=>{if(isCurrent()){if(url)void openLink(url).catch(detail);else detail();}};
+         const detail=()=>{if(articleStillVisible())openPublished(group.article_id,index,managed);};
+         const open=()=>{if(articleStillVisible()){if(url)void openLink(url).catch(detail);else detail();}};
          return [{entry,url,open,index,stamp:group.published_at||group.update_time,publishedAt:group.published_at}];
        });
      });
@@ -968,7 +995,7 @@ function OAWechatAccountHome(tool,readAnalytics,readAudience,go,openPublished,bi
    if(!current)return;
    const row=current,issued=++epoch,id=identity;
    const isCurrent=()=>epoch===issued&&identity===id&&!section.hidden;
-   reset();get('wxHomeRefresh').disabled=true;
+   get('wxHomeRefresh').disabled=true;
    if(direct(row))refreshAudience(refresh);
    void Promise.allSettled([releases(row,isCurrent),statistics(row,isCurrent,refresh)]).then(([published,analytics])=>{
      if(!isCurrent())return;

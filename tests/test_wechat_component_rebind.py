@@ -191,6 +191,7 @@ class Rebind(unittest.TestCase):
     def test_missing_on_previously_used_workspace_never_rotates(self):
         self.proof.read.reset_mock()
         self.proof.read.return_value = None
+        self.assertEqual(self.act('STATUS',CA)['status'],'WORKSPACE_PROOF_RECOVERY_REQUIRED')
         self.assertEqual(self.act('BEGIN',CA)['status'],'WORKSPACE_PROOF_RECOVERY_REQUIRED')
         self.assertEqual(self.act('BEGIN')['status'],'WORKSPACE_PROOF_RECOVERY_REQUIRED')
         self.assertFalse(self.transport.log)

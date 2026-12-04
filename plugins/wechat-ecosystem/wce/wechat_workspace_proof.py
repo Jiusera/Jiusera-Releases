@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import sys
 
 from .contracts import WCEError
 from .own_bootstrap_security import path_check
@@ -57,6 +58,25 @@ def prepare_local_workspace(registry):
         write(registry, {'schema': 2, 'owner_digest': digest(owner), 'connections': {}, 'entries': {}}, parent)
 
 
+def remember_runtime(registry):
+    """Prefer the same Homebrew minor after a successful noninteractive proof read."""
+    from .own_connection_policy import registry_path
+
+    if registry != registry_path():
+        return
+    minor = f'{sys.version_info.major}.{sys.version_info.minor}'
+    try:
+        if not os.path.samefile(sys.executable, '/opt/homebrew/bin/python' + minor):
+            return
+        path = registry.parent / 'wechat-python-minor'
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, 'w', encoding='ascii') as marker:
+            marker.write(minor + '\n')
+    except OSError:
+        # A saved preference or a read-only workspace must not block an authorized read.
+        pass
+
+
 class WorkspaceProof:
     def __init__(self, registry, backend=None):
         self.registry = Path(registry).absolute()
@@ -65,6 +85,8 @@ class WorkspaceProof:
 
     def read(self, *, create=False):
         if self.backend is None:
+            if os.environ.get('JIUSERA_WECHAT_RUNTIME_MISSING') == '1':
+                raise WCEError('WECHAT_WORKSPACE_RUNTIME_UNAVAILABLE')
             # The existing workspace is required. A read never initializes a registry.
             path_check(self.registry.parent, True)
             path_check(self.registry)
@@ -83,6 +105,8 @@ class WorkspaceProof:
                     return None
                 if not valid_proof(proof.reveal_for_adapter()):
                     raise WCEError('WECHAT_WORKSPACE_PROOF_INVALID')
+                if self.backend is None:
+                    remember_runtime(self.registry)
                 return proof
         except WCEError as error:
             if error.code == 'WECHAT_WORKSPACE_PROOF_INVALID':

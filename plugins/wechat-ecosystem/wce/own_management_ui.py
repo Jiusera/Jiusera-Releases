@@ -304,7 +304,7 @@ def native_page_body(logo, platform_settings, *, x_home_html="", capability_html
 <div class="oa-account-secondary-actions"><button id="xWorkspaceHome" type="button" hidden>返回账号主页</button><button id="capabilityOpenCurrent" type="button" hidden>能力检测</button><button id="xRelationsOpen" type="button" hidden>关系管理</button><button id="xBlueSearchOpen" type="button" hidden>找蓝标账号</button></div><button id="refresh" aria-label="刷新账号" title="刷新账号">'''+icon('refresh')+'''<span>刷新</span></button><button id="showAdd" class="primary" aria-label="绑定账号">'''+icon('plus')+'''<span>绑定账号</span></button></div></header>
 <div id="wechatAccountPicker" hidden>
 <div class="wx-rail-tools">
-<button id="wechatAllAccountsBack" type="button" aria-label="全部公众号" title="全部公众号" aria-controls="wechatAllHome">'''+platform_label('wechat_official_account', '公众号')+'''</button>
+<button id="wechatAllAccountsBack" type="button" aria-label="全部公众号" title="全部公众号" aria-controls="wechatAllHome">'''+platform_label('wechat_official_account', '公众号', shared_sources=True)+'''</button>
 <button id="wechatRailToggle" type="button" aria-label="展开公众号列表" title="展开公众号列表" aria-expanded="false" aria-controls="accountPanel" hidden>'''+icon('arrow')+'''</button>
 </div>
 </div>
@@ -312,7 +312,7 @@ def native_page_body(logo, platform_settings, *, x_home_html="", capability_html
  <div class="oa-account-rail-tools">
   <div class="oa-account-rail-name" id="platformAccountRailName"></div>
   <button class="oa-account-rail-name" id="xPlatformOverviewBack" type="button" aria-label="X 平台总览"
-    title="X 平台总览" aria-controls="xOverview" hidden>'''+platform_label('x', 'X')+'''<span class="oa-x-overview-return">总览</span></button>
+    title="X 平台总览" aria-controls="xOverview" hidden>'''+platform_label('x', 'X', shared_sources=True)+'''<span class="oa-x-overview-return">总览</span></button>
   <button id="platformAccountRailToggle" class="oa-account-rail-toggle" type="button" aria-label="展开账号列表"
     aria-expanded="false" aria-controls="accountPanel" hidden>'''+icon('arrow')+'''</button>
  </div>

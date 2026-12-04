@@ -350,6 +350,8 @@ window.OASoftwareUpdates={mount(rpc,installed){
    CONNECTION_BUSY:'{0} 的一次升级曾停在业务占用检查。',
    CONNECTION_START_PENDING:'{0} 的一次升级曾停在业务占用检查。',
    UPDATE_ACTIVITY_UNVERIFIED:'{0} 的一次升级曾因无法确认后台状态而停止。',
+   UPDATE_CHECK_UNAVAILABLE:'{0} 当时未能检查更新，原失败记录已保留。',
+   UPDATE_ASSET_HASH_MISMATCH:'{0} 当时下载的文件校验失败，原失败记录已保留。',
    UPDATE_PREVIOUS_INSTALL_RECEIPT:'已保留 {0} 的原安装回执。',
    UPDATE_INSTALL_READBACK_FAILED:'已保留 {0} 当时未核实的安装结果。',
    UPDATE_OLD_CACHE_RETENTION_FAILED:'已保留 {0} 当时的缓存保全失败记录。'
@@ -413,7 +415,6 @@ window.OASoftwareUpdates={mount(rpc,installed){
    try{localStorage.removeItem(discoveryKey);}catch(_){}
    sayJob('稳定版已有变化。请重新检查更新。',job);
   }else if(job==='FAILED'&&code==='UPDATE_CHECK_UNAVAILABLE'){
-   checkUnavailable('RELEASE_CHANNEL_UNAVAILABLE');
    sayJob('暂时无法核对安装目标。可重新检查更新。',job);
   }else if(job==='FAILED'&&failedPhase){
    sayJob('升级停在「{0}」。',job,ui.message(failedPhase));

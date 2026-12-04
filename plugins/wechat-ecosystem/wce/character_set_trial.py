@@ -8,7 +8,6 @@ import secrets
 from threading import Lock, Timer
 import time
 
-from .character_library import ID as VERSION_ID, form_of
 from .contracts import WCEError
 from .own_bootstrap_security import path_check
 from .own_connection_policy import atomic_write, locked, read_optional
@@ -16,6 +15,7 @@ from .own_connection_policy import atomic_write, locked, read_optional
 APP_TOOL = 'wce.ui.characters.dry_run'
 MODEL_TOOL = 'own.characters.dry_run'
 ID = {'type': 'string', 'pattern': '^[a-f0-9]{32}$'}
+VERSION_ID = {'type': 'string', 'pattern': '^[a-z0-9][a-z0-9._-]{0,79}$', 'maxLength': 80}
 SHA = {'type': 'string', 'pattern': '^[a-f0-9]{64}$'}
 STAGES = ('核对身份与基准图', '检查视角与表情槽位', '检查体态、服装与配饰槽位')
 TERMINAL = frozenset({'COMPLETED', 'CANCELLED', 'DECLINED', 'EXPIRED', 'REFERENCE_CHANGED',
@@ -82,6 +82,7 @@ class CharacterSetTrial:
             raise WCEError('DIRECTOR_PROJECT_NOT_REGISTERED')
         thumbnail = self.characters.media({'action': 'character_thumbnail', 'project_id': project_id,
                                            'version_id': version_id, 'sha256': digest})
+        from .character_library import form_of
         form = form_of(row)
         return {'project_id': project_id, 'project_name': project['name'],
                 'character_id': row['character']['id'], 'character_name': row['character']['name'],
