@@ -1,12 +1,13 @@
 """Presentation for the embedded Jiusera work surfaces."""
 
 from .own_branding import _PACKAGE, jiusera_header, l_unify_symbol, openahoy_symbol
-from .home_overview import ACTIVITY, introductory_cards
+from .home_overview import introductory_cards
 
 
 def trend_resource(suffix):
     return '\n'.join((_PACKAGE / 'assets' / 'management' / (name + '.' + suffix)).read_text(encoding='utf-8')
-                     for name in ('workbench-trend', 'workbench-home', 'workbench-overview'))
+                     for name in ('workbench-trend', 'workbench-home', 'workbench-overview')
+                     + (('workbench-showcase',) if suffix == 'css' else ()))
 
 
 def relief_style():
@@ -29,7 +30,7 @@ def chrome(icon):
         ) + '</div>' for platform, actions in account_actions.items()
     )
     side_icons = ''.join(f'<span data-side-icon="{key}" aria-hidden="true">{icon(key)}</span>'
-                         for key in ('refresh', 'settings', 'arrow', 'audio', 'accounts'))
+                         for key in ('refresh', 'settings', 'arrow', 'audio', 'accounts', 'analytics'))
     openahoy_logo = (_PACKAGE / 'assets/openahoy-v1/openahoy-horizontal-color.svg').read_text(encoding='utf-8')
     # Center the visible OpenAhoy artwork within its SVG canvas.
     openahoy_logo = (openahoy_logo.partition('?>')[2].strip()
@@ -67,7 +68,7 @@ def chrome(icon):
  </div>
 <div class="wb-dock-wrap">
  <nav class="wb-dock" aria-label="Jiusera 工作台导航">
-  <button class="wb-person" data-wb-route="profile" type="button" aria-label="个人资料" title="个人资料">'''+icon('person')+'''</button>
+  <button class="wb-person" data-wb-route="profile" type="button" aria-label="Jiusera 账号" title="Jiusera 账号">'''+icon('person')+'''<img alt="" hidden></button>
   <nav id="openAhoyAccountTools" aria-label="本号运营工具" hidden>'''+account_tools+'''</nav>
  <div class="wb-dock-entries" id="wbDockEntries">
   <button class="wb-dock-brand" data-wb-route="published" type="button" aria-label="Jiusera 作品首页" title="Jiusera 作品首页">'''+jiusera_header(trim=True)+'''</button>
@@ -123,7 +124,8 @@ def chrome(icon):
 </div>'''
 
 
-SURFACES = '''
+def surfaces(icon):
+    return '''
 <section id="wbStartup" aria-label="Jiusera">
  <div class="wb-startup-center">
   <h1 id="wbStartupTitle">Jiusera</h1>
@@ -133,49 +135,47 @@ SURFACES = '''
 <section id="wbPublished" aria-labelledby="wbPublishedTitle" hidden>
  <div class="jh jho">
   <h1 id="wbPublishedTitle" class="jh-screenreader" tabindex="-1">Jiusera 首页</h1>
-  '''+introductory_cards()+'''
-  <div class="jho-second">
-   '''+ACTIVITY+'''
-   <section class="jho-panel jho-stats" aria-labelledby="wbHomeStatsTitle">
-    <header class="jho-section-head">
-     <div><h2 id="wbHomeStatsTitle">内容数据</h2><p id="wbHomeStatsRange" class="jho-note">近 7 天</p></div>
-     <button id="wbPublishedRefresh" type="button" disabled>读取统计</button>
-    </header>
-    <div id="wbOverview" class="jh-strip">
-     <div class="jh-scope">
-      <div id="wbPlatformCoverage" class="jh-platforms" aria-label="筛选平台"></div>
-      <select id="wbPublishedPlatform" aria-label="筛选平台" hidden></select>
-      <select id="wbPublishedAccount" aria-label="筛选账号" hidden></select>
-      <span id="wbCoverage" class="jh-screenreader" role="status"></span>
-     </div>
-     <button id="wbClearScope" type="button" hidden>全部账号</button>
+  '''+introductory_cards(icon, l_unify_symbol(), openahoy_symbol())+'''
+  <dialog id="wbHomeStats" class="jho-panel jho-stats" aria-labelledby="wbHomeStatsTitle">
+   <header class="jho-section-head">
+    <div><h2 id="wbHomeStatsTitle">内容数据</h2><p id="wbHomeStatsRange" class="jho-note">近 7 天</p></div>
+    <button id="wbPublishedRefresh" type="button" disabled>读取统计</button>
+    <form method="dialog"><button type="submit">关闭</button></form>
+   </header>
+   <div id="wbOverview" class="jh-strip">
+    <div class="jh-scope">
+     <div id="wbPlatformCoverage" class="jh-platforms" aria-label="筛选平台"></div>
+     <select id="wbPublishedPlatform" aria-label="筛选平台" hidden></select>
+     <select id="wbPublishedAccount" aria-label="筛选账号" hidden></select>
+     <span id="wbCoverage" class="jh-screenreader" role="status"></span>
     </div>
-    <div class="jho-metric">
-     <p>账号日阅读人数合计</p>
-     <strong id="wbHomeReadValue">—</strong>
-     <p id="wbHomeStatsState" class="jho-note" role="status">正在读取账号…</p>
-     <p id="wbHomeMetricBasis" class="jho-note" hidden>按账号相加，未跨账号去重。</p>
-    </div>
-    <details class="jho-more jho-trend-detail">
-     <summary>日阅读趋势</summary>
-     <section id="wbComparisonTrend" class="jh-trend" aria-label="日阅读趋势"></section>
-    </details>
-    <details class="jho-more">
-     <summary>作品排行</summary>
-     <section class="jh-works" aria-labelledby="wbRankTitle">
-      <header class="jh-works-head">
-       <div class="jh-works-heading"><h3 id="wbRankTitle">按平台排行</h3><span class="jh-work-meta" id="wbRankPeriod"></span></div>
-       <div class="jh-works-nav">
-        <button type="button" class="jh-work-step" data-platform-prev>‹</button>
-        <button type="button" class="jh-work-step" data-platform-next>›</button>
-       </div>
-      </header>
-      <div id="wbPublishedCards" class="jh-platform-board" data-platform-works aria-label="分平台作品排行"></div>
-      <p id="wbPublishedState" class="jh-empty" role="status"></p>
-     </section>
-    </details>
-   </section>
-  </div>
+    <button id="wbClearScope" type="button" hidden>全部账号</button>
+   </div>
+   <div class="jho-metric">
+    <p>账号日阅读人数合计</p>
+    <strong id="wbHomeReadValue">—</strong>
+    <p id="wbHomeStatsState" class="jho-note" role="status">正在读取账号…</p>
+    <p id="wbHomeMetricBasis" class="jho-note" hidden>按账号相加，未跨账号去重。</p>
+   </div>
+   <details class="jho-more jho-trend-detail">
+    <summary>日阅读趋势</summary>
+    <section id="wbComparisonTrend" class="jh-trend" aria-label="日阅读趋势"></section>
+   </details>
+   <details class="jho-more">
+    <summary>作品排行</summary>
+    <section class="jh-works" aria-labelledby="wbRankTitle">
+     <header class="jh-works-head">
+      <div class="jh-works-heading"><h3 id="wbRankTitle">按平台排行</h3><span class="jh-work-meta" id="wbRankPeriod"></span></div>
+      <div class="jh-works-nav">
+       <button type="button" class="jh-work-step" data-platform-prev>‹</button>
+       <button type="button" class="jh-work-step" data-platform-next>›</button>
+      </div>
+     </header>
+     <div id="wbPublishedCards" class="jh-platform-board" data-platform-works aria-label="分平台作品排行"></div>
+     <p id="wbPublishedState" class="jh-empty" role="status"></p>
+    </section>
+   </details>
+  </dialog>
  </div>
 </section>
 '''
@@ -959,10 +959,11 @@ function OAWorkbenchDockDisclosure(trigger,options,focusOption){
  return {show,size};
 }
 
-function OAWorkbench({open, readAnalytics, readActivity, openActivity, openLink, accountName, platformName, platformDirectoryIcon, bindCardContext}){
+function OAWorkbench({open, readAnalytics, openLink, showcase, accountName, platformName, platformDirectoryIcon, bindCardContext}){
  const $=id=>document.getElementById(id),body=document.body,home=$('wbBrand');
  const dock=document.querySelector('.wb-dock');
  const side=$('wbSideActions'),sideTool=$('wbSideTool'),boardRefresh=$('openAhoyBoardRefresh');
+ const homeStats=$('wbHomeStats');
  const assetOptions=$('wbAssetNavigation'),assetSource=$('wbAssetSources');
  const mainTool=key=>dock.querySelector('[data-wb-route="'+key+'"]');
  const assetDock=OAWorkbenchDockDisclosure(mainTool('jiusera-assets'),assetOptions,()=>assetSource);
@@ -973,7 +974,7 @@ function OAWorkbench({open, readAnalytics, readActivity, openActivity, openLink,
  lunifyStudio.onclick=()=>open('l-unify');
  assetSource.onclick=()=>open('sources');
  const sideTargets={
-   published:()=>['refresh','刷新统计',$('wbPublishedRefresh')],
+   published:()=>['analytics','内容表现',homeStats],
    monitor:()=>['refresh','刷新',$('directorRefresh')],
    canvas:()=>['settings','项目与作品',$('wbProject')],
    assets:()=>!$('directorAssetBack').hidden?['arrow','返回资产库',$('directorAssetBack')]:null,
@@ -990,6 +991,11 @@ function OAWorkbench({open, readAnalytics, readActivity, openActivity, openLink,
  const syncSideState=()=>{
    const target=sideAction?.[2];
    sideTool.disabled=Boolean(target?.disabled);
+   if(target===homeStats){
+     sideTool.removeAttribute('aria-busy');
+     sideTool.setAttribute('aria-expanded',String(homeStats.open));
+     return;
+   }
    for(const name of ['aria-busy','aria-expanded']){
      const value=target?.getAttribute(name);
      if(value===null||value===undefined)sideTool.removeAttribute(name);
@@ -1002,24 +1008,35 @@ function OAWorkbench({open, readAnalytics, readActivity, openActivity, openLink,
    const action=sideTargets[next]?.()||null;
    if(sideAction?.[2]!==action?.[2]){
      sideState.disconnect();
-     if(action?.[2])sideState.observe(action[2],{attributes:true,attributeFilter:['disabled','aria-busy','aria-expanded']});
+     if(action?.[2])sideState.observe(action[2],{attributes:true,attributeFilter:['disabled','aria-busy','aria-expanded','open']});
    }
    sideAction=action;
    side.toggleAttribute('data-collapsed',next!=='openahoy'&&!action&&!body.classList.contains('oa-wechat-view'));
    boardRefresh.hidden=next!=='openahoy';
    sideTool.hidden=!action;
+   if(action?.[2]===homeStats){
+     sideTool.setAttribute('aria-haspopup','dialog');
+     sideTool.setAttribute('aria-controls',homeStats.id);
+   }else{
+     sideTool.removeAttribute('aria-haspopup');
+     sideTool.removeAttribute('aria-controls');
+   }
+   syncSideState();
    if(!action)return;
    const [icon,label]=action;
    for(const node of sideTool.querySelectorAll('[data-side-icon]'))node.toggleAttribute('data-active',node.dataset.sideIcon===icon);
    OAUI.attr(sideTool,'aria-label',label);
    OAUI.attr(sideTool,'title',label);
-   syncSideState();
  }
  sideTool.onclick=()=>{
    if(!sideAction)return;
    const [,,target,route]=sideAction;
-   if(target)target.click();else if(route)open(route);
+   if(target===homeStats)homeStats.showModal();
+   else if(target)target.click();else if(route)open(route);
  };
+ homeStats.addEventListener('close',()=>{
+   if(sideAction?.[2]===homeStats)sideTool.focus({preventScroll:true});
+ });
  document.addEventListener('jiusera:asset-category',()=>{if(surface==='assets')paintSide(surface);});
  OAUI.attr(home,'aria-label','关于 Jiusera');
  OAUI.attr(home,'title','关于 Jiusera');
@@ -1110,7 +1127,7 @@ function OAWorkbench({open, readAnalytics, readActivity, openActivity, openLink,
  });
  const selector=$('wbPublishedAccount'),platformSelector=$('wbPublishedPlatform');
  const state=$('wbPublishedState');
- const overview=JiuseraOverview({readActivity,openActivity});
+ const overview=JiuseraOverview({openLink,...showcase});
  const trend=JiuseraTrend($('wbComparisonTrend'),key=>OAUI.format(key));
  const gallery=JiuseraPlatformWorks($('wbPublished'),{render:renderWork,
    meta:row=>OAUI.format('阅读 {0}',[formatCount(row.traffic)]),t:key=>OAUI.format(key)});
@@ -1237,12 +1254,10 @@ function OAWorkbench({open, readAnalytics, readActivity, openActivity, openLink,
    const live=new Set(bound.filter(canRead).map(key));
    for(const id of reports.keys())if(!live.has(id))reports.delete(id);
    if(before&&!selected()){clearAccount();rememberAccount();}
-   overview.accounts(bound.length,accountsFailed);
    if(surface==='published'){restoreAccount();schedulePaint();}
  }
  function accountsUnavailable(){
    accountsFailed=true;
-   overview.accounts(checkedAccounts?bound.length:null,true);
    schedulePaint();
  }
  function restoreAccount(){

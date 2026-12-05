@@ -81,7 +81,7 @@ def catalog(director):
     return {'projects': projects}
 
 
-def original(director, args, *, thumbnail=False, allowed_uses=None):
+def original(director, args, *, thumbnail=False, allowed_uses=None, small=False):
     project_id = args['project_id']
     root, project_pin = director.project(project_id)
     snapshot = director.load(project_id, director.storage(root, project_pin))
@@ -101,7 +101,8 @@ def original(director, args, *, thumbnail=False, allowed_uses=None):
             from .article_work import snapshot as article_source
             try:
                 part = article_source(spec['pointer'], registry, version=spec['version'],
-                                      slot=spec['slot'], offset=args.get('offset', 0), thumbnail=thumbnail)
+                                      slot=spec['slot'], offset=args.get('offset', 0), thumbnail=thumbnail,
+                                      small=small)
                 require(part['sha256'] == checksum, 'DIRECTOR_ASSET_CHANGED')
             except (OSError, WCEError):
                 continue
@@ -117,7 +118,7 @@ def original(director, args, *, thumbnail=False, allowed_uses=None):
             continue
         require(director.project(project_id) == (root, project_pin), 'DIRECTOR_PROJECT_CHANGED')
         if thumbnail:
-            return preview_image_bytes(data, checksum, False)
+            return preview_image_bytes(data, checksum, small)
         offset = args['offset']
         require(0 <= offset < len(data), 'DIRECTOR_IMAGE_OFFSET_INVALID')
         return {'mime_type': mime, 'sha256': checksum, 'total': len(data), 'offset': offset,

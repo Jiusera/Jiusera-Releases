@@ -1,4 +1,5 @@
 """Application-only transport for the registered project Studio."""
+from base64 import b64decode
 from copy import deepcopy
 from functools import lru_cache
 import json
@@ -26,7 +27,7 @@ ACTION_FIELDS = {
     **MONITOR_ACTIONS,
     'start_mv': ('project', 'song', 'version', 'window'),
     'mv_binding': ('project', 'work_id'),
-    'catalog': (), 'home_activity': (), 'parameters': (),
+    'catalog': (), 'home_activity': (), 'home_showcase': (), 'parameters': (),
     'draft': ('project', 'song', 'version'),
     'save_draft': ('project', 'song', 'version', 'draft'),
     'start_analysis': ('project', 'song', 'version', 'revision', 'rate', 'settings'),
@@ -35,6 +36,7 @@ ACTION_FIELDS = {
     'master_status': ('project', 'song', 'version', 'job'),
     'adopt': ('project', 'song', 'version'),
     'cover': ('project', 'song', 'version', 'offset'),
+    'home_cover': ('project', 'song', 'version'),
     'project_cover': ('project', 'offset'),
     'song_preview': ('project', 'song', 'version', 'asset', 'offset'),
     'media': ('project', 'song', 'version', 'asset', 'offset'),
@@ -302,6 +304,9 @@ class StudioRouter:
         if action == 'home_activity':
             from .home_overview import recent_activity
             return recent_activity(self, self.inner.director, self.inner.video_jobs)
+        if action == 'home_showcase':
+            from .home_overview import showcase
+            return showcase(self)
         if action == 'parameters':
             return {'parameters': master.parameters()}
         if action == 'project_cover':
@@ -321,6 +326,18 @@ class StudioRouter:
             require(args['coding'] in ('identity', 'deflate'))
             return chunk(*source, args['offset'], coding=args['coding'])
         root, folder, _, version = self.bound(key)
+        if action == 'home_cover':
+            from .video_director_media import preview_image_bytes
+            cover = version.get('coverMedia')
+            require(cover is not None, 'studio_cover_unavailable', 404)
+            parts = []
+            offset = 0
+            while True:
+                part = chunk(root, cover['file'], cover['sha256'], offset, IMAGE_TYPES)
+                parts.append(b64decode(part['bytes'], validate=True))
+                offset += len(parts[-1])
+                if offset == part['total']:
+                    return preview_image_bytes(b''.join(parts), cover['sha256'], True)
         if action == 'cover':
             cover = version.get('coverMedia')
             require(cover is not None, 'studio_cover_unavailable', 404)

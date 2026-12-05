@@ -206,7 +206,7 @@ class PersonalStdioServer(OperatorStdioServer):
         # intent checks. There is no client-side burst or lifetime usage quota.
         return None
 
-    def __init__(self, router, *args, settings_manager=None, **kwargs):
+    def __init__(self, router, *args, settings_manager=None, product_session=None, **kwargs):
         from .own_settings_protocol import DisplayNameRouter, SettingsRouter
         from .x_protocol import XPlatformRouter
         from .xhs_protocol import XHSRouter
@@ -226,6 +226,7 @@ class PersonalStdioServer(OperatorStdioServer):
         self._inline_open_lock = threading.Lock()
         self._last_tools_list_observation = {'state': 'NOT_OBSERVED_IN_THIS_SERVER'}
         self._management_resources = {}
+        self._product_session = product_session
         support=SupportRouter(TemplateRouter(ProjectContextRouter(UpdateRouter(XHSRouter(XPlatformRouter(DisplayNameRouter(SettingsRouter(router, settings_manager))))), registry=router.registry), registry=router.registry), registry=router.registry, instrument=False)
         from .video_director_protocol import DirectorRouter
         director = DirectorRouter(VideoRouter(WritingRouter(support, router.registry), router.registry))
@@ -240,7 +241,8 @@ class PersonalStdioServer(OperatorStdioServer):
         from . import wechat_codex_scope, wechat_production_target, wechat_daily_cards
         self._wechat_registry = router.registry
         self._daily_cards=wechat_daily_cards.Cards(connected,router.registry)
-        rows=managed.list_tools() + character_set_trial.TOOLS + wechat_daily_cards.DESCRIPTORS + [
+        from .product_session import DESCRIPTOR as product_session_descriptor
+        rows=managed.list_tools() + [product_session_descriptor] + character_set_trial.TOOLS + wechat_daily_cards.DESCRIPTORS + [
             wechat_codex_scope.DESCRIPTOR,wechat_production_target.DESCRIPTOR]
         # The personal router describes fixed tools. Entitlements are checked
         # when tools run, and must never depend on an old cache directory
@@ -258,6 +260,10 @@ class PersonalStdioServer(OperatorStdioServer):
         return deepcopy(self._server_catalog)
 
     def tool_result(self,name,arguments):
+        from .product_session import TOOL as PRODUCT_SESSION, read_or_act
+        if name == PRODUCT_SESSION:
+            value = read_or_act(self._product_session, arguments)
+            return {'content': [], 'structuredContent': value, 'isError': False}
         from . import wechat_codex_scope, wechat_production_target, wechat_daily_cards
         if name in (wechat_codex_scope.TOOL,wechat_production_target.TOOL) or name in wechat_daily_cards.TOOLS:
             handle=None

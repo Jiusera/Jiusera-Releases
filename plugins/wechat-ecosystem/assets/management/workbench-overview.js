@@ -1,93 +1,287 @@
-function JiuseraOverview({readActivity,openActivity}){
+function JiuseraOverview({readShowcase,openWork,openLink,studio,director}){
   const byId=id=>document.getElementById(id);
-  const feature=byId('wbHomeFeature');
+  const feature=byId('wbHomeFeature'), grid=byId('wbHomeShowcase');
+  const state=byId('wbHomeShowcaseState'), audio=byId('wbHomeAudition');
   const slides=[...feature.querySelectorAll('.jho-hero-copy')];
-  const activity=byId('wbHomeActivityRows'),status=byId('wbHomeActivityState');
-  const retry=byId('wbHomeActivityRetry'),accountsStatus=byId('wbHomeConnections');
-  const identity=byId('wbHomeIdentity'),profile=document.querySelector('#wbProfile .wb-entry-card>p');
+  const publication=byId('wbHomePublication');
   const id=/^[A-Za-z0-9_][A-Za-z0-9_-]{0,95}$/;
+  const uuid=/^[a-f0-9]{32}$/, hash=/^[a-f0-9]{64}$/;
   const canvasFields=['project_id','work_id','scene_id','shot_id','revision_id'];
-  function validEvent(item){
-    if(!item||!Number.isFinite(item.time)||item.time<=0||item.time>Date.now()/1000||
-       !['title','project_name'].every(key=>typeof item[key]==='string'&&item[key]))return false;
-    if(item.type==='video-request')
-      return typeof item.work_name==='string'&&canvasFields.every(key=>/^[a-f0-9]{32}$/.test(item.scope?.[key]||''));
-    return ['generated','archived'].includes(item.type)&&
-      ['project','song','version'].every(key=>id.test(item[key]||''))&&typeof item.version_name==='string';
+  const sizes={canvas:3,music:3,assets:5,published:3};
+  const labels={canvas:'画布与影像',music:'音乐',assets:'创作资产',published:'已发表'};
+  const symbol={canvas:'▧',music:'♫',assets:'▧',published:'↗'};
+  let slide=0,visible=false,pending=false,snapshot=null;
+  let origin=null,revision=0,audioIntent=0,playback=null,audioURL='';
+  const loadJobs=[];
+  const node=(tag,className,text)=>{
+    const element=document.createElement(tag);
+    if(className)element.className=className;
+    if(text!==undefined)element.textContent=text;
+    return element;
+  };
+  const button=(text,action)=>{
+    const value=node('button','',text);value.type='button';value.onclick=action;return value;
+  };
+  const songKey=row=>({project:row.project,song:row.song,version:row.version});
+  const canvasKey=row=>row.scope&&canvasFields.every(field=>uuid.test(row.scope[field]||''));
+  const musicKey=row=>['project','song','version'].every(field=>id.test(row[field]||''));
+  function valid(kind,row){
+    if(typeof row?.title!=='string'||!row.title||typeof row.label!=='string')return false;
+    if(kind==='canvas')return canvasKey(row);
+    if(kind==='music')return musicKey(row);
+    if(kind==='assets')return uuid.test(row.project_id)&&hash.test(row.sha256)&&
+      (row.kind==='images'||row.kind==='characters'&&id.test(row.person)&&id.test(row.version_id));
+    return typeof row.receipt==='string'&&!!row.receipt&&typeof row.connection_id==='string'&&
+      (row.platform==='wechat'&&uuid.test(row.project_id)&&uuid.test(row.work_id)||row.platform==='x'&&/^\d+$/.test(row.receipt));
   }
-  let slide=0,visible=false,pending=false,snapshot=null,failure=false;
-  const setFeature=direction=>{
+
+  function setFeature(direction){
     slide=(slide+direction+slides.length)%slides.length;
     feature.dataset.feature=slides[slide].dataset.feature;
     slides.forEach((item,index)=>item.hidden=index!==slide);
-  };
+  }
   byId('wbHomeFeaturePrevious').onclick=()=>setFeature(-1);
   byId('wbHomeFeatureNext').onclick=()=>setFeature(1);
 
-  function renderActivity(){
-    const items=snapshot?.items||[];
-    const date=new Intl.DateTimeFormat(document.documentElement.lang,{
-      month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',timeZone:'Asia/Shanghai',hourCycle:'h23'
+  function restore(button){
+    origin=button;
+  }
+  async function openPublished(row,control){
+    const mine=revision;
+    if(control.getAttribute('aria-busy')==='true')return;
+    control.setAttribute('aria-busy','true');
+    try{
+      if(row.url){
+        const url=new URL(row.url);
+        if(url.protocol==='https:'&&!url.username&&!url.password&&!url.port&&
+          (row.platform==='wechat'&&url.hostname==='mp.weixin.qq.com'&&/^\/s(?:\/|$)/.test(url.pathname)||
+           row.platform==='x'&&url.hostname==='x.com'&&url.pathname==='/i/web/status/'+row.receipt)){
+          const response=await openLink(url.href);
+          if(response?.opened!==false)return;
+        }
+      }
+    }catch(_){ /* The verified local receipt remains available. */ }
+    finally{control.removeAttribute('aria-busy');}
+    if(!visible||mine!==revision)return;
+    byId('wbHomePublicationTitle').textContent=row.title;
+    byId('wbHomePublicationDetails').textContent=row.label+' · '+OAUI.format('发布回执')+' '+row.receipt;
+    publication.showModal();
+    publication.addEventListener('close',()=>control.focus({preventScroll:true}),{once:true});
+  }
+
+  function thumb(part, expected){
+    if(part?.mime_type!=='image/jpeg'||typeof part.data!=='string'||!hash.test(part.sha256)||
+       expected&&part.sha256!==expected||part.data.length>900000)throw Error('HOME_THUMBNAIL_INVALID');
+    return 'data:image/jpeg;base64,'+part.data;
+  }
+  async function chooseImage(kind,row,index){
+    if(kind==='canvas'&&row.sha256)return thumb(await director('image',{...row.scope,thumbnail:index!==0}),row.sha256);
+    if(kind==='assets'){
+      const args={project_id:row.project_id,sha256:row.sha256};
+      return thumb(await director(row.kind==='characters'?'character_thumbnail':'asset_image_thumbnail',
+        row.kind==='characters'?{...args,version_id:row.version_id}:{...args,small:true}),row.sha256);
+    }
+    if(kind==='published'&&hash.test(row.cover||''))return thumb(await director('asset_image_thumbnail',
+      {project_id:row.project_id,sha256:row.cover,connection_id:row.connection_id,small:true}),row.cover);
+    if(kind==='music'&&row.cover)return thumb(await studio('home_cover',songKey(row)));
+    return '';
+  }
+  function art(kind,hasImage){
+    const area=node('span','jhs-image');
+    area.append(node('span','jhs-symbol',symbol[kind]));
+    if(hasImage)area.dataset.hasReference='';
+    area.setAttribute('aria-hidden','true');
+    return area;
+  }
+  function setArt(area,src){
+    if(!src)return;
+    const img=node('img');img.alt='';
+    img.onload=()=>area.dataset.loaded='';
+    img.onerror=()=>img.remove();img.src=src;area.append(img);
+  }
+  function enqueue(area,work){
+    loadJobs.push({area,work,done:false});
+  }
+  let processing=0;
+  function loadVisible(){
+    if(!visible)return;
+    for(const job of loadJobs){
+      if(processing>=2)break;
+      if(job.done||!job.area.getClientRects().length)continue;
+      job.done=true;processing++;
+      void Promise.resolve().then(job.work).then(src=>{
+        if(job.area.isConnected)setArt(job.area,src);
+      }).catch(()=>{}).finally(()=>{processing--;loadVisible();});
+    }
+  }
+  addEventListener('resize',loadVisible);
+  const cardTitle=row=>{
+    const copy=node('span','jhs-copy');
+    const title=node('strong','',row.title);title.title=row.title;copy.append(title);
+    if(row.label)copy.append(node('small','',row.label));
+    return copy;
+  };
+  function workCard(kind,row,index){
+    const control=button(undefined,()=>{
+      if(kind==='published')void openPublished(row,control);
+      else{restore(control);void openWork(kind,row);}
     });
-    activity.replaceChildren(...items.map(item=>{
-      const row=document.createElement('li'),button=document.createElement('button');
-      const mark=document.createElement('span'),text=document.createElement('span');
-      const label=document.createElement('strong'),source=document.createElement('small');
-      const time=document.createElement('time'),arrow=document.createElement('span');
-      button.type='button';
-      mark.className='jho-activity-mark';
-      mark.setAttribute('aria-hidden','true');
-      text.className='jho-activity-copy';
-      label.textContent=item.title;
-      const video=item.type==='video-request';
-      const labelKey=video?'画布视频任务 · {0} · {1}':item.type==='archived'?'Studio 入库 · {0} · {1}':'Studio 生成 · {0} · {1}';
-      source.textContent=OAUI.format(labelKey,[item.project_name,video?item.work_name:item.version_name]);
-      time.dateTime=new Date(item.time*1000).toISOString();
-      time.textContent=date.format(item.time*1000);
-      time.title=OAUI.format('{0}（北京时间）',[time.textContent]);
-      arrow.textContent='›';arrow.setAttribute('aria-hidden','true');
-      text.append(label,source);
-      button.append(mark,text,time,arrow);
-      button.onclick=()=>openActivity(item);
-      row.append(button);
-      return row;
-    }));
-    renderActivityState();
+    control.className='jhs-card jhs-work';control.dataset.showcaseItem=kind;
+    const picture=art(kind,kind==='assets'||!!(row.sha256||row.cover));
+    const copy=cardTitle(row);
+    if(kind==='published')copy.firstChild.classList.add('jhs-excerpt');
+    control.append(picture,copy);
+    if(kind==='assets'||row.sha256||row.cover)enqueue(picture,()=>chooseImage(kind,row,index));
+    return control;
   }
-  function renderActivityState(){
-    const key=pending?(snapshot?.items.length?'':'正在读取工作区记录…'):
-      failure?(snapshot?.items.length?'工作区记录读取失败，保留上次内容。':'暂时无法读取工作区记录。'):
-      snapshot?.partial?'部分工作区记录暂不可读。':
-      snapshot?.items.length?'':'暂无可定位的带时间活动记录。';
-    OAUI.set(status,key);
-    status.hidden=!key;
-    retry.hidden=!failure&&!snapshot?.partial;
-    retry.disabled=pending;
+  function clearAudio(){
+    audioIntent++;audio.pause();audio.removeAttribute('src');audio.load();
+    if(audioURL)URL.revokeObjectURL(audioURL);
+    audioURL='';playback=null;
+    syncPlayback();
   }
-  async function refresh(){
+  function syncPlayback(){
+    for(const control of grid.querySelectorAll('.jhs-play')){
+      const active=playback?.control===control;
+      control.disabled=active&&playback.loading;
+      control.setAttribute('aria-pressed',String(active&&!audio.paused));
+      control.setAttribute('aria-label',OAUI.format(active&&!audio.paused?'暂停 {0}':'试听 {0}',[control.dataset.title]));
+      control.textContent=active&&playback.loading?'…':active&&!audio.paused?'Ⅱ':'▶';
+    }
+  }
+  for(const event of ['pause','play','ended'])audio.addEventListener(event,syncPlayback);
+  async function audition(row,control){
+    if(playback?.control===control&&audioURL){
+      if(audio.paused)await audio.play().catch(()=>{});
+      else audio.pause();
+      syncPlayback();
+      return;
+    }
+    clearAudio();
+    const mine=audioIntent;
+    playback={control,loading:true};
+    const turn=grid.querySelector('.jhs-record');
+    const key=JSON.stringify(songKey(row));
+    if(turn&&turn.dataset.song!==key){
+      turn.replaceChildren(art('music',row.cover));
+      turn.dataset.song=key;
+      const picture=turn.firstChild;
+      if(row.cover)void chooseImage('music',row,0).then(src=>{if(picture.isConnected)setArt(picture,src);}).catch(()=>{});
+    }
+    syncPlayback();
+    try{
+      const pieces=[];let offset=0,total=0,mime='',digest='';
+      do{
+        const part=await studio(row.preview.action,{...songKey(row),asset:row.preview.asset,offset});
+        if(mine!==audioIntent||!visible)return;
+        if(part?.offset!==offset||!Number.isSafeInteger(part.total)||part.total<1||
+          part.total>24*1024*1024||!/^audio\/(?:mp4|mpeg|wav|aac|flac|ogg)$/.test(part.mime)||
+          !hash.test(part.sha256)||(offset&&(part.sha256!==digest||part.total!==total||part.mime!==mime)))
+          throw Error('HOME_AUDIO_INVALID');
+        total=part.total;mime=part.mime;digest=part.sha256;
+        const bytes=Uint8Array.from(atob(part.bytes),value=>value.charCodeAt(0));
+        if(!bytes.length||offset+bytes.length>total)throw Error('HOME_AUDIO_INVALID');
+        pieces.push(bytes);offset+=bytes.length;
+      }while(offset<total);
+      const blob=new Blob(pieces,{type:mime});
+      if(crypto.subtle){
+        const bytes=new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer()));
+        const actual=[...bytes].map(value=>value.toString(16).padStart(2,'0')).join('');
+        if(actual!==digest)throw Error('HOME_AUDIO_CHANGED');
+      }
+      if(mine!==audioIntent||!visible)return;
+      audioURL=URL.createObjectURL(blob);audio.src=audioURL;
+      playback.loading=false;await audio.play();
+    }catch(_){
+      if(mine!==audioIntent)return;
+      clearAudio();state.hidden=false;
+      OAUI.set(state,'这首歌暂时无法试听。');
+    }finally{if(mine===audioIntent)syncPlayback();}
+  }
+  function paintMusic(body,rows){
+    const record=node('div','jhs-record'), list=node('div','jhs-songs');
+    const artwork=art('music',rows[0].cover);
+    record.dataset.song=JSON.stringify(songKey(rows[0]));record.append(artwork);
+    if(rows[0].cover)enqueue(artwork,()=>chooseImage('music',rows[0],0));
+    for(const row of rows){
+      const line=node('div','jhs-card jhs-song');
+      line.dataset.showcaseItem='music';
+      const choice=button(undefined,()=>{restore(choice);void openWork('music',row);});
+      choice.className='jhs-song-title';choice.append(cardTitle(row));line.append(choice);
+      if(row.preview){
+        const play=button('▶',()=>void audition(row,play));
+        play.className='jhs-play';play.dataset.title=row.title;
+        play.setAttribute('aria-pressed','false');
+        play.setAttribute('aria-label',OAUI.format('试听 {0}',[row.title]));
+        line.append(play);
+      }
+      list.append(line);
+    }
+    body.replaceChildren(record,list);
+  }
+  function paintShowcase(value){
+    loadJobs.length=0;
+    let count=0;
+    for(const section of grid.querySelectorAll('[data-showcase-section]')){
+      const kind=section.dataset.showcaseSection,body=section.querySelector('.jhs-items');
+      const seen=new Set();
+      const rows=value[kind].filter(row=>{
+        if(!valid(kind,row))return false;
+        const key=JSON.stringify(kind==='canvas'?row.scope:kind==='music'?songKey(row):kind==='assets'?
+          [row.project_id,row.kind,row.person||row.sha256]:[row.platform,row.connection_id,row.receipt,row.work_id]);
+        if(seen.has(key))return false;
+        seen.add(key);return true;
+      }).slice(0,sizes[kind]);
+      section.hidden=!rows.length;count+=rows.length;
+      section.setAttribute('aria-label',OAUI.format(labels[kind]));
+      if(kind==='music'&&rows.length)paintMusic(body,rows);
+      else body.replaceChildren(...rows.map((row,index)=>workCard(kind,row,index)));
+    }
+    grid.hidden=!count;
+    feature.hidden=!!count;
+    if(!count&&!feature.querySelector('img')){
+      const area=node('div','jhs-guide-picture');
+      feature.prepend(area);
+      enqueue(area,async()=>{
+        const part=await director('showcase_blob',{media_id:'thumb-video',offset:0});
+        if(part.media_id!=='thumb-video'||part.mime!=='image/jpeg'||part.next!==part.total)return '';
+        return 'data:image/jpeg;base64,'+part.data;
+      });
+    }
+    state.hidden=!!count||!value.partial;
+    if(!state.hidden)OAUI.set(state,'部分工作区记录暂不可读。');
+    loadVisible();
+  }
+  async function refreshShowcase(){
     if(pending)return;
     pending=true;
-    renderActivityState();
     try{
-      const value=await readActivity();
-      if(!Array.isArray(value?.items)||typeof value.partial!=='boolean')throw Error('HOME_ACTIVITY_INVALID');
-      snapshot={partial:value.partial,items:value.items.filter(validEvent).slice(0,6)};
-      failure=false;
-      renderActivity();
-    }catch(_){failure=true;}
-    finally{pending=false;renderActivityState();}
+      const value=await readShowcase();
+      if(!Object.keys(sizes).every(key=>Array.isArray(value?.[key])))throw Error('HOME_SHOWCASE_INVALID');
+      if(JSON.stringify(value)!==JSON.stringify(snapshot)){
+        snapshot=value;
+        paintShowcase(value);
+      }
+    }catch(_){
+      state.hidden=false;OAUI.set(state,'暂时无法读取工作区作品。');
+      if(!snapshot)feature.hidden=false;
+    }finally{pending=false;}
   }
-  retry.onclick=refresh;
-  function renderIdentity(){if(profile)OAUI.raw(identity,profile.textContent.trim());}
-  OAUI.onChange(()=>{renderIdentity();if(snapshot)renderActivity();});
+  OAUI.onChange(syncPlayback);
   return {
     show(on){
-      if(on&&!visible){renderIdentity();void refresh();}
+      if(visible===on)return;
       visible=on;
-    },
-    accounts(count,failed){
-      OAUI.set(accountsStatus,failed?(count===null?'平台账号暂不可读':'部分平台账号暂不可读 · 已读到 {0} 个账号'):
-        count?'已绑定 {0} 个平台账号':'尚未绑定平台账号',count);
+      if(on){
+        if(!snapshot)void refreshShowcase();
+        if(origin?.isConnected){
+          const target=origin;origin=null;
+          requestAnimationFrame(()=>{if(visible)target.focus({preventScroll:true});});
+        }
+        loadVisible();
+      }else{
+        revision++;clearAudio();
+      }
     }
   };
 }

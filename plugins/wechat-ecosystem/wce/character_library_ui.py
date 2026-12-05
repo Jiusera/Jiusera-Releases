@@ -970,6 +970,7 @@ function OACharacterLibrary(tool,openProjectSettings,sendChat,canSend,bindContex
    }));
    if(!view.picking)keepBrowser();
  }
+ let showcaseTarget=null;
  async function refresh(){
    browseImageCache.clear();
    const id=++refreshID;
@@ -980,8 +981,8 @@ function OACharacterLibrary(tool,openProjectSettings,sendChat,canSend,bindContex
      projects=result.projects;
      if(restoreBrowser&&!page.hidden){
        const query=new URLSearchParams(location.search);
-       const explicit=query.get('character')&&query.get('character_project');
-       browser.project=explicit?query.get('character_project'):(retained.project||'');
+       const explicit=showcaseTarget||(query.get('character')&&query.get('character_project'));
+       browser.project=explicit?(showcaseTarget?.project_id||query.get('character_project')):(retained.project||'');
        browser.search.value=explicit?'':(retained.query||'');
      }
      for(const view of views){
@@ -994,14 +995,16 @@ function OACharacterLibrary(tool,openProjectSettings,sendChat,canSend,bindContex
        browser.main.scrollTop=Number(previous.scroll)||0;
        restoreBrowser=false;
        const launch=new URLSearchParams(location.search);
-       const specified=launch.get('character')&&launch.get('character_project');
+       const requested=showcaseTarget;showcaseTarget=null;
+       const specified=requested||(launch.get('character')&&launch.get('character_project'));
        if(specified||previous.show){
-         const key=specified?JSON.stringify([launch.get('character_project'),launch.get('character')]):previous.selected;
+         const key=specified?JSON.stringify([requested?.project_id||launch.get('character_project'),requested?.person||launch.get('character')]):previous.selected;
          for(const person of browser.persons.values()){
            const rows=person.forms.flatMap(form=>form.rows);
            if(person.key!==key&&!rows.some(row=>exactKey(row)===key))continue;
-           const version=specified?launch.get('character_version'):'';
-           const revision=specified?launch.get('character_collection'):previous.selectedRevision;
+           const version=specified?(requested?.version_id||launch.get('character_version')):'';
+           const revision=specified?(requested?'':launch.get('character_collection')):previous.selectedRevision;
+           if(requested&&!rows.some(row=>row.id===version&&row.file.sha256===requested.sha256))break;
            const row=(specified?rows.find(row=>row.id===version):
              rows.find(row=>exactKey(row)===(previous.selectedVersion||key))
              ||preferredAsset(person.forms.find(form=>form.id===previous.selectedForm)?.rows||[]))||person.initial;
@@ -2759,13 +2762,15 @@ function OACharacterLibrary(tool,openProjectSettings,sendChat,canSend,bindContex
    const trigger=pickerSession?.trigger;pickerSession=null;if(trigger?.isConnected)trigger.focus();
  });
  return {
-   open(){
+   open(target=null){
      if(!page.hidden)return;
+     showcaseTarget=target;
      restoreBrowser=true;page.hidden=false;void refresh();
    },
    focus(){browser.title.focus();},
    close(){
      if(!page.hidden){keepBrowser();restoreBrowser=false;page.hidden=true;browserDetail=false;}
+     showcaseTarget=null;
      setTrial.close();closeDetail();if(picker.open)picker.close();if(importer.open)importer.close();
    },
    closePicker(){if(picker.open){closeDetail();picker.close();}},

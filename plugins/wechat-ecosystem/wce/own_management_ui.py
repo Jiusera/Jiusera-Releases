@@ -132,8 +132,9 @@ def minimax_cards():
 
 def native_page_body(logo, platform_settings, *, x_home_html="", capability_html=""):
     """Shared native workspace for platform and account management."""
+    from .product_profile_ui import markup as profile_markup
     from .video_director_ui import HTML as director_html
-    from .workbench_ui import SURFACES, chrome
+    from .workbench_ui import chrome, surfaces
     from .character_library_ui import HTML as characters_html
     from .openai_gif_ui import SETTINGS_HTML as gif_settings
     from .audio_workspace_ui import HTML as audio_html
@@ -164,12 +165,7 @@ def native_page_body(logo, platform_settings, *, x_home_html="", capability_html
 <h2 id="homeRecommendationsTitle">推荐插件</h2><div class="oa-home-grid"></div>
 </section>
 </section>
-<section id="wbProfile" aria-labelledby="wbProfileTitle" hidden>
- <div class="wb-about-card wb-entry-card">
-  <h1 id="wbProfileTitle" tabindex="-1">个人资料</h1>
-  <p>尚未登录 Jiusera</p>
- </div>
-</section>
+'''+profile_markup(icon)+'''
 <section id="wbMusicHome" aria-labelledby="wbMusicHomeTitle" hidden></section>
 <section id="wbMusicSongs" aria-labelledby="wbMusicSongsTitle" hidden></section>
 <section id="wbMusic" aria-labelledby="wbMusicTitle" hidden>
@@ -296,7 +292,7 @@ def native_page_body(logo, platform_settings, *, x_home_html="", capability_html
     from .wechat_account_desk import HTML as wechat_desk_html
     return '''<body class="oa-management oa-platform-workspace oa-native" data-workbench="startup">'''+chrome(icon)+'''<div class="oa-shell">
 '''+platform_sidebar(logo, '<p class="help">正在读取平台…</p>', localized=True)+'''
-<main class="oa-content">'''+guide_html+SURFACES+home+models+'''<div id="nativeWorkspace" hidden><header class="oa-account-header">
+<main class="oa-content">'''+guide_html+surfaces(icon)+home+models+'''<div id="nativeWorkspace" hidden><header class="oa-account-header">
 <div id="wechatWorkspaceBack" hidden><button id="wechatBack" type="button" aria-label="返回 OpenAhoy" title="返回 OpenAhoy">'''+icon('arrow')+'''<span>返回 OpenAhoy</span></button></div>
 <button id="xPlatformBack" type="button" aria-label="返回 OpenAhoy" title="返回 OpenAhoy" hidden>'''+icon('arrow')+'''<span>返回 OpenAhoy</span></button>
 <div class="oa-heading"><div id="accountCurrent"><span id="xAccountHeaderAvatar" hidden></span><div><h1 id="pageTitle" data-oa-overflow>选择平台</h1><small id="accountCaption" hidden></small></div></div></div>

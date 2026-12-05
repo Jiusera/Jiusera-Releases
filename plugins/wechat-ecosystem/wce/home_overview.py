@@ -3,6 +3,7 @@
 from datetime import datetime, timezone
 from heapq import nlargest
 from math import isfinite
+from os.path import lexists
 import re
 
 from .contracts import WCEError
@@ -17,46 +18,41 @@ FEATURES = (
 )
 
 
-def introductory_cards():
+def introductory_cards(icon, studio_icon, openahoy_icon):
     slides = ''.join(f'''
      <div class="jho-hero-copy" data-feature="{feature}"{' hidden' if index else ''}>
       <h2>{title}</h2><p>{description}</p>
       <button type="button" data-wb-route="{route}">{action}<span aria-hidden="true">↗</span></button>
      </div>''' for index, (feature, route, title, description, action) in enumerate(FEATURES))
+    modules = ''.join(f'<button class="jhs-card" type="button" data-wb-route="{route}">{glyph}<span>{name}</span></button>'
+                      for route, glyph, name in (
+                          ('jiusera-canvas', icon('settings'), '画布'),
+                          ('l-unify-home', studio_icon, 'L-unify'),
+                          ('openahoy', openahoy_icon, 'OpenAhoy'),
+                          ('jiusera-assets', icon('accounts'), '资产')))
+    sections = ''.join(f'<section class="jhs-section" data-showcase-section="{kind}" aria-labelledby="jhs-{kind}" hidden>'
+                       f'<h2 id="jhs-{kind}">{title}</h2><div class="jhs-items"></div></section>'
+                       for kind, title in (('canvas', '画布与影像'), ('music', 'L-unify 音乐'),
+                                           ('assets', '创作资产'), ('published', 'OpenAhoy 已发表')))
     return f'''
-    <div class="jho-first">
-     <section id="wbHomeFeature" class="jho-hero" data-feature="canvas" aria-label="功能推荐">
+    <nav class="jhs-modules" aria-label="创作模块">{modules}</nav>
+    <div id="wbHomeShowcase" class="jhs-grid">{sections}</div>
+    <p id="wbHomeShowcaseState" class="jhs-status" role="status" hidden></p>
+    <section id="wbHomeFeature" class="jho-hero jhs-guide" data-feature="canvas" aria-label="功能推荐" hidden>
       <div class="jho-hero-art" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+      <span class="jhs-example">示例</span>
       {slides}
       <div class="jho-hero-switch">
        <button id="wbHomeFeaturePrevious" type="button" aria-label="上一项功能">‹</button>
        <button id="wbHomeFeatureNext" type="button" aria-label="下一项功能">›</button>
       </div>
-     </section>
-     <section class="jho-panel jho-user" aria-labelledby="wbHomeUserTitle">
-      <div class="jho-user-mark" aria-hidden="true"></div>
-      <div class="jho-user-copy">
-       <h2 id="wbHomeUserTitle">我的 Jiusera</h2>
-       <p id="wbHomeIdentity">尚未登录 Jiusera</p>
-       <p class="jho-rank">级别待同步</p>
-       <p id="wbHomeConnections" class="jho-note">正在读取平台账号…</p>
-      </div>
-      <button type="button" data-wb-route="profile">个人资料 <span aria-hidden="true">›</span></button>
-     </section>
-    </div>
+    </section>
+    <audio id="wbHomeAudition" preload="none" hidden></audio>
+    <dialog id="wbHomePublication" aria-labelledby="wbHomePublicationTitle">
+     <h2 id="wbHomePublicationTitle"></h2><p id="wbHomePublicationDetails"></p>
+     <form method="dialog"><button type="submit">关闭</button></form>
+    </dialog>
     '''
-
-
-ACTIVITY = '''
-<section class="jho-panel jho-activity" aria-labelledby="wbHomeActivityTitle">
- <header class="jho-section-head">
-  <h2 id="wbHomeActivityTitle">最近活动</h2>
-  <button id="wbHomeActivityRetry" type="button" hidden>重新读取</button>
- </header>
- <p id="wbHomeActivityState" class="jho-note" role="status">正在读取工作区记录…</p>
- <ol id="wbHomeActivityRows" class="jho-activity-list"></ol>
-</section>
-'''
 
 
 def video_events(director, jobs, projects, now):
@@ -130,3 +126,138 @@ def recent_activity(studio, director, jobs):
 
     items = nlargest(6, events(), key=lambda item: (item['time'], item['project_name'], item['title'], item['type']))
     return {'items': items, 'partial': partial}
+
+
+def showcase(studio):
+    """Read registered objects and local publication evidence. Media is requested separately."""
+    from . import asset_image_library, article_work
+    from .video_director import in_order, primary_reference_index
+    from urllib.parse import urlsplit
+
+    director = studio.inner.director
+    result = {'canvas': [], 'music': [], 'assets': [], 'published': [], 'partial': False}
+    now = datetime.now(timezone.utc).timestamp()
+    music = []
+    for project in studio.registered():
+        project_id, project_name = project['id'], project['name']
+        try:
+            root, pin = director.project(project_id)
+            state = director.load(project_id, director.storage(root, pin))
+        except (WCEError, OSError, ValueError, KeyError):
+            result['partial'] = True
+            continue
+        for work in in_order(state['works']):
+            if work.get('kind') == 'article':
+                try:
+                    article = article_work.snapshot(work['article'], director.projects.registry, publication=True)
+                except (WCEError, OSError, ValueError, KeyError, article_work.sqlite3.Error):
+                    result['partial'] = True
+                    continue
+                receipt = next((item for item in reversed(article['receipts'])
+                                if item.get('publication_state') in ('PUBLISHED', 'PUBLISHED_URLS_INCOMPLETE')), None)
+                if receipt:
+                    address = receipt.get('url') or ''
+                    try:
+                        url = urlsplit(address)
+                        valid = url.scheme == 'https' and url.netloc == 'mp.weixin.qq.com' and url.path.startswith('/s')
+                    except ValueError:
+                        valid = False
+                    cover = next((spec['sha256'] for spec in article['images'].values() if spec['role'] == 'cover'), None)
+                    result['published'].append({
+                        'platform': 'wechat', 'title': article['title'], 'label': article['account_label'],
+                        'project_id': project_id, 'work_id': work['id'], 'version': article['version'],
+                        'connection_id': article['connection_id'], 'receipt': receipt['publication_handle'],
+                        'url': address if valid else '', 'cover': cover,
+                    })
+                continue
+            if len(result['canvas']) == 3:
+                continue
+            frame = None
+            for scene in in_order(work['scenes']):
+                for shot in in_order(scene['shots']):
+                    revision = shot['revisions'].get(shot.get('adopted_revision') or shot.get('head_revision'))
+                    if not revision:
+                        continue
+                    scope = dict(zip(CANVAS_FIELDS, (project_id, work['id'], scene['id'], shot['id'], revision['id'])))
+                    images = revision['images']
+                    image = images[primary_reference_index(images)]['file'] if images else {}
+                    candidate = {'title': work['title'], 'label': revision['title'], 'scope': scope,
+                                 'sha256': image.get('sha256') if image.get('project_id') == project_id else None}
+                    if frame is None or candidate['sha256']:
+                        frame = candidate
+                    if frame['sha256']:
+                        break
+                if frame and frame['sha256']:
+                    break
+            if frame:
+                result['canvas'].append(frame)
+        try:
+            _, _, songs = studio.project(project, include_recent=True)
+            for song in songs:
+                versions = [item for item in song['versions'] if not (item.get('pending') or item.get('paintOnly'))]
+                version = next((item for item in versions if item['id'] == song.get('adopted')), None)
+                if not version and versions:
+                    version = versions[-1]
+                if not version:
+                    continue
+                tracks = version['tracks']
+                track = tracks[0] if len(tracks) == 1 else {}
+                preview = None
+                if track.get('file') and track['start'] == track['sourceIn'] == 0:
+                    preview = {'asset': track['id'], 'action': 'song_preview' if track['file'].endswith('.wav') else 'media'}
+                stamp = max((item for item in (version.get('generatedAt', 0), version.get('archivedAt', 0))
+                             if 0 < item <= now), default=0)
+                music.append((stamp, {'project': project_id, 'song': song['id'], 'version': version['id'],
+                                      'title': song['name'], 'label': version['name'], 'cover': bool(version.get('coverMedia')),
+                                      'preview': preview}))
+        except (WCEError, OSError, ValueError, KeyError):
+            result['partial'] = True
+        if len(result['assets']) < 5:
+            try:
+                characters = studio.inner.characters.list([project], readonly=True)['projects'][0]
+                people = set()
+                for person in characters['assets']:
+                    character = person['character']
+                    if (not person.get('primary') or character['id'] in people
+                            or person['file']['project_id'] != project_id):
+                        continue
+                    people.add(character['id'])
+                    result['assets'].append({'kind': 'characters', 'project_id': project_id,
+                                             'person': character['id'], 'version_id': person['id'],
+                                             'sha256': person['file']['sha256'], 'title': character['name'],
+                                             'label': person['label']})
+                    if len(result['assets']) == 5:
+                        break
+                images = asset_image_library.images_in(project_id, state, director.projects.registry)
+                for row, _ in images.values():
+                    if len(result['assets']) == 5:
+                        break
+                    kind = row['uses'][0]
+                    if kind['kind'] == 'article':
+                        continue
+                    result['assets'].append({'kind': 'images', 'project_id': project_id, 'sha256': row['sha256'],
+                                             'title': row['title'], 'label': project_name + {
+                                                 'composition': ' · 构图', 'first': ' · 首帧', 'last': ' · 尾帧',
+                                             }.get(kind.get('role'), '')})
+            except (WCEError, OSError, ValueError, KeyError):
+                result['partial'] = True
+    result['music'] = [row for _, row in sorted(music, key=lambda item: item[0], reverse=True)[:3]]
+    try:
+        local_x = studio.inner.x
+        x = local_x.home_local_overview() if lexists(local_x.root) else {'items': []}
+        for row in x['items']:
+            if not row['readback_matched']:
+                continue
+            result['published'].append({
+                'platform': 'x', 'title': (row['text'].strip() or 'X')[:240], 'label': 'X',
+                'connection_id': row['connection_id'], 'receipt': row['id'],
+                'url': 'https://x.com/i/web/status/' + row['id'],
+            })
+    except (AttributeError, WCEError, OSError, ValueError, KeyError):
+        result['partial'] = True
+    distinct = {}
+    for row in result['published']:
+        distinct.setdefault((row['platform'], row['connection_id'], row.get('url') or
+                             (row['receipt'], row.get('work_id'))), row)
+    result['published'] = list(distinct.values())[:3]
+    return result

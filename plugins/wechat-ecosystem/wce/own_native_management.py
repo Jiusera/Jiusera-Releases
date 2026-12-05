@@ -87,7 +87,7 @@ SCRIPT = r'''
    if(accountPanel.matches(':popover-open')){event.preventDefault();closeAccountNavigation({focus:true});}
  });
  mountOpenAhoyHints();
- const allowed=new Set(['wce.ui.wechat.context','wce.ui.wechat.daily_delivery_policy','own.wechat.authorized_drafts','own.wechat.authorized_write','own.wechat.broadcast_review','own.wechat.content','own.drafts.inventory','own.drafts.current.read',
+ const allowed=new Set(['wce.ui.profile.session','wce.ui.wechat.context','wce.ui.wechat.daily_delivery_policy','own.wechat.authorized_drafts','own.wechat.authorized_write','own.wechat.broadcast_review','own.wechat.content','own.drafts.inventory','own.drafts.current.read',
    'own.drafts.current.merge','own.drafts.current.status','wce.ui.openahoy.mcp.check',
    'own.publications.current.dispatch','own.publications.current.poll','own.publications.current.status',
    'wce.ui.wechat.component_binding','wce.ui.characters.dry_run',
@@ -328,7 +328,7 @@ SCRIPT = r'''
    }
   }
  })]));
- function dispose(){xOverviewCredits.dispose();xRelations.close();OAWorkspaceTheme.dispose();disableIMW();OAStudio.dispose();homeIntro?.close();showMedia('');studioSound.close();video.dispose();if(audioMode)audioWorkspace.close();xManagement?.dispose();xhsManagement?.dispose();projectContext?.dispose();closed=true;ready=false;for(const editor of editors.values())editor.setReady(false);
+ function dispose(){productProfile.dispose();xOverviewCredits.dispose();xRelations.close();OAWorkspaceTheme.dispose();disableIMW();OAStudio.dispose();homeIntro?.close();showMedia('');studioSound.close();video.dispose();if(audioMode)audioWorkspace.close();xManagement?.dispose();xhsManagement?.dispose();projectContext?.dispose();closed=true;ready=false;for(const editor of editors.values())editor.setReady(false);
    for(const p of pending.values()){clearTimeout(p.timer);p.reject(new Error('VIEW_CLOSED'));}pending.clear();
    for(const el of document.querySelectorAll('button,input,select,textarea'))el.disabled=true;
  }
@@ -2818,11 +2818,19 @@ SCRIPT = r'''
  }
  const xRelations=OAXRelations({...xToolServices,refreshAccounts:()=>refresh({afterWrite:true})});
  const analytics=OAWechatAnalytics(readAnalytics,openXLink);
+ const productProfile=JiuseraProfile({call:async args=>content(await tool('wce.ui.profile.session',args)),openLink:openXLink});
  const workbench=OAWorkbench({open:(target,{fromDock=false}={})=>target==='openahoy'&&fromDock?toggleOpenAhoyDock():openView(target,{user:true,focus:true}),bindCardContext:cardContext.bind,
-   readAnalytics,readActivity:()=>mediaTool('wce.ui.studio',{action:'home_activity'}),
-   openActivity:item=>item.type==='video-request'
-     ?openView('jiusera-canvas',{user:true,focus:true,shot:{scope:item.scope}})
-     :openView('l-unify',{user:true,focus:true,musicSelection:{project:item.project,song:item.song,version:item.version}}),
+   readAnalytics,showcase:{
+     readShowcase:()=>mediaTool('wce.ui.studio',{action:'home_showcase'}),
+     studio:(action,args)=>mediaTool('wce.ui.studio',{action,...args}),
+     director:(action,args)=>mediaTool('wce.ui.video.director.media',{action,...args}),
+     openWork:(kind,row)=>{
+       const options={user:true,focus:true};
+       if(kind==='canvas')return openView('jiusera-canvas',{...options,shot:{scope:row.scope}});
+       if(kind==='music')return openView('l-unify',{...options,musicSelection:{project:row.project,song:row.song,version:row.version}});
+       if(kind==='assets')return openView(row.kind,{...options,asset:row});
+     },
+   },
    openLink:openXLink,platformName,platformDirectoryIcon:(node,id,label)=>OAPlatformBranding.decorate(node,id,label,OAUI),
    accountName:row=>name(row)||row.label||row.account_id||''});
  const video = OAVideoCredential((name,args)=>mediaTool(name,args),()=>ready&&!closed,paintModelCredential);
@@ -3051,8 +3059,8 @@ SCRIPT = r'''
    articlePage.hidden=kind!=='articles';
    if(!kind)gallery.open();else gallery.close();
    document.dispatchEvent(new CustomEvent('jiusera:asset-category',{detail:{kind,asset}}));
-   if(kind==='characters')characters.open();
-   else if(kind==='images')imageAssets.open();
+   if(kind==='characters')characters.open(asset);
+   else if(kind==='images')imageAssets.open(asset);
    else if(kind==='ark')arkAssets.open();
    else if(kind==='sources')void newsSources.open();
    else if(['video','audio','gif'].includes(kind))monitor.open(kind,asset);
@@ -3263,6 +3271,7 @@ SCRIPT = r'''
    if(previous==='l-unify'&&screen!==previous){globalThis.OAIMWVideo?.forgetFolded?.();OAStudio.closeStudio();}
    if(previous!==screen&&['l-unify-home','l-unify-songs'].includes(previous))OAStudio.closeHome(screen);
    workbench.paint(screen,{showCanvas:screen==='canvas'});
+   productProfile.show(screen==='profile');
    syncOpenAhoyDock();
    paintStudioNavigation();
    guide?.render();
@@ -3487,7 +3496,7 @@ SCRIPT = r'''
    openStudio:(musicSelection,musicFeature)=>openView('l-unify',{user:true,focus:true,musicSelection,musicFeature}),
    openAssets:()=>openView('audio',{user:true,focus:true})
  };
- async function openView(target,{user=false,focus=false,shot,connection='',page,modelSection,modelProvider,musicSelection,musicProject,musicFeature,imwVideo=false,imwBinding,foldedScope}={}){
+ async function openView(target,{user=false,focus=false,shot,asset,connection='',page,modelSection,modelProvider,musicSelection,musicProject,musicFeature,imwVideo=false,imwBinding,foldedScope}={}){
    if(target==='jiusera-monitor'||target==='media'){target='l-unify';imwVideo=true;}
    imwIntent++;imwPending=null;setIMWOpening(false);
    closeFloatingMenus();
@@ -3508,7 +3517,7 @@ SCRIPT = r'''
    }
    if(studioRoutes.has(target)){
      const {section,kind}=studioRoutes.get(target);
-     enterStudio(section,{kind,user,focus,shot});
+     enterStudio(section,{kind,asset,user,focus,shot});
      return;
    }
    if(activePlatform!==target||view!=='platform')notice('');
@@ -3697,6 +3706,7 @@ SCRIPT = r'''
    hostCapabilities=host.hostCapabilities;ready=true;OAWorkspaceTheme.host(host.hostContext);projectContext.setReady(true,!!hostCapabilities.message?.text);bridge.postMessage({jsonrpc:'2.0',method:'ui/notifications/initialized'},'*');
    const launch=addressLaunch.target?addressLaunch:hostLaunch;
    void openView(launch?.target||homeView,launch||{});
+   productProfile.start();
    buttons();await refresh();
    // Optional host checks run after the first paint.
    requestAnimationFrame(()=>requestAnimationFrame(()=>{
@@ -3714,6 +3724,7 @@ def resource():
     from .own_branding import jiusera_header_style
     from .platform_capability_ui import HTML as capability_html, SCRIPT as capability_script, STYLE as capability_style
     from .own_management_ui import HOME_STYLE, STYLE as management_style, native_page_body
+    from .product_profile_ui import SCRIPT as profile_script, STYLE as profile_style
     from .management_workspace_ui import NATIVE_FINISH_STYLE, PLATFORM_ACCOUNT_NAV_STYLE
     from .select_inset import STYLE as select_style
     from .button_feedback import STYLE as pressure_style, SCRIPT as pressure_script
@@ -3771,11 +3782,11 @@ def resource():
     html = ('<!doctype html><html lang="en"><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
         '<title>Jiusera · Workspace</title><style>' + STYLE + management_style + project_style + template_style + schedule_style + operating_style + '</style>'
-        + '<style>' + studio_resource('css') + font_style() + NATIVE_FINISH_STYLE + video_style + provider_style + audio_style + stats_style + gif_style + HOME_STYLE + frame_style + monitor_style + director_style + review_style + characters_style + canvas_style + interaction_style + wechat_workspace_style + wechat_overview_style + wechat_setup_style + wechat_setup_preview_style + wechat_articles_style + PLATFORM_ACCOUNT_NAV_STYLE + guide_style + workbench_style + jiusera_header_style() + openahoy_board_style + assets_style + sources_style + trend_resource('css') + relief_style() + model_layout_style + card_motion_style + '</style>'
+        + '<style>' + studio_resource('css') + font_style() + NATIVE_FINISH_STYLE + video_style + provider_style + audio_style + stats_style + gif_style + HOME_STYLE + frame_style + monitor_style + director_style + review_style + characters_style + canvas_style + interaction_style + wechat_workspace_style + wechat_overview_style + wechat_setup_style + wechat_setup_preview_style + wechat_articles_style + PLATFORM_ACCOUNT_NAV_STYLE + guide_style + workbench_style + profile_style + jiusera_header_style() + openahoy_board_style + assets_style + sources_style + trend_resource('css') + relief_style() + model_layout_style + card_motion_style + '</style>'
         + mark_chrome(native_page_body(LOGO, settings_html(templates=True) + x_html + xhs_html + project_html, x_home_html=x_home_html, capability_html=capability_html))
         + '<style>' + wechat_desk_style + relations_style + wechat_content_style + wechat_operator_style + wechat_home_style + wechat_recovery_style + pressure_style + '</style>'
         + '<style id="jiusera-select-style">' + capability_style + select_style + '</style>'
-        + '<script>' + pressure_script + WORKSPACE_THEME + locale_script() + platform_branding_script() + wechat_recovery_script + settings_script(compact=True) + credential_seal_script + wechat_articles_script + wechat_home_script + wechat_overview_script + wechat_operator_script + wechat_desk_script + video_script + frame_script + provider_script + vidmuse_script + audio_script + stats_script + monitor_script + canvas_script + review_script + director_script + character_turntable_script + characters_script + assets_script + ark_assets_script + sources_script + relations_script + x_operations_script + x_collections_script + x_script + xhs_script + schedule_script + operating_script + project_script + interaction_script + guide_script + trend_resource('js') + workbench_script + openahoy_board_script + writing_rules_script + card_motion_script + studio_resource('js') + model_layout_script + capability_script + SCRIPT + '</script></body></html>')
+        + '<script>' + pressure_script + WORKSPACE_THEME + locale_script() + platform_branding_script() + wechat_recovery_script + settings_script(compact=True) + credential_seal_script + wechat_articles_script + wechat_home_script + wechat_overview_script + wechat_operator_script + wechat_desk_script + video_script + frame_script + provider_script + vidmuse_script + audio_script + stats_script + monitor_script + canvas_script + review_script + director_script + character_turntable_script + characters_script + assets_script + ark_assets_script + sources_script + relations_script + x_operations_script + x_collections_script + x_script + xhs_script + schedule_script + operating_script + project_script + interaction_script + guide_script + trend_resource('js') + workbench_script + openahoy_board_script + writing_rules_script + card_motion_script + studio_resource('js') + model_layout_script + capability_script + profile_script + SCRIPT + '</script></body></html>')
     return {'contents': [{'uri': RESOURCE, 'mimeType': MIME, 'text': html,
         '_meta': {'ui': {'csp': {'connectDomains': [], 'resourceDomains': ['https://pbs.twimg.com', 'https://wx.qlogo.cn', 'https://thirdwx.qlogo.cn', 'https://mmbiz.qpic.cn', 'https://mmbiz.qlogo.cn', 'https://cdn1.suno.ai',
                                                                  'https://cdn2.suno.ai', 'https://suno-data-uploads.s3.amazonaws.com', 'https://acemusic.ai'], 'frameDomains': []}},

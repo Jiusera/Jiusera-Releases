@@ -198,7 +198,8 @@ SPECS = {
         action('showcase_blob', {'media_id': studio_showcase.MEDIA_ID, 'offset': ORDINAL}),
         *gallery_cache.specs(action, PROJECT, HANDLE, ATTEMPT),
         action('asset_image_library', {}),
-        action('asset_image_thumbnail', PROJECT_ARG | {'sha256': HANDLE}, {'connection_id': ARTICLE_SELECTOR['connection_id']}),
+        action('asset_image_thumbnail', PROJECT_ARG | {'sha256': HANDLE}, {
+            'connection_id': ARTICLE_SELECTOR['connection_id'], 'small': {'type': 'boolean'}}),
         action('asset_image_original', PROJECT_ARG | {'sha256': HANDLE, 'offset': ORDINAL}, {'connection_id': ARTICLE_SELECTOR['connection_id']}),
         action('character_manifest_files', PROJECT_ARG, {'directory': characters.PATH}),
         action('character_manifest_pick', PROJECT_ARG | {'path': characters.PATH}),
@@ -345,7 +346,8 @@ class DirectorRouter:
             return asset_images.catalog(self.director)
         if command in {'asset_image_original', 'asset_image_thumbnail'}:
             from . import asset_image_library as asset_images
-            return asset_images.original(self.director, args, thumbnail=command.endswith('thumbnail'))
+            return asset_images.original(self.director, args, thumbnail=command.endswith('thumbnail'),
+                                         small=args.get('small', False))
         if command == 'character_library':
             return self.characters.list()
         if command == 'stage_catalog':

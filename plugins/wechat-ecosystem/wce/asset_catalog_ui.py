@@ -1301,7 +1301,14 @@ function OAImageAssets(tool){
  const changed=()=>{listedScroll=0;detailScroll=0;draw();keep();};
  search.oninput=changed;filter.onchange=changed;refresh.onclick=()=>void read();
  list.onscroll=detail.onscroll=()=>{if(active)keep();};
- return {open(){active=true;root.hidden=false;void read();},close(){
+ return {open(target){
+   active=true;root.hidden=false;
+   if(target?.project_id&&/^[a-f0-9]{64}$/.test(target.sha256)){
+     selected=rowKey(target);filter.value='';filter.dataset.saved=target.project_id;
+     search.value='';detailScroll=0;root.dataset.detail='true';
+   }
+   void read();
+ },close(){
    if(!active)return;keep();active=false;readTimer++;clearImage();root.hidden=true;
  }};
 }

@@ -76,6 +76,7 @@ FAMILIES = [
     dict(selector="#wechatArticlesPage .wx-article-card", parts=[(":scope>img", 10), (":scope>span", 13)],
          focus=[":self strong"]),
     dict(selector="#wbPublished .wb-published-card", parts=[(".jh-work-meta", 8), ("h3", 15), (".jh-work-metrics", 8)], clipped=True),
+    dict(selector="#wbPublished .jhs-card", parts=[], whole=True),
     dict(selector="#wbMusicHome .lh-project-card", parts=[], plane=".lh-project-plane",
          focus=[":self .lh-project-name strong"]),
     dict(selector="#wbMusicHome .lh-recent-card", parts=[], plane=".lh-recent-plane",

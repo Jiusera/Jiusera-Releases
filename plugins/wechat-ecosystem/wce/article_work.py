@@ -77,7 +77,8 @@ def publication_status(policy, registry, receipt):
     }
 
 
-def snapshot(pointer, registry, *, version=None, detail=False, known_version=None, slot=None, offset=0, thumbnail=False, excerpt=False):
+def snapshot(pointer, registry, *, version=None, detail=False, known_version=None, slot=None, offset=0,
+             thumbnail=False, excerpt=False, publication=False, small=False):
     registry, policy, guard, binding = scope(pointer['connection_id'], registry)
     require(pointer['binding'] == digest(binding), 'ARTICLE_WORK_BINDING_CHANGED')
     bundle, article_id = pointer['bundle_id'], pointer['article_id']
@@ -104,7 +105,7 @@ def snapshot(pointer, registry, *, version=None, detail=False, known_version=Non
             if thumbnail:
                 from .video_director_media import preview_image_bytes
                 guard()
-                return preview_image_bytes(raw, metadata['sha256'], False)
+                return preview_image_bytes(raw, metadata['sha256'], small)
             require(0 <= offset < len(raw), 'ARTICLE_WORK_IMAGE_RANGE')
             payload = raw[offset:offset + CHUNK]
             guard()
@@ -150,10 +151,11 @@ def snapshot(pointer, registry, *, version=None, detail=False, known_version=Non
                 result['images'] = {key: {k: item[k] for k in ('sha256', 'size', 'declared_type', 'role')}
                                     for key, item in assets.items()}
                 result['source_sha256'] = article.get('provenance', {}).get('source_sha256')
+        if detail or publication:
             ids = [item['id'] for item in manifest['document']['articles']] if manifest['schema'] != 1 else ['article']
             receipts = original_receipts(db, binding, bundle, row['version'], row['digest'], ids.index(article_id) + 1)
         guard()
-    if detail:
+    if detail or publication:
         result['receipts'] = [publication_status(policy, registry, receipt) for receipt in receipts]
         guard()
     return result
