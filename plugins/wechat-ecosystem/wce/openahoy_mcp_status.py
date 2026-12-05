@@ -5,6 +5,7 @@ from time import time
 from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
+from .domestic_network import MODES, PLATFORMS, open_for, preference
 from .prepared_contracts import strict_validate
 from .tools import schema
 
@@ -15,6 +16,10 @@ ENDPOINTS = {
     'meta_ads': ('https://mcp.facebook.com/ads', 'POST'),
 }
 SPEC = schema({'service': {'type': 'string', 'enum': list(ENDPOINTS)}})
+NETWORK = 'wce.ui.openahoy.network'
+NETWORK_PLATFORM = {'type': 'string', 'enum': list(PLATFORMS)}
+NETWORK_MODE = {'type': 'string', 'enum': list(MODES)}
+NETWORK_SPEC = schema({'platform_id': NETWORK_PLATFORM}, {'mode': NETWORK_MODE})
 
 
 class _NoRedirect(HTTPRedirectHandler):
@@ -59,8 +64,9 @@ def check(service, *, opener=None):
 
 
 class OpenAhoyMCPStatus:
-    def __init__(self, inner):
+    def __init__(self, inner, registry=None):
         self.inner = inner
+        self.registry = registry
 
     def __getattr__(self, name):
         return getattr(self.inner, name)
@@ -81,10 +87,23 @@ class OpenAhoyMCPStatus:
             'annotations': {'readOnlyHint': True, 'destructiveHint': False,
                             'openWorldHint': True, 'idempotentHint': True},
             '_meta': {'ui': {'visibility': ['app']}},
+        }, {
+            'name': NETWORK, 'title': '国内平台网络设置',
+            'description': 'Read or save only the local request routing preference for an eligible platform. Does not contact the platform.',
+            'inputSchema': NETWORK_SPEC, 'outputSchema': schema({'platform_id':NETWORK_PLATFORM,'mode':NETWORK_MODE}),
+            'annotations': {'readOnlyHint': False, 'destructiveHint': False,
+                            'openWorldHint': False, 'idempotentHint': True},
+            '_meta': {'ui': {'visibility': ['app']}},
         }]
 
     def call(self, name, arguments):
+        if name == NETWORK:
+            strict_validate(arguments, NETWORK_SPEC)
+            platform = arguments['platform_id']
+            return {'platform_id': platform, 'mode': preference(self.registry, platform, arguments.get('mode'))}
         if name != TOOL:
             return self.inner.call(name, arguments)
         strict_validate(arguments, SPEC)
-        return check(arguments['service'])
+        service = arguments['service']
+        opener = open_for(self.registry, 'douyin', _NoRedirect) if service == 'douyin' else None
+        return check(service, opener=opener)

@@ -63,6 +63,7 @@ FAMILIES = [
          clipped=True, skin=False, focus=[".ob-platform-entry .oa-platform-mark", ".ob-account-name .ob-account-label"]),
     dict(selector="#wbDouyin .ob-douyin-choice", parts=[(".avatar", 15), (".ob-state", 8)],
          focus=[":self .ob-state"]),
+    dict(selector="#wbDouyin :is(.dy-feature,.dy-card)", parts=[], whole=True),
     dict(selector="body:not(.oa-wechat-overview) :is(#accountPanel,#wechatAccountPicker) .account-select", parts=[(".avatar", 13), (".oa-account-copy", 16)], clipped=True,
          focus=[":self .oa-account-copy"]),
     dict(selector="body.oa-wechat-overview #wechatAccountPicker #accounts>.account:not(:has(details[open]))", parts=[], whole=True),

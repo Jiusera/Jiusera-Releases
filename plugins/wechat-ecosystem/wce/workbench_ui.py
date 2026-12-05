@@ -21,7 +21,7 @@ def chrome(icon):
         'x': (('x_home', '账号主页', 'person'), ('x_produce', '发帖', 'plus'),
               ('x_posts', '帖子数据', 'analytics'), ('x_settings', '账号配置', 'gear')),
         'xiaohongshu': (('xhs_login', '重新登录本号', 'person'),),
-        'douyin': (('douyin_identity', '本号资料', 'person'),),
+        'douyin': (('douyin_identity', '本号设置', 'settings'),),
     }
     account_tools = ''.join(
         f'<div data-platform="{platform}" hidden>' + ''.join(
@@ -119,6 +119,17 @@ def chrome(icon):
  <dialog id="openAhoyPlatformDialog" aria-labelledby="openAhoyPlatformTitle">
   <h2 id="openAhoyPlatformTitle"></h2>
   <div id="openAhoyPlatformActions"></div>
+  <section id="openAhoyNetwork" hidden aria-label="接口连接">
+   <label for="openAhoyNetworkMode">接口连接</label>
+   <div class="wb-network-choice">
+    <select id="openAhoyNetworkMode" aria-describedby="openAhoyNetworkScope">
+     <option value="SYSTEM">跟随系统</option><option value="DIRECT">直连</option>
+    </select>
+    <button id="openAhoyNetworkSave" type="button" disabled>保存</button>
+   </div>
+   <p id="openAhoyNetworkScope"></p>
+   <p id="openAhoyNetworkStatus" role="status"></p>
+  </section>
   <form method="dialog"><button type="submit">关闭</button></form>
  </dialog>
 </div>'''
@@ -898,6 +909,14 @@ body[data-color-scheme=dark] #openAhoyDockNavigation .oa-platform-logo--dark{dis
 #openAhoyPlatformDialog h2{margin:0 0 10px;font-size:16px}
 #openAhoyPlatformActions{display:flex;flex-wrap:wrap;gap:6px;margin-block:0 12px}
 #openAhoyPlatformDialog button{min-block-size:36px}
+#openAhoyPlatformDialog:has(#openAhoyNetwork:not([hidden])){background:var(--surface);color:var(--ink);
+ border:1px solid var(--line);border-radius:16px;box-shadow:var(--oa-panel-shadow)}
+#openAhoyNetwork{border-block-start:1px solid var(--line);margin-block:12px;padding-block-start:10px}
+#openAhoyNetwork label{font-weight:650}
+.wb-network-choice{display:flex;flex-wrap:wrap;gap:6px;margin-block:6px}
+.wb-network-choice select{flex:1;min-block-size:36px}
+#openAhoyNetwork p{margin:6px 0;color:var(--muted);font-size:12px;line-height:1.5}
+#openAhoyNetworkStatus:empty{display:none}
 @media(prefers-reduced-motion:no-preference){
  .wb-dock-entries [data-wb-disclosure],
  body.oa-management.oa-native[data-workbench] .wb-dock [data-wb-disclosure]>button{

@@ -353,8 +353,33 @@ body.oa-management.oa-native .oa-account-rail :is(#accounts,.oa-account-rail-lis
 #xAccountEvidence p{margin:0;min-width:0}
 .ob-douyin-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);margin:0}
 #wbDouyin{min-height:0;flex:1;overflow:auto;padding:
- var(--wb-top) calc(var(--wb-side-width) + 12px) var(--wb-dock)}
-.ob-douyin-layout{color:var(--wb-ink)}
+ calc(var(--wb-top) - 7px) clamp(39px,3.2vw,50px) var(--wb-dock) clamp(12px,1.2vw,22px)}
+#wbDouyin .ob-douyin-layout{color:var(--wb-ink);width:100%;margin:0;--oa-account-gap:clamp(10px,1vw,16px)}
+#wbDouyin .oa-account-rail-tools{justify-content:center;margin:0;gap:5px}
+#wbDouyin .oa-account-rail-name{border:0;background:transparent!important;box-shadow:none!important;padding:0;color:inherit;cursor:pointer}
+#wbDouyin #douyinAccountList{padding:7px;gap:8px}
+body.oa-management.oa-native #wbDouyin #douyinAccountList>.account{
+ background:var(--oh-surface,var(--wb-surface));box-shadow:var(--oh-control,var(--wb-depth));
+ border-radius:12px;min-height:53px
+}
+body.oa-management.oa-native #wbDouyin #douyinAccountList>.account.is-selected{
+ background:color-mix(in srgb,var(--wb-active) 13%,var(--oh-surface,var(--wb-surface)))
+}
+#wbDouyin .dy-add-account{
+ display:flex;justify-content:center;align-items:center;gap:6px;min-height:53px;width:100%;margin:0;
+ border:0;border-radius:12px;color:inherit;background:var(--oh-surface,var(--wb-surface));
+ box-shadow:var(--oh-control,var(--wb-depth));font:inherit
+}
+#wbDouyin .dy-add-account .dy-plus{font-size:18px;line-height:1}
+#wbDouyin .dy-add-account:focus-visible{outline:2px solid var(--wb-active);outline-offset:2px}
+@media(max-width:699px){
+ #wbDouyin{padding-inline:8px 36px}
+ #wbDouyin .ob-douyin-layout{--oa-account-gap:7px}
+ #wbDouyin #douyinAccountList{padding:4px}
+ #wbDouyin #douyinAccountRail:not([data-expanded]) .dy-add-account{min-height:40px;padding:3px}
+ #wbDouyin #douyinAccountRail:not([data-expanded]) .dy-add-account span:nth-child(2){display:none}
+ #wbDouyin #douyinAccountRail:not([data-expanded]) #douyinAccountList>.account{min-height:44px}
+}
 .ob-douyin-layout :is(aside,section){min-width:0}
 .ob-douyin-layout h2{margin:0 0 12px;font-size:16px}
 .ob-douyin-layout h3{margin:0;font-size:14px}
@@ -371,6 +396,12 @@ body.oa-management.oa-native .oa-account-rail :is(#accounts,.oa-account-rail-lis
 .ob-douyin-identity{display:flex;align-items:center;gap:12px;min-width:0}
 .ob-douyin-identity .avatar{width:48px;height:48px;flex:none}
 .ob-douyin-identity strong{overflow-wrap:anywhere}
+.ob-douyin-post[hidden]{display:none}
+.ob-douyin-post label{display:grid;gap:6px}
+.ob-douyin-post input{max-width:100%;min-width:0;color:inherit;min-height:40px}
+.ob-douyin-code{display:grid;justify-items:start;gap:8px}
+.ob-douyin-code img{display:block;width:min(100%,300px);height:auto;box-sizing:border-box;
+  background:#fff;padding:18px;border-radius:12px;image-rendering:pixelated}
 @media(max-width:699px){
  .oa-management.oa-native.oa-account-workspace .oa-content,#wbDouyin{padding-inline:8px calc(var(--wb-side-width) + 6px)}
  body.oa-management.oa-native.oa-account-workspace #nativeWorkspace:not([hidden]),.ob-douyin-layout{
@@ -474,7 +505,7 @@ function OAAccountRail(root,toggle,ui,labels=['展开账号列表','收起账号
  });
  return {show,collapse:()=>setExpanded(false)};
 }
-function OAOpenAhoyBoard({ui,decorate,avatar,manage,reload,openLink,checkService,selectDouyin,handoff,wechatName,detect,accountContext}){
+function OAOpenAhoyBoard({ui,decorate,avatar,manage,reload,openLink,checkService,selectDouyin,handoff,wechatName,detect,douyinAction,refreshDouyin,douyinVideoAction,openCanvas,accountContext}){
  const wechat='wechat_official_account',douyin='douyin';
  const workspaces={
    [wechat]:['nativeWorkspace','打开公众号配置','打开公众号账号 {0}'],
@@ -500,7 +531,7 @@ function OAOpenAhoyBoard({ui,decorate,avatar,manage,reload,openLink,checkService
    ['wechat_official_account','微信公众号','图文、草稿、普通发表与群发接口','已接入公众号草稿、普通发表及适用账号的群发。','发布权限取决于公众号类型和接口授权。'],
    ['x','X','帖子、媒体上传、作品查询','已接入发帖、媒体上传及读回。','发帖、媒体和读取各需对应 OAuth 权限；额度和平台状态另行核验。'],
    ['xiaohongshu','小红书','创作服务平台支持图文和视频笔记','已接入隔离浏览器登录、图文笔记操作及读回。','会话由浏览器保存，需打开创作后台才能核实登录及发布能力。'],
-   ['douyin','抖音','OpenAPI 支持图片和视频发布；MCP 广场提供检索。','首期仅支持测试账号身份绑定。','普通网站应用由 Jiusera 运营方申请并通过审核，创作者使用自己的抖音号授权。'],
+   ['douyin','抖音','OpenAPI 支持图片和视频发布；MCP 广场提供检索。','支持官方账号授权与网页投稿。','普通网站应用由 Jiusera 运营方申请并通过审核，创作者使用自己的抖音号授权。'],
    ['tiktok','TikTok','Content Posting API 支持照片和视频。Social 与广告各有独立 MCP。','','需要应用审核和用户授权。'],
    ['bilibili','哔哩哔哩','官方 Open API 支持视频及专栏投稿。','','需要应用通过审核并取得账号授权。'],
    ['instagram','Instagram','Meta API 支持专业账号发布图片、视频、Reels 和轮播。','','需要专业账号及内容发布权限。'],
@@ -551,7 +582,7 @@ function OAOpenAhoyBoard({ui,decorate,avatar,manage,reload,openLink,checkService
    check:'m3 8 3 3 7-7', close:'m4 4 8 8m0-8-8 8',
  };
  let data={directory:[],rows:[],reads:{}},loaded=false,loading=false;
- let douyinSelection='';
+ let douyinSelection='',douyinSettingsOpen=false;
  function el(tag,key,...args){
    const node=document.createElement(tag);if(key)ui.set(node,key,...args);return node;
  }
@@ -591,6 +622,10 @@ function OAOpenAhoyBoard({ui,decorate,avatar,manage,reload,openLink,checkService
  }
  function status(row){
    if(row.platform_id==='douyin')return '本机已绑定抖音身份';
+   if(row.binding_provider==='WECHAT_THIRD_PARTY'){
+     if(row.component_grant?.state==='STALE')return '绑定状态待更新';
+     if(row.component_grant?.state==='REVOKED')return '公众号已撤销授权';
+   }
    if(row.authorization?.state==='REFRESH_DUE')return '已绑定，获准发帖时自动续期';
    if(row.authorization?.state==='REFRESHING')return '已绑定，正在续期';
    if(row.authorization?.state==='REFRESH_UNKNOWN')return '续期结果待核，原绑定和回执仍保留';
@@ -606,6 +641,10 @@ function OAOpenAhoyBoard({ui,decorate,avatar,manage,reload,openLink,checkService
  function compactStatus(row,stale){
    if(stale)return ['上次记录','unknown'];
    if(row.platform_id==='douyin')return ['已绑定','ready'];
+   if(row.binding_provider==='WECHAT_THIRD_PARTY'){
+     if(row.component_grant?.state==='STALE')return ['绑定状态待更新','unknown'];
+     if(row.component_grant?.state==='REVOKED')return ['已撤销授权','attention'];
+   }
    if(row.authorization?.state==='REFRESH_DUE')return ['已绑定','ready'];
    if(row.authorization?.state==='REFRESHING')return ['正在续期','ready'];
    if(row.authorization?.state==='REFRESH_UNKNOWN')return ['续期待核','unknown'];
@@ -688,11 +727,19 @@ function OAOpenAhoyBoard({ui,decorate,avatar,manage,reload,openLink,checkService
    dialog.scrollTop=0;
    $('obPlatformClose').focus({preventScroll:true});
  }
+ function showDouyinSettings(){
+   douyinSettingsOpen=true;douyinVideoDesk.hide();paintDouyin();
+   douyinSettingsBack.focus({preventScroll:true});
+ }
+ function chooseDouyin(connection){
+   douyinRail.collapse();douyinSettingsOpen=false;
+   douyinSelection=connection;selectDouyin(connection);paintDouyin();
+ }
  function paintDouyin(){
    douyinRail.show(!$('wbDouyin').hidden);
    if($('wbDouyin').hidden)return;
    ui.set($('wbDouyinTitle'),douyinSelection?'抖音账号':'抖音');
-   const {accounts,state}=model(douyin);
+   const {accounts,state,adapter}=model(douyin);
    const stale=state==='FAILED';
    const row=douyinSelection?accounts.find(item=>item.connection_id===douyinSelection):null;
    const focus=douyinList.contains(document.activeElement)?document.activeElement.dataset.connection:null;
@@ -715,8 +762,15 @@ function OAOpenAhoyBoard({ui,decorate,avatar,manage,reload,openLink,checkService
      pick.setAttribute('aria-label',name.textContent);pick.setAttribute('aria-current',String(row===item));
      pick.setAttribute('aria-pressed',String(row===item));pick.setAttribute('aria-controls','obDouyinDetails');
      const image=avatar(item);image.setAttribute('aria-hidden','true');pick.append(image,copy);
-     pick.onclick=()=>{douyinRail.collapse();douyinSelection=item.connection_id;selectDouyin(douyinSelection);paintDouyin();};
+     pick.onclick=()=>chooseDouyin(item.connection_id);
      account.append(pick);accountContext?.(account,pick,item,pick.onclick,stale);douyinList.append(account);
+   }
+   if(adapter?.douyin_login_supported&&loaded&&!stale){
+     const add=el('button');add.type='button';add.className='dy-add-account';ui.attr(add,'aria-label','绑定抖音账号');
+     const plus=el('span','+');plus.className='dy-plus';plus.setAttribute('aria-hidden','true');
+     add.append(plus,el('span','绑定账号'));
+     add.onclick=event=>{chooseDouyin('');showDouyinSettings();beginDouyin(event);};
+     douyinList.append(add);
    }
    if(focus)[...douyinList.querySelectorAll('button')].find(node=>node.dataset.connection===focus)?.focus({preventScroll:true});
    douyinIdentity.replaceChildren(el('h3','账号身份'));
@@ -730,7 +784,47 @@ function OAOpenAhoyBoard({ui,decorate,avatar,manage,reload,openLink,checkService
        el('p','本应用 OpenID：{0}',row.masked_open_id||'—'),
        timeLine('最近远端核验：{0}',row.last_verified_at));
    }else if(douyinSelection&&loaded)douyinIdentity.append(el('p','当前工作区没有此抖音账号。'));
-   else douyinIdentity.append(el('p',!loaded?'正在读取账号…':accounts.length?'从左侧选择抖音账号。':'尚未绑定抖音账号。当前版本仅支持测试账号绑定。'));
+   else douyinIdentity.append(el('p',!loaded?'正在读取账号…':accounts.length?'从左侧选择抖音账号。':'尚未绑定抖音账号。'));
+   if(adapter?.douyin_login_supported&&loaded&&!stale){
+     const action=button(row?'核验本号授权':'绑定抖音账号','link',
+       event=>row?void callDouyin('BEGIN_PROFILE',{connection_id:row.connection_id}):beginDouyin(event));
+     const controls=el('div');controls.className='ob-actions';controls.append(action);
+     if(row){
+       const connect=button('接通官网工作台','link',async()=>{
+         try{
+           const reply=await douyinVideoAction('CONNECT_STUDIO',{connection_id:row.connection_id});
+           ui.set(douyinAuthMessage,reply.status==='ACTIVE'?'官网工作台已连接。':
+            reply.status==='AUTHORIZATION_REQUIRED'?'先核验本号官方授权，再接通官网工作台。':'官网工作台暂未就绪。');
+         }catch(_){ui.set(douyinAuthMessage,'暂时无法确认官网工作台状态。');}
+       });
+       const analytics=button('授权账号和作品数据','link',async()=>{
+         try{
+           const reply=await douyinVideoAction('GRANT_DATA',{connection_id:row.connection_id});
+           if(!reply.authorize_url){ui.set(douyinAuthMessage,'当前无可用的官网数据授权入口。');return;}
+           const url=new URL(reply.authorize_url);
+           if(url.origin!=='https://www.readysteadysound.com'||url.pathname!=='/jiusera/api/oauth/douyin/studio/grant/authorize'||
+              !/^[A-Za-z0-9_-]{43}$/.test(url.searchParams.get('transaction')||''))throw Error('INVALID_GRANT_LINK');
+           await openLink(url.href);
+           ui.set(douyinAuthMessage,'请在官方授权页完成本号核对。');
+         }catch(_){ui.set(douyinAuthMessage,'暂时无法打开官方数据授权页。');}
+       });
+       controls.append(connect,analytics);
+     }
+     const ownsReceipt=!douyinAuthTarget||douyinAuthTarget===douyinSelection;
+     if(douyinAuthorizing&&ownsReceipt){
+       controls.append(button('核对授权结果','check',()=>void callDouyin('STATUS')));
+       if(!douyinSaved)controls.append(button('取消授权','close',()=>void callDouyin('CANCEL')));
+     }
+     for(const child of controls.children)child.disabled=douyinAuthBusy;
+     action.disabled=douyinAuthBusy||douyinAuthorizing;
+     douyinIdentity.append(controls);
+     if(ownsReceipt)douyinIdentity.append(douyinAuthMessage);
+   }
+   setDouyinPostTarget(douyinSettingsOpen&&!stale?row:null);
+   for(const panel of [douyinIdentity,douyinCapabilities,douyinMcp,douyinSettingsBack])panel.hidden=!douyinSettingsOpen;
+   douyinVideoDesk.node.hidden=douyinSettingsOpen;
+   if(!douyinSettingsOpen)douyinVideoDesk.show(stale?null:row,accounts);
+   railName.setAttribute('aria-current',!douyinSelection&&!douyinSettingsOpen?'page':'false');
    ui.set(douyinProfileState,row?.presentation?.avatar&&accountLabel(row)?'已读回抖音公开资料':'待读取公开资料');
  }
  function details(item){
@@ -887,14 +981,16 @@ function OAOpenAhoyBoard({ui,decorate,avatar,manage,reload,openLink,checkService
  const douyinRailRoot=el('aside');douyinRailRoot.className='oa-account-rail';douyinRailRoot.id='douyinAccountRail';
  ui.attr(douyinRailRoot,'aria-label','抖音账号');
  const railTools=el('div');railTools.className='oa-account-rail-tools';
- const railName=el('div');railName.className='oa-account-rail-name';
- OAPlatformBranding.decorate(railName,douyin,'抖音',ui);
+ const railName=el('button');railName.type='button';railName.className='oa-account-rail-name';
+ OAPlatformBranding.decorate(railName,douyin,'抖音',ui);ui.attr(railName,'aria-label','抖音平台首页');
+ railName.onclick=()=>chooseDouyin('');
  const railToggle=el('button');railToggle.className='oa-account-rail-toggle';railToggle.type='button';
  railToggle.setAttribute('aria-controls','douyinAccountList');railToggle.setAttribute('aria-expanded','false');
  railToggle.hidden=true;railToggle.setAttribute('aria-label','展开账号列表');railToggle.append(icon('chevron'));
  railTools.append(railName,railToggle);
  const railPanel=el('div');railPanel.className='oa-account-rail-panel';
- douyinList.className='oa-account-rail-list';douyinList.id='douyinAccountList';railPanel.append(douyinList);
+ douyinList.className='oa-account-rail-list';douyinList.id='douyinAccountList';
+ railPanel.append(douyinList);
  douyinRailRoot.append(railTools,railPanel);
  const douyinRail=OAAccountRail(douyinRailRoot,railToggle,ui);
  douyinMain.className='ob-douyin-main';douyinMain.id='obDouyinDetails';
@@ -904,7 +1000,7 @@ function OAOpenAhoyBoard({ui,decorate,avatar,manage,reload,openLink,checkService
  const capabilityList=el('dl');
  const douyinProfileState=el('dd','待读取公开资料');
  capabilityList.append(el('dt','昵称与头像'),douyinProfileState);
- for(const [feature,state] of [['作品与统计','需要对应数据权限'],['内容投稿','待平台审核与接入']])
+ for(const [feature,state] of [['作品与统计','需要对应数据权限'],['内容投稿','用抖音 App 扫码，核对后确认发表']])
    capabilityList.append(el('dt',feature),el('dd',state));
  const docFeedback=el('p');docFeedback.setAttribute('role','status');docFeedback.hidden=true;
  const accessLinks=el('div');accessLinks.className='ob-actions';
@@ -915,7 +1011,177 @@ function OAOpenAhoyBoard({ui,decorate,avatar,manage,reload,openLink,checkService
  douyinCapabilities.append(el('h3','平台能力与账号条件'),capabilityList,accessLinks,docFeedback);
  const douyinMcp=el('section');douyinMcp.className='ob-douyin-panel';
  douyinMcp.append(el('h3','抖音 MCP 接入与只读核验'),serviceSection(mcpServices[douyin][0]));
- douyinMain.append(douyinIdentity,douyinCapabilities,douyinMcp);douyinPage.append(douyinRailRoot,douyinMain);
+ let douyinAuthBusy=false,douyinAuthorizing=false,douyinAuthActive=false,douyinAuthPoll;
+ let douyinAuthReceipt='',douyinAuthTarget='',douyinAuthExpiry=0,douyinAuthErrors=0,douyinAuthSeen=false,douyinSaved='';
+ const douyinAuthMessage=el('p');douyinAuthMessage.setAttribute('role','status');
+ function scheduleDouyinAuth(delay){
+   clearTimeout(douyinAuthPoll);
+   if(douyinAuthActive&&!document.hidden&&!douyinAuthBusy)
+     douyinAuthPoll=setTimeout(()=>void callDouyin('STATUS'),delay);
+ }
+ function returnedToDouyin(){
+   if(douyinAuthActive&&!document.hidden&&(!douyinAuthSeen||douyinAuthorizing))
+     scheduleDouyinAuth(100);
+ }
+ addEventListener('focus',returnedToDouyin);
+ document.addEventListener('visibilitychange',()=>{
+   if(document.hidden)clearTimeout(douyinAuthPoll);
+   else returnedToDouyin();
+ });
+ function beginDouyin(event){
+   if(douyinAuthBusy||douyinAuthorizing)return;
+   let popup=null;
+   if(event?.isTrusted){
+     try{popup=window.open('about:blank','_blank','popup');}catch(_){}
+   }
+   void callDouyin('BEGIN',{close_on_saved:true},popup);
+ }
+ async function callDouyin(operation,args={},popup=null){
+   if(douyinAuthBusy)return;
+   const starting=operation==='BEGIN'||operation==='BEGIN_PROFILE';
+   clearTimeout(douyinAuthPoll);
+   douyinAuthBusy=true;paintDouyin();
+   try{
+     const reply=await douyinAction(operation,!starting&&douyinAuthReceipt?{receipt_id:douyinAuthReceipt}:args);
+     if(!reply?.status)throw Error('DOUYIN_BINDING_READ');
+     douyinAuthSeen=true;douyinAuthErrors=reply.read_unavailable||reply.status==='SAVED_PENDING_CONFIRMATION'?douyinAuthErrors+1:0;
+     douyinAuthorizing=['PENDING','SAVED_PENDING_CONFIRMATION'].includes(reply.status);
+     if(douyinAuthorizing){
+       douyinAuthReceipt=reply.receipt_id||douyinAuthReceipt;
+       douyinAuthTarget=reply.target_connection_id||args.connection_id||'';
+       douyinAuthExpiry=reply.expires_at;
+       if(reply.status==='SAVED_PENDING_CONFIRMATION'){
+         const cid=reply.connection_id;
+         if(douyinSaved!==cid){douyinSaved=cid;await refreshDouyin();}
+         ui.set(douyinAuthMessage,'抖音账号已保存，返回页关闭状态暂未确认。');
+       }else ui.set(douyinAuthMessage,reply.read_unavailable?
+         '暂未读到原授权结果，已打开的抖音页可以继续。':'请在抖音官方页确认账号，完成后这里会自动核对。');
+       if(starting&&reply.authorization_url&&douyinAuthActive){
+         const link=new URL(reply.authorization_url);
+         if(link.origin!=='https://www.readysteadysound.com'||link.pathname!=='/jiusera/api/oauth/douyin/authorize'||
+            !/^[A-Za-z0-9_-]{43}$/.test(link.searchParams.get('transaction')||''))throw Error('INVALID_LINK');
+         if(popup&&!popup.closed){
+           try{popup.location.replace(link.href);popup=null;return;}
+           catch(_){popup.close();popup=null;}
+         }
+         void openLink(link.href).catch(()=>{
+           if(douyinAuthorizing)ui.set(douyinAuthMessage,'未能打开抖音官方页。可继续已打开的授权页，或取消本次授权后重试。');
+         });
+       }
+     }else if(['BOUND','PROFILE_UPDATED','PROFILE_PARTIAL','PROFILE_UNAVAILABLE'].includes(reply.status)){
+       ui.set(douyinAuthMessage,reply.status==='PROFILE_UNAVAILABLE'?'账号已核对，抖音未提供昵称和头像。':
+         reply.status==='PROFILE_PARTIAL'?'账号已核对，抖音仅返回部分资料。':'已核对抖音账号。');
+       if(douyinSaved!==reply.connection_id)await refreshDouyin();
+     }else {
+       const messages={IDLE:'',RECEIPT_MISMATCH:'本页的原授权已结束。请回到发起授权的账号。',
+         BINDING_STORAGE_UNAVAILABLE:'暂时无法读取授权记录。请检查本机钥匙串后再试。',
+         ACCOUNT_MISMATCH:'授权的是另一个抖音账号，原绑定仍保留。',
+         DENIED:'此次授权未通过。',EXPIRED:'授权已过期，请重新核验本号。',CANCELLED:'已取消此次授权。',
+         PROFILE_TARGET_NOT_ALLOWED:'官网目前未给所选抖音账号开放资料核验。',PENDING_OTHER:'另一笔授权仍在等待确认。'};
+       ui.set(douyinAuthMessage,messages[reply.status]??'暂时无法核对授权，请查回原授权结果。');
+       if(reply.status==='IDLE'&&douyinAuthReceipt)await refreshDouyin();
+     }
+   }catch(_){
+     douyinAuthErrors++;
+     ui.set(douyinAuthMessage,'暂时未读到原授权结果。已打开的授权页可以继续。');
+   }finally{
+     douyinAuthBusy=false;
+     if(popup&&!popup.closed)popup.close();
+     if(!douyinAuthorizing){douyinAuthReceipt='';douyinAuthExpiry=0;douyinSaved='';}
+     paintDouyin();
+     const remaining=douyinAuthExpiry*1000-Date.now();
+     if(douyinAuthorizing&&remaining>=-1000)
+       scheduleDouyinAuth(Math.min(Math.max(100,remaining+100),
+         douyinAuthErrors?Math.min(30000,2500*2**Math.min(4,douyinAuthErrors)):2500));
+   }
+ }
+ const douyinPost=el('section');douyinPost.className='ob-douyin-panel ob-douyin-post';douyinPost.hidden=true;
+ const sourceLabel=el('label');sourceLabel.append(el('span','选择要投稿的 MP4'));
+ const postFile=el('input');postFile.type='file';postFile.accept='video/mp4,.mp4';sourceLabel.append(postFile);
+ const postTarget=el('p'),postStatus=el('p');postStatus.setAttribute('role','status');
+ const postCode=el('div');postCode.className='ob-douyin-code';
+ const postActions=el('div');postActions.className='ob-actions';
+ const prepareCode=button('生成投稿二维码','go',()=>void requestCode(true));
+ const restoreCode=button('查回原扫码','refresh',()=>void requestCode(false));
+ postActions.append(prepareCode,restoreCode);
+ douyinPost.append(el('h3','网页投稿'),postTarget,
+   el('p','本次联调使用官网预置的样片。选取原文件后，会核对它与官网样片是否一致。'),
+   sourceLabel,postActions,postStatus,postCode);
+ let postConnection='',postSequence=0,postMedia=null,postBusy=false,postExpiry;
+ function postButtons(){
+   prepareCode.disabled=restoreCode.disabled=!postMedia||postBusy;
+   postFile.disabled=postBusy;
+ }
+ function clearCode(){
+   clearTimeout(postExpiry);postCode.replaceChildren();
+ }
+ function setDouyinPostTarget(row){
+   const target=row?.connection_id||'';
+   douyinPost.hidden=!target;
+   if(target)ui.set(postTarget,'预期账号：{0}',accountLabel(row)||row.masked_open_id);
+   if(target===postConnection)return;
+   postConnection=target;postSequence++;postMedia=null;postBusy=false;
+   postFile.value='';clearCode();ui.raw(postStatus,'');postButtons();
+ }
+ postFile.onchange=async()=>{
+   const sequence=++postSequence,file=postFile.files?.[0],connection=postConnection;
+   postMedia=null;clearCode();postButtons();ui.raw(postStatus,'');
+   if(!file||!connection)return;
+   if(!/\.mp4$/i.test(file.name)||file.size<12||file.size>128*1024*1024){
+     ui.set(postStatus,'请选择符合条件的 MP4 文件。');return;
+   }
+   ui.set(postStatus,'正在核对样片…');
+   try{
+     const bytes=new Uint8Array(await file.arrayBuffer());
+     if(String.fromCharCode(...bytes.slice(4,8))!=='ftyp')throw Error('MP4');
+     const digest=await crypto.subtle.digest('SHA-256',bytes);
+     const media={format:'mp4',bytes:file.size,sha256:[...new Uint8Array(digest)].map(n=>n.toString(16).padStart(2,'0')).join('')};
+     if(sequence!==postSequence)return;
+     const result=await douyinAction('CHECK_POST',{connection_id:connection,media});
+     if(sequence!==postSequence)return;
+     if(result.status!=='PREFLIGHT_OK'||result.media_sha256!==media.sha256)throw Error('PREFLIGHT');
+     postMedia=media;postButtons();ui.set(postStatus,'已完成本机预检，可准备二维码。');
+   }catch(_){if(sequence===postSequence)ui.set(postStatus,'样片预检未通过，请重新选择原 MP4。');}
+ };
+ async function requestCode(prepare){
+   if(postBusy||!postMedia||!postConnection)return;
+   const sequence=postSequence;
+   postBusy=true;postButtons();clearCode();
+   ui.set(postStatus,prepare?'正在准备扫码…':'正在查回原扫码…');
+   try{
+     const response=await douyinAction(prepare?'H5_PREPARE':'H5_STATUS',
+       {connection_id:postConnection,media:postMedia,...(prepare?{confirm:true}:{})});
+     if(sequence!==postSequence)return;
+     if(response.status==='SCAN_READY'&&response.publication==='UNVERIFIED'&&
+       /^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/=]+$/.test(response.qr_image||'')&&
+       Number.isInteger(response.expires_at)&&response.expires_at*1000>Date.now()){
+       const qr=el('img');ui.attr(qr,'alt','抖音投稿二维码');qr.src=response.qr_image;
+       postCode.append(qr,timeLine('扫码截止：{0}',response.expires_at));
+       ui.set(postStatus,'用抖音 App 扫码。核对手机账号和原视频，再在手机确认发表。发表结果待确认。');
+       postExpiry=setTimeout(()=>{clearCode();ui.set(postStatus,'原二维码已过期，发表结果仍待确认。');},
+         Math.min(response.expires_at*1000-Date.now(),3600000));
+     }else{
+       const messages={AUTHORIZATION_REQUIRED:'请先核验上方所选抖音账号的官方授权，再准备二维码。',
+         PROOF_UNAVAILABLE:'当前无法访问原凭据。请恢复本机钥匙串访问后查回原扫码。',
+         NOT_PREPARED:'当前没有这份原片的扫码记录。',
+         STAGE_UNAVAILABLE:'本片不在当前试点，或官网投稿入口尚未就绪。',
+         STAGE_OCCUPIED:'当前试点已有另一笔扫码记录，请沿原稿查回。',
+         STAGE_CHANGED:'官网试点配置已变化，请保留原记录。',
+         PROVIDER_UNAVAILABLE:'抖音未返回本次取票结果。请沿原片查回。',
+         QR_UNAVAILABLE:'未能绘制二维码。请查回原扫码。',
+         EXPIRED:'原二维码已过期，发表结果仍待确认。',
+         RESULT_UNKNOWN:'扫码状态暂不可核实，请查回原扫码。'};
+       ui.set(postStatus,messages[response.status]||'暂时未能确认原扫码状态。');
+     }
+   }catch(_){if(sequence===postSequence)ui.set(postStatus,'暂时无法读取此次结果，请查回原扫码。');}
+   finally{if(sequence===postSequence){postBusy=false;postButtons();}}
+ }
+ postButtons();
+ const douyinVideoDesk=OADouyinVideoDesk({ui,action:douyinVideoAction,avatar,accountLabel,openLink,
+   choose:connection=>connection==='canvas'?openCanvas():chooseDouyin(connection),settings:showDouyinSettings});
+ const douyinSettingsBack=button('返回主页','go',()=>{douyinSettingsOpen=false;paintDouyin();});
+ douyinSettingsBack.hidden=true;
+ douyinMain.append(douyinVideoDesk.node,douyinSettingsBack,douyinIdentity,douyinPost,douyinCapabilities,douyinMcp);douyinPage.append(douyinRailRoot,douyinMain);
  ui.onChange(()=>{if(loaded)paint();paintDouyin();});
  paint();
  return {
@@ -933,9 +1199,15 @@ function OAOpenAhoyBoard({ui,decorate,avatar,manage,reload,openLink,checkService
      if(row)appendAccountEvidence(node,row,model(row.platform_id).state==='FAILED');
    },
    showDouyin(connection){
-     douyinRail.collapse();douyinSelection=connection;paintDouyin();
+     const entering=!douyinAuthActive;
+     douyinAuthActive=true;douyinSettingsOpen=false;douyinRail.collapse();douyinSelection=connection;paintDouyin();
+     if(entering){douyinAuthSeen=false;returnedToDouyin();}
    },
-   hideDouyin(){douyinRail.show(false);},
+   showDouyinSettings,
+   hideDouyin(){
+     douyinRail.show(false);setDouyinPostTarget(null);douyinVideoDesk.hide();douyinSettingsOpen=false;
+     douyinAuthActive=false;clearTimeout(douyinAuthPoll);
+   },
    focusAccount(id,connection){
      const column=[...board.children].find(node=>node.dataset.platform===id);
      const focusKey=connection?id+':'+connection:id+':details';

@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 from urllib.error import HTTPError
 from urllib.parse import quote, urlencode
-from urllib.request import Request, build_opener
+from urllib.request import Request
 
 from . import wechat_saved_audience as saved_audience
 from . import wechat_default_broadcast as default_push
@@ -22,7 +22,8 @@ from .service import canonical
 from .tools import schema
 from .wechat_authorized_drafts import CONNECTION, HOST, PUBLISHED_ID, REF, SHA
 from .wechat_managed_campaign import TASK, task_id
-from .wechat_component_binding import _NoRedirect
+from .domestic_network import open_for
+from .wechat_component_binding import WECHAT, _NoRedirect
 
 TOOL = 'own.wechat.authorized_write'
 KEY = {'type':'string','pattern':r'^[A-Za-z0-9_-]{8,120}$'}
@@ -270,7 +271,7 @@ def _request(binding, linked, path, *, method='GET', data=None, headers=None, op
     request=Request(url,data=data,method=method,headers={
         'Accept':'application/json','Authorization':'Bearer '+bearer,
         'X-Jiusera-Grant-Generation':str(linked['generation']),**(headers or {})})
-    network=opener or build_opener(_NoRedirect()).open
+    network=opener or open_for(binding.registry,WECHAT,_NoRedirect)
     overview=method=='GET' and path.partition('?')[0]=='/operations/overview'
     max_bytes=256*1024 if overview or path.startswith(('/operations/article-summary?','/operations/article-daily-readers?','/operations/article-daily-shares?','/operations/article-account-summary?')) else MAX_REPLY
     # The site can return 1,000 catalogue rows or 100 selected reader profiles in one bounded read.

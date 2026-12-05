@@ -4,12 +4,13 @@ import json
 import re
 from urllib.error import HTTPError
 from urllib.parse import urlencode
-from urllib.request import Request, build_opener
+from urllib.request import Request
 
 from .contracts import WCEError
 from .publication_contract import strict_json
 from .tools import schema
-from .wechat_component_binding import BASE, _NoRedirect, _cid
+from .domestic_network import open_for
+from .wechat_component_binding import BASE, WECHAT, _NoRedirect, _cid
 
 TOOL = 'own.wechat.authorized_drafts'
 HOST = BASE.split('/jiusera/',1)[0]
@@ -159,7 +160,7 @@ def read(binding, linked, args, opener=None, *, include_cover=False):
     bearer=proof.reveal_for_adapter()
     request=Request(path,headers={'Accept':'application/json','Authorization':'Bearer '+bearer,
         'X-Jiusera-Grant-Generation':str(linked['generation'])},method='GET')
-    network=opener or build_opener(_NoRedirect()).open
+    network=opener or open_for(binding.registry,WECHAT,_NoRedirect)
     try:
         with network(request,timeout=10) as response:
             if response.geturl()!=path or response.status!=200:

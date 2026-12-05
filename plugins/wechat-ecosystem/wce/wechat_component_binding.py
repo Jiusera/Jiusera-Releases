@@ -8,7 +8,7 @@ from threading import RLock
 from time import time
 from urllib.error import HTTPError
 from urllib.parse import urlencode
-from urllib.request import Request, build_opener
+from urllib.request import Request
 import secrets
 
 from .contracts import WCEError
@@ -42,8 +42,9 @@ MAX_BODY = 256 * 1024
 LIMIT = 'WORKSPACE_ENROLLMENT_RATE_LIMITED'
 LIMIT_SCOPES = frozenset(('WORKSPACE_SHORT', 'SHARED_SHORT', 'SHARED_DAILY'))
 SPEC = schema({'operation': {'type': 'string', 'enum': ['OPEN', 'BEGIN', 'STATUS', 'CANCEL', 'WORKSPACE_STATUS',
-                                                       'PROFILE_STATUS', 'TARGET_STATUS', 'TRANSFER_BEGIN']}},
-              {'connection_id': ID})
+                                                       'PROFILE_STATUS', 'TARGET_STATUS', 'TRANSFER_BEGIN', 'PENDING']}},
+              {'connection_id': ID, 'receipt_id': {'type': 'string', 'pattern': '^[a-f0-9]{32}$'},
+               'close_on_saved': {'type': 'boolean', 'const': True}})
 
 
 def _bad():
@@ -165,11 +166,12 @@ def configuration_account(registry, connection_id):
 
 
 class WorkspaceBroker:
-    def __init__(self, opener=None):
-        self.open = opener or build_opener(_NoRedirect()).open
+    def __init__(self, opener=None, *, registry=None):
+        from .domestic_network import open_for
+        self.open = opener or open_for(registry, WECHAT, _NoRedirect)
 
     def request(self, path, proof, *, transaction=None, idempotency=None, target=None, profile=None,
-                allow_transfer=False):
+                allow_transfer=False, close_on_saved=False):
         payload = None
         headers = {'Accept': 'application/json', 'Authorization': 'Bearer ' + proof.reveal_for_adapter()}
         if target is not None and (type(target) is not str or not APP.fullmatch(target)):
@@ -181,7 +183,13 @@ class WorkspaceBroker:
             fields = {'expected_authorizer_appid': target} if target else {}
             if allow_transfer:
                 fields['allow_transfer'] = True
+            if close_on_saved:
+                fields['close_on_saved'] = True
             payload = json.dumps(fields).encode('ascii')
+        elif path == 'confirm_saved':
+            if type(transaction) is not str or not TX.fullmatch(transaction):
+                _bad()
+            payload = json.dumps({'action': 'confirm_saved', 'transaction': transaction}).encode('ascii')
         elif path == 'transfer':
             if (type(transaction) is not str or not TX.fullmatch(transaction) or target is None
                     or type(idempotency) is not str or not PROOF_FORMAT.fullmatch(idempotency)):
@@ -199,7 +207,7 @@ class WorkspaceBroker:
             _bad()
         if payload is not None:
             headers['Content-Type'] = 'application/json'
-        url = BASE + '/' + ('status' if path in ('enrollment', 'enroll', 'transfer', 'pending') else path)
+        url = BASE + '/' + ('status' if path in ('enrollment', 'enroll', 'transfer', 'pending','confirm_saved') else path)
         if path == 'enrollment':
             url += '?enrollment=1'
         elif path == 'pending':
@@ -252,7 +260,7 @@ class ComponentBinding:
         self.registry = Path(registry or registry_path()).absolute()
         scope = sha256(os.fsencode(self.registry)).hexdigest()[:24]
         self.root = self.registry.parent / ('wechat-component-' + scope)
-        self.transport = transport or WorkspaceBroker()
+        self.transport = transport or WorkspaceBroker(registry=self.registry)
         self.proof = workspace_proof or WorkspaceProof(self.registry)
         self.clock = clock
         self._lock = RLock()
@@ -332,6 +340,8 @@ class ComponentBinding:
                        or not APP.fullmatch(saved['expected_authorizer_appid']))
                 or 'connection_id' in saved and type(saved['connection_id']) is not str
                 or 'allow_transfer' in saved and type(saved['allow_transfer']) is not bool
+                or 'close_on_saved' in saved and type(saved['close_on_saved']) is not bool
+                or 'close_pending' in saved and type(saved['close_pending']) is not bool
                 or 'transfer_appid' in saved and (type(saved['transfer_appid']) is not str
                        or not APP.fullmatch(saved['transfer_appid']) or not _timestamp(saved.get('transfer_expires')))
                 or 'transfer_key' in saved and (type(saved['transfer_key']) is not str
@@ -420,7 +430,7 @@ class ComponentBinding:
         if state == 'TICKET_OR_COMPONENT_UNAVAILABLE':
             return {'status': state}
         if saved is not None and saved.get('transaction') == recovered['transaction']:
-            return self._accept_flow(flow, saved, code)
+            return self._accept_flow(flow, saved, code, proof)
         # The owner-scoped website status supplies the original transaction
         # when no local receipt survived. Never recreate its issuing request.
         intent = {'request_key': saved['request_key'] if saved else secrets.token_urlsafe(32),
@@ -433,7 +443,7 @@ class ComponentBinding:
             intent['allow_transfer'] = True
             if recovered['status'] == TRANSFER_CHALLENGE:
                 intent['recovered_transfer_challenge'] = True
-        return self._accept_flow(flow, intent, code)
+        return self._accept_flow(flow, intent, code, proof)
 
     def _ensure_admitted(self, proof):
         code, value = self.transport.request('enrollment', proof)
@@ -500,7 +510,7 @@ class ComponentBinding:
         failure = self._project_status(code, value, action)
         if failure is not None:
             return failure
-        return self._accept_flow(value, saved, code)
+        return self._accept_flow(value, saved, code, proof)
 
     def _confirm_transfer(self, proof, saved):
         if not saved or not saved.get('transfer_appid') or not saved.get('transaction'):
@@ -516,9 +526,9 @@ class ComponentBinding:
         code, value = self.transport.request('transfer', proof, transaction=saved['transaction'],
                                            target=saved['transfer_appid'], idempotency=key)
         failure = self._project_status(code, value, 'transfer')
-        return failure if failure is not None else self._accept_flow(value, intent, code)
+        return failure if failure is not None else self._accept_flow(value, intent, code, proof)
 
-    def _accept_flow(self, value, saved, code):
+    def _accept_flow(self, value, saved, code, proof=None):
         target = saved.get('expected_authorizer_appid')
         if target and value.get('expected_authorizer_appid') != target:
             return {'status': 'REAUTH_TARGET_UNCONFIRMED', 'http_status': code}
@@ -564,6 +574,8 @@ class ComponentBinding:
                     return {'status': 'TARGET_STALE', 'http_status': code}
                 result['binding'] = current
                 result['http_status'] = code
+                if saved.get('close_pending'):
+                    self._confirm_saved(proof, saved, result)
                 return result
             if current and (account['generation'] < current['generation']
                     or account['generation'] == current['generation'] and (
@@ -580,11 +592,33 @@ class ComponentBinding:
             if previous:
                 del removed[account['appid']]
                 self._write_removals(removed)
+        if account and terminal['state'] == 'BOUND' and saved.get('close_on_saved'):
+            terminal['close_pending'] = True
         self._save_flow(terminal)
+        if terminal.get('close_pending'):
+            self._confirm_saved(proof, terminal, result)
         result['http_status'] = code
         return result
 
-    def _action(self, operation, proof, target=None, cid=None, first_direct=False):
+    def _confirm_saved(self, proof, saved, result):
+        account = result['binding']
+        stored = next((row for row in (self._cache() or {}).get('rows', [])
+                       if row['appid'] == account['appid']), None)
+        if (not stored or stored['state'] != 'ACTIVE' or stored['generation'] != account['generation']
+                or stored['originalId'] != account['originalId']):
+            return
+        try:
+            status, response = self.transport.request('confirm_saved', proof, transaction=saved['transaction'])
+        except WCEError:
+            status, response = 503, {}
+        if status < 500 and status != 429:
+            self._save_flow(saved | {'close_pending': False})
+            result['return_close_confirmed'] = status == 200 and response.get('state') == 'LOCAL_SAVED'
+        else:
+            result['return_close_pending'] = True
+            result['receipt_id'] = self._receipt_id(saved)
+
+    def _action(self, operation, proof, target=None, cid=None, first_direct=False, close_on_saved=False):
         if target and self._removals().get(target, {}).get('state') == 'PENDING':
             return {'status': 'REAUTH_INTENT_CONFLICT'}
         if operation == 'PROFILE_STATUS':
@@ -608,6 +642,9 @@ class ComponentBinding:
             if active:
                 return {'status': 'ORIGINAL_AUTHORIZATION_PENDING', 'account_id': target, 'connection_id': cid}
             return self._target_status(proof, target, cid, first_direct)
+        if (operation in ('OPEN', 'STATUS') and same and saved['state'] == 'BOUND'
+                and saved.get('close_pending')):
+            return self._flow_status(proof, saved, 'status')
         if operation == 'STATUS':
             if active and saved['transaction'] is not None:
                 return self._flow_status(proof, saved, 'status')
@@ -654,6 +691,9 @@ class ComponentBinding:
         if allow_transfer:
             intent['allow_transfer'] = True
             options['allow_transfer'] = True
+        if (saved.get('close_on_saved', False) if active else close_on_saved):
+            intent['close_on_saved'] = True
+            options['close_on_saved'] = True
         if target:
             # Positive attestation before POST prevents older brokers which
             # ignore unknown JSON fields from allocating an unrestricted QR.
@@ -666,6 +706,12 @@ class ComponentBinding:
             options['target'] = target
         self._save_flow(intent)
         code, value = self.transport.request('start', proof, idempotency=key, **options)
+        if code == 400 and options.get('close_on_saved') and value == {'state': 'REJECTED'}:
+            # Older stations reject the extra field before allocating any transaction.
+            options.pop('close_on_saved')
+            intent.pop('close_on_saved')
+            self._save_flow(intent)
+            code, value = self.transport.request('start', proof, idempotency=key, **options)
         # The broker checks the existing idempotency key before these exact
         # pre-transaction responses. No new transaction was allocated.
         if target and ((code == 404 and value.get('state') == 'TARGET_UNVERIFIED')
@@ -696,14 +742,25 @@ class ComponentBinding:
             pending = intent | {'transaction': transaction, 'state': 'EXCHANGING'}
             self._save_flow(pending)
             return self._flow_status(proof, pending, 'status')
-        return self._accept_flow(value, intent, code)
+        return self._accept_flow(value, intent, code, proof)
 
-    def action(self, operation, connection_id=None):
+    def action(self, operation, connection_id=None, receipt_id=None, close_on_saved=False):
         with self._lock:
             try:
+                if operation == 'PENDING':
+                    if connection_id is not None or receipt_id is not None or close_on_saved:
+                        return {'status': 'REAUTH_INTENT_CONFLICT'}
+                    saved = self._load_flow()
+                    if not saved or (saved['state'] not in ACTIVE | {'START_RECOVERY_REQUIRED'}
+                                      and not (saved['state'] == 'BOUND' and saved.get('close_pending'))):
+                        return {'status': 'IDLE'}
+                    return {'status': saved['state'], 'connection_id': saved.get('connection_id'),
+                            'receipt_id': self._receipt_id(saved)}
                 if connection_id is not None and operation == 'WORKSPACE_STATUS':
                     return {'status': 'REAUTH_INTENT_CONFLICT'}
                 begin = operation in ('OPEN', 'BEGIN')
+                if close_on_saved and not begin:
+                    return {'status': 'REAUTH_INTENT_CONFLICT'}
                 if begin and connection_id is None and not os.path.lexists(self.registry):
                     if os.path.lexists(self.root) and not os.path.lexists(self.registry):
                         return {'status': 'WORKSPACE_LOCAL_STATE_UNAVAILABLE'}
@@ -722,6 +779,12 @@ class ComponentBinding:
                 # and across native MCP processes.
                 container(self.registry.parent, self.root.name)
                 with locked(self.root / 'workspace-flow.lock'):
+                    if receipt_id is not None:
+                        saved = self._load_flow()
+                        if (operation not in ('STATUS','CANCEL','TRANSFER_BEGIN') or not saved
+                                or self._receipt_id(saved) != receipt_id
+                                or saved.get('connection_id') != connection_id):
+                            return {'status': 'RECEIPT_MISMATCH'}
                     target, first_direct = None, False
                     if connection_id is not None:
                         resolved = self._target(connection_id)
@@ -742,12 +805,21 @@ class ComponentBinding:
                             proof = self.proof.read(create=True)
                         if proof is None:
                             return {'status': 'WORKSPACE_PROOF_NOT_CONFIGURED'}
-                    return self._action(operation, proof, target, connection_id, first_direct)
+                    result = self._action(operation, proof, target, connection_id, first_direct, close_on_saved)
+                    if result['status'] in ACTIVE | {'START_RECOVERY_REQUIRED'}:
+                        saved = self._load_flow()
+                        if saved and saved.get('connection_id') == connection_id:
+                            result['receipt_id'] = self._receipt_id(saved)
+                    return result
             except WCEError as error:
                 if error.code in {'WECHAT_COMPONENT_SERVICE_UNAVAILABLE', 'WECHAT_WORKSPACE_KEYCHAIN_UNAVAILABLE',
                                   'WECHAT_WORKSPACE_RUNTIME_UNAVAILABLE', 'WECHAT_WORKSPACE_PROOF_INVALID', 'WORKSPACE_LOCAL_STATE_UNAVAILABLE'}:
                     return {'status': error.code}
                 raise
+
+    @staticmethod
+    def _receipt_id(saved):
+        return sha256(saved['request_key'].encode()).hexdigest()[:32]
 
     def overview(self):
         """Read the last confirmed server snapshot without network or Keychain access."""
@@ -756,15 +828,19 @@ class ComponentBinding:
         if not cached:
             return []
         rows = []
-        recent = self.clock() < cached['checked_at'] + 86400
+        now = self.clock()
         for row in cached['rows']:
             revoked = row['state'] == 'REVOKED'
+            # A verified grant from the exact QR receipt is evidence for this row.
+            # Only an inventory read supplies a new observation for every row.
+            observed = max(stamp for stamp in (0, cached['checked_at'], row['verifiedAt']) if stamp <= now)
+            recent = now - observed < 86400
             cid = _cid(row['appid'])
             profile = {'state': 'REVOKED' if revoked else 'ACTIVE' if recent else 'STALE',
                        'observed_at': row['verifiedAt'], 'original_id': row['originalId'],
-                       'generation': row['generation']}
+                       'generation': row['generation'], 'binding_observed_at': observed or None}
             if not revoked:
-                refresh = row['refreshState'] if row['expiresAt'] > self.clock() else 'REQUIRED'
+                refresh = row['refreshState'] if row['expiresAt'] > now else 'REQUIRED'
                 profile.update(permissions=row['funcInfo'], refresh_state=refresh)
             if row.get('reason') == TRANSFERRED_REASON:
                 profile['reason'] = TRANSFERRED_REASON
@@ -876,6 +952,11 @@ class ComponentBindingRouter:
             return writes.execute(self.component_binding,linked,args)
         if name == TOOL:
             strict_validate(args, SPEC)
+            if 'close_on_saved' in args:
+                return self.component_binding.action(args['operation'], args.get('connection_id'),
+                                                     args.get('receipt_id'), args['close_on_saved'])
+            if 'receipt_id' in args:
+                return self.component_binding.action(args['operation'], args.get('connection_id'), args['receipt_id'])
             if 'connection_id' in args:
                 return self.component_binding.action(args['operation'], args['connection_id'])
             return self.component_binding.action(args['operation'])
@@ -903,7 +984,7 @@ class ComponentBindingRouter:
                 # Direct official profile metadata can be fresher than the
                 # grant. Keep the independently read authorization available.
                 target['component_grant'] = {key:authorized[key] for key in
-                    ('state','generation','permissions','observed_at','reason') if key in authorized}
+                    ('state','generation','permissions','observed_at','binding_observed_at','reason') if key in authorized}
                 if existing is None:
                     value['connections'].append(row)
                 else:

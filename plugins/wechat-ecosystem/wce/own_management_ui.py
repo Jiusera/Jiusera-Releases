@@ -363,7 +363,6 @@ def native_page_body(logo, platform_settings, *, x_home_html="", capability_html
  <button id="wechatComponentCancel" type="button" hidden>取消授权</button>
  <button id="wechatComponentKeep" type="button" hidden>保留原绑定</button>
  <button id="wechatComponentTransferBegin" class="primary" type="button" hidden>转移到本工作区</button>
- <button id="wechatComponentTransferDetails" class="primary" type="button" hidden>查看状态详情</button>
  <button id="wechatComponentClose" type="button">关闭</button>
 </div>
 <p id="wechatComponentOpenStatus" role="status" aria-live="polite"></p>

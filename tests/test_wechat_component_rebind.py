@@ -96,8 +96,8 @@ class Rebind(unittest.TestCase):
     def reload(self):
         self.binding=ComponentBinding(self.registry,transport=self.transport,workspace_proof=self.proof,clock=lambda:NOW)
         self.router=ComponentBindingRouter(self.inner,self.registry,self.binding)
-    def act(self,op,cid=None):
-        args={'operation':op}
+    def act(self,op,cid=None,**fields):
+        args={'operation':op,**fields}
         if cid:args['connection_id']=cid
         return self.router.call(TOOL,args)
     def collection(self):return self.router.call(OVERVIEW,{})['connections']
@@ -126,6 +126,34 @@ class Rebind(unittest.TestCase):
         self.assertEqual(self.act('OPEN', CA)['status'], 'PENDING')
         self.assertEqual(self.act('OPEN')['status'], 'REAUTH_INTENT_CONFLICT')
         self.assertEqual(sum(path == 'start' for path, _ in self.transport.log), 1)
+
+    def test_automatic_close_confirms_same_receipt_after_persisting_grant(self):
+        opened = self.act('OPEN', CA, close_on_saved=True)
+        self.reload(); self.transport.log.clear()
+        observed = self.act('PENDING')
+        self.assertEqual(observed, {'status':'PENDING','connection_id':CA,'receipt_id':opened['receipt_id']})
+        self.assertEqual(self.transport.log, [])
+        self.assertEqual(self.act('STATUS',CB,receipt_id=opened['receipt_id'])['status'],'RECEIPT_MISMATCH')
+        self.assertEqual(self.transport.log, [])
+        self.transport.status=response(A,'BOUND',appid=A,binding=grant(A,2))
+        original_request = self.transport.request
+
+        def request(path, proof, **options):
+            if path == 'confirm_saved':
+                self.assertEqual(options, {'transaction':TX})
+                self.assertEqual(self.binding._load_flow()['state'], 'BOUND')
+                self.assertEqual(next(row for row in self.binding._cache()['rows'] if row['appid']==A)['generation'], 2)
+                self.transport.log.append((path,options))
+                return (503,{}) if len([r for r in self.transport.log if r[0]==path])==1 else (200,{'state':'LOCAL_SAVED'})
+            return original_request(path,proof,**options)
+
+        self.transport.request=request
+        self.assertTrue(self.act('STATUS',CA,receipt_id=opened['receipt_id'])['return_close_pending'])
+        self.reload()
+        self.assertEqual(self.act('PENDING')['receipt_id'], opened['receipt_id'])
+        self.assertTrue(self.act('OPEN',CA,close_on_saved=True)['return_close_confirmed'])
+        self.assertEqual(self.act('PENDING'),{'status':'IDLE'})
+        self.assertEqual([p for p,_ in self.transport.log],['status','confirm_saved','status','confirm_saved'])
 
     def test_same_request_only_across_reopen_cancel_and_two_accounts(self):
         self.begin(); self.reload()
@@ -289,9 +317,40 @@ class Rebind(unittest.TestCase):
         self.transport.workspace=[grant(A,3),grant(B)];self.act('WORKSPACE_STATUS')
         self.assertEqual(self.bind(2)['status'],'TARGET_STALE')
         self.assertEqual(self.collection()[0]['component_grant']['generation'],3)
+    def test_current_rebind_refreshes_only_its_grant_with_stale_inventory(self):
+        stale = NOW - 86401
+        self.binding._save_bindings([grant(A, verifiedAt=stale),
+                                     grant(B, verifiedAt=stale)], checked_at=stale)
+        self.assertTrue(all(row['state']=='ACTION_REQUIRED' for row in self.collection()))
+        self.begin()
+        self.assertEqual(self.bind()['status'],'BOUND')
+        self.reload()
+        self.assertEqual(self.binding._cache()['checked_at'], stale)
+        a, b = self.collection()
+        self.assertEqual((a['state'],a['component_grant']['state'],a['component_grant']['generation']),
+                         ('BOUND_IDLE','ACTIVE',2))
+        self.assertEqual(a['component_grant']['binding_observed_at'],NOW)
+        self.assertEqual((b['state'],b['component_grant']['state']),
+                         ('ACTION_REQUIRED','STALE'))
+        self.assertEqual(b['component_grant']['binding_observed_at'],stale)
+        self.assertEqual(self.router.call('own.connections.list',{})['connections'][0]['connection_id'],CA)
+        self.assertEqual([row['connection_id'] for row in self.router.call('own.connections.list',{})['connections']],[CA])
+        self.transport.workspace=[grant(A,2,state='REVOKED'),grant(B,verifiedAt=stale)]
+        self.act('WORKSPACE_STATUS')
+        self.assertEqual([row['component_grant']['state'] for row in self.collection()],['REVOKED','ACTIVE'])
+    def test_future_grant_time_and_mismatched_receipt_do_not_refresh_cache(self):
+        stale = NOW - 86401
+        self.binding._save_bindings([grant(A, verifiedAt=stale),
+                                     grant(B, verifiedAt=NOW+60)], checked_at=stale)
+        self.begin()
+        old = self.binding._cache()
+        self.transport.status=response(A,'BOUND',appid=B,binding=grant(B,2))
+        self.assertEqual(self.act('STATUS',CA)['status'],'REAUTH_ACCOUNT_MISMATCH')
+        self.assertEqual(self.binding._cache(),old)
+        self.assertTrue(all(row['component_grant']['state']=='STALE' for row in self.collection()))
     def test_profile_single_account_does_not_refresh_grant_or_other_accounts(self):
         stale=NOW-90000
-        self.binding._save_bindings([grant(A),grant(B)],checked_at=stale)
+        self.binding._save_bindings([grant(A,verifiedAt=stale),grant(B,verifiedAt=stale)],checked_at=stale)
         self.assertEqual(self.act('PROFILE_STATUS',CA)['status'],'PROFILE_READ')
         self.assertEqual(self.binding._cache()['checked_at'],stale)
         self.assertTrue(all(r['state']=='ACTION_REQUIRED' for r in self.collection()))

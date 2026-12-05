@@ -3,7 +3,7 @@ import json
 import unittest
 from urllib.error import HTTPError, URLError
 
-from wce.openahoy_mcp_status import ENDPOINTS, TOOL, OpenAhoyMCPStatus, check
+from wce.openahoy_mcp_status import ENDPOINTS, NETWORK, TOOL, OpenAhoyMCPStatus, check
 
 
 class OpenAhoyMCPStatusTests(unittest.TestCase):
@@ -45,8 +45,11 @@ class OpenAhoyMCPStatusTests(unittest.TestCase):
             def list_tools(self):
                 return []
 
-        descriptor, = OpenAhoyMCPStatus(EmptyRouter()).list_tools()
+        descriptor, setting = OpenAhoyMCPStatus(EmptyRouter()).list_tools()
         self.assertEqual(descriptor['name'], TOOL)
         self.assertEqual(descriptor['_meta']['ui']['visibility'], ['app'])
         self.assertTrue(descriptor['annotations']['readOnlyHint'])
         self.assertFalse(descriptor['annotations']['destructiveHint'])
+        self.assertEqual(setting['name'], NETWORK)
+        self.assertEqual(setting['_meta']['ui']['visibility'], ['app'])
+        self.assertFalse(setting['annotations']['openWorldHint'])

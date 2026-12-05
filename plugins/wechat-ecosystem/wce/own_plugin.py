@@ -210,6 +210,8 @@ class PersonalStdioServer(OperatorStdioServer):
         from .own_settings_protocol import DisplayNameRouter, SettingsRouter
         from .x_protocol import XPlatformRouter
         from .xhs_protocol import XHSRouter
+        from .douyin_auth import DouyinRouter
+        from .douyin_video_desk import VideoDeskRouter
         from .own_updates_protocol import UpdateRouter
         from .project_context_protocol import ProjectContextRouter
         from .content_templates_protocol import TemplateRouter
@@ -227,16 +229,18 @@ class PersonalStdioServer(OperatorStdioServer):
         self._last_tools_list_observation = {'state': 'NOT_OBSERVED_IN_THIS_SERVER'}
         self._management_resources = {}
         self._product_session = product_session
-        support=SupportRouter(TemplateRouter(ProjectContextRouter(UpdateRouter(XHSRouter(XPlatformRouter(DisplayNameRouter(SettingsRouter(router, settings_manager))))), registry=router.registry), registry=router.registry), registry=router.registry, instrument=False)
+        account_routers = XHSRouter(XPlatformRouter(DisplayNameRouter(SettingsRouter(router, settings_manager))))
+        accounts = DouyinRouter(account_routers, router.registry)
+        support=SupportRouter(TemplateRouter(ProjectContextRouter(UpdateRouter(accounts), registry=router.registry), registry=router.registry), registry=router.registry, instrument=False)
         from .video_director_protocol import DirectorRouter
         director = DirectorRouter(VideoRouter(WritingRouter(support, router.registry), router.registry))
         self._character_trial = character_set_trial.CharacterSetTrial(director.characters, director.registry)
         self._character_form = character_set_trial.NativeCharacterForm(self._character_trial)
         draft_router=DraftManagementRouter(director, registry=router.registry, launcher=router.launcher)
         connected = AdoptionRouter(ContentRouter(draft_router), router.registry)
-        connected = OpenAhoyMCPStatus(connected)
+        connected = OpenAhoyMCPStatus(connected, registry=router.registry)
         connected = ComponentBindingRouter(connected, router.registry)
-        managed = StudioRouter(RulesUpdateRouter(connected,router.registry), router.registry)
+        managed = VideoDeskRouter(StudioRouter(RulesUpdateRouter(connected,router.registry), router.registry), accounts, director)
         self._tool_observer=support
         from . import wechat_codex_scope, wechat_production_target, wechat_daily_cards
         self._wechat_registry = router.registry
@@ -285,7 +289,9 @@ class PersonalStdioServer(OperatorStdioServer):
         from .video_vidmuse_panel import VidMusePanel
         from .video_protocol import AUDIO_VIDEO, WORKSPACE
         from .studio_protocol import TOOL as STUDIO
-        if name in (DIRECTOR_MEDIA, STUDIO, VidMusePanel.TOOL) or (name == WORKSPACE and arguments.get('action') in {'playback', 'preview_frames', 'intro_frames', 'audio_chunk', 'audio_preview_frames'}):
+        from .douyin_auth import TOOL as DOUYIN
+        from .douyin_video_desk import TOOL as DOUYIN_DESK
+        if name in (DIRECTOR_MEDIA, STUDIO, DOUYIN, DOUYIN_DESK, VidMusePanel.TOOL) or (name == WORKSPACE and arguments.get('action') in {'playback', 'preview_frames', 'intro_frames', 'audio_chunk', 'audio_preview_frames'}):
             value = self.router.call(name, arguments)
             return {'content': [], 'structuredContent': value, 'isError': False}
         if name == AUDIO_VIDEO and 'frame_start' in arguments:
