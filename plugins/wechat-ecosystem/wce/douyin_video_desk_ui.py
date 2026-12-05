@@ -60,12 +60,42 @@ STYLE = """
  .dy-feature img{object-position:58% 50%}.dy-head .dy-controls{justify-content:flex-start}
  .dy-kpi,.dy-grid{gap:8px}.dy-card strong{font-size:13px}}
 
+.dy-showcase{container-type:inline-size;padding-block-end:22px}
+.dy-phones{--phone-gap:clamp(12px,2vw,28px);--combined-width:2.111205;
+ --phone-height:min(calc((100cqw - var(--phone-gap))/var(--combined-width)),calc(100dvh - 176px));
+ display:grid;grid-template-columns:minmax(0,164.6fr) minmax(0,84.1fr);gap:var(--phone-gap);align-items:start;
+ width:calc(var(--phone-height)*var(--combined-width) + var(--phone-gap));margin:auto}
+.dy-phone-column{display:grid;gap:12px;min-width:0}
+.dy-phone-right{grid-column:2;grid-row:1}
+.dy-phone-left{grid-column:1;grid-row:1}
+.dy-physical-phone{position:relative;isolation:isolate;min-width:0;aspect-ratio:164.6/117.8}
+.dy-phone-right .dy-physical-phone{aspect-ratio:84.1/117.8}
+.dy-frame-art{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2;object-fit:contain;
+ filter:drop-shadow(0 7px 10px #08090c60)}
+.dy-phone-screen{position:absolute;inset:0;overflow:hidden;background:#09090a}
+.dy-phone-screen video{position:absolute;inset:0;height:100%;width:100%;min-width:0;min-height:0;display:block;object-fit:contain;background:#09090a}
+.dy-photo-frame .dy-phone-screen{inset:2.9% 2.1% 2.9% 2%;border-radius:7% / 10%}
+.dy-phone-right .dy-photo-frame .dy-phone-screen{inset:2.9% 4.1% 3.35% 4.9%;border-radius:1% 13% 13% 1% / 1% 9% 9% 1%}
+.dy-phone-caption{display:flex;gap:8px;align-items:baseline;justify-content:space-between;line-height:1.35}
+.dy-phone-caption strong{font-size:clamp(14px,1.9vw,20px)}
+.dy-phone-caption span{font-size:12px;color:var(--wb-muted)}
+.dy-phone-caption .dy-action{min-height:35px;padding:5px 10px;white-space:nowrap}
+.dy-phone-left .dy-works{padding-block-start:7px}
+.dy-phone-left .dy-offer{gap:9px}
+.dy-phone-left .dy-offer .dy-action{white-space:normal;min-width:0}
+@media(max-width:699px){
+ .dy-phones{width:100%;grid-template-columns:1fr;gap:18px}
+ .dy-phone-right{grid-column:1;grid-row:1;justify-self:center;width:min(94%,300px,calc(38dvh - 29px))}
+ .dy-phone-left{grid-column:1;grid-row:2;width:calc(100% + 14px)}
+ .dy-phone-caption{align-items:center;gap:6px}.dy-phone-caption strong{display:block}
+}
 """
 SCRIPT = r"""
-function OADouyinVideoDesk({ui,action,avatar,accountLabel,choose,settings,openLink}){
+function OADouyinVideoDesk({ui,action,showcase,avatar,accountLabel,choose,settings,openLink}){
  const root=document.createElement('section');root.className='dy-videos';root.setAttribute('aria-label','抖音作品');
  let account=null,accounts=[],generation=0,previewUrl='',remoteFailed=false;
  let list=null,busy=false;
+ const showcaseUrls=[];
  const text=(tag,value,cls)=>{const n=document.createElement(tag);if(value)n.textContent=value;if(cls)n.className=cls;return n;};
  const make=(name,handler)=>{const n=text('button',name,'dy-action');n.type='button';n.onclick=handler;return n;};
  const tools=()=>text('div',null,'dy-controls');
@@ -75,6 +105,7 @@ function OADouyinVideoDesk({ui,action,avatar,accountLabel,choose,settings,openLi
  };
  function clear(){
    generation++;
+   for(const url of showcaseUrls.splice(0))URL.revokeObjectURL(url);
    if(previewUrl){URL.revokeObjectURL(previewUrl);previewUrl='';}
    root.replaceChildren();
  }
@@ -84,8 +115,68 @@ function OADouyinVideoDesk({ui,action,avatar,accountLabel,choose,settings,openLi
  const dateRange=sample=>sample?.period_start&&sample?.period_end?sample.period_start+' 至 '+sample.period_end:'近30天';
  const localeNumber=value=>new Intl.NumberFormat('zh-CN').format(value);
 
+ async function demoMedia(media_id,type){
+   const chunks=[];let offset=0,total=1,digest='';
+   while(offset<total){
+     const item=await showcase(media_id,offset);
+     if(item.offset!==offset||item.next<=offset||item.mime!==type||item.media_id!==media_id||
+        (digest&&item.sha256!==digest))throw Error('INVALID_SHOWCASE');
+     total=item.total;digest=item.sha256;offset=item.next;
+     chunks.push(Uint8Array.from(atob(item.data),c=>c.charCodeAt(0)));
+   }
+   const blob=new Blob(chunks,{type});
+   const value=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer())),
+     c=>c.toString(16).padStart(2,'0')).join('');
+   if(blob.size!==total||value!==digest)throw Error('INVALID_SHOWCASE');
+   return URL.createObjectURL(blob);
+ }
+ async function preparePhone(video,poster,screen,stamp){
+   try{
+     const still=await demoMedia(poster,'image/jpeg');
+     if(stamp!==generation){URL.revokeObjectURL(still);return;}
+     showcaseUrls.push(still);screen.poster=still;
+   }catch(_){}
+   if(stamp!==generation)return;
+   try{
+     const buffer=await demoMedia(video,'video/mp4');
+     if(stamp!==generation){URL.revokeObjectURL(buffer);return;}
+     showcaseUrls.push(buffer);screen.src=buffer;
+   }catch(_){screen.setAttribute('aria-label','作品暂时无法播放');}
+ }
+ async function addPhonePhoto(frame,media,stamp){
+   try{
+     const photo=await demoMedia(media,'image/png');
+     if(stamp!==generation){URL.revokeObjectURL(photo);return;}
+     showcaseUrls.push(photo);
+     const matte=text('img',null,'dy-frame-art');matte.src=photo;matte.alt='';
+     await matte.decode();
+     if(stamp!==generation)return;
+     frame.append(matte);frame.classList.add('dy-photo-frame');
+   }catch(_){}
+ }
+ function makePhone({title,orientation,video,poster,photo},stamp){
+   const section=text('section',null,'dy-phone-column dy-phone-'+(orientation==='横屏'?'left':'right'));
+   const frame=text('div',null,'dy-physical-phone'),opening=text('div',null,'dy-phone-screen'),screen=text('video');
+   screen.controls=true;screen.playsInline=true;screen.preload='metadata';screen.setAttribute('aria-label',title);
+   const caption=text('p',null,'dy-phone-caption');
+   const details=text('div');details.append(text('strong',title),text('span',' · Jiusera '+orientation+'示范'));
+   const play=make('播放',()=>{if(screen.paused)void screen.play().catch(()=>{});else screen.pause();});
+   play.setAttribute('aria-label','播放 '+title);play.disabled=true;
+   screen.addEventListener('loadedmetadata',()=>{play.disabled=false;});
+   const feedback=()=>{play.textContent=screen.paused?'播放':'暂停';
+     play.setAttribute('aria-label',play.textContent+' '+title);};
+   for(const event of ['play','pause','ended'])screen.addEventListener(event,feedback);
+   caption.append(details,play);
+   opening.append(screen);frame.append(opening);section.append(frame,caption);
+   void preparePhone(video,poster,screen,stamp);
+   void addPhonePhoto(frame,photo,stamp);
+   return section;
+ }
  function platform(){
    clear();
+   const stamp=generation,platform=text('div',null,'dy-showcase'),phones=text('div',null,'dy-phones');
+   const left=makePhone({title:'龟爷爷夜间电台',orientation:'横屏',photo:'dy-iphone-duo-open',video:'clip-v1',poster:'thumb-video'},stamp);
+   const right=makePhone({title:'把复杂信息讲清楚',orientation:'竖屏',photo:'dy-iphone-duo-folded',video:'dy-vertical',poster:'dy-vertical-poster'},stamp);
    const offer=text('section',null,'dy-works');offer.append(text('h3','Jiusera 可提供'));
    const items=text('div',null,'dy-offer');
    const showAccounts=()=>document.querySelector('#obDouyinPage .oa-account-rail-toggle:not([hidden])')?.click();
@@ -96,8 +187,8 @@ function OADouyinVideoDesk({ui,action,avatar,accountLabel,choose,settings,openLi
    ]){
      const button=make('',run);button.append(text('strong',title),text('small',detail));items.append(button);
    }
-   offer.append(items);
-   root.append(offer);
+   offer.append(items);left.append(offer);phones.append(left,right);platform.append(phones);
+   root.append(platform);
  }
  function audienceMetrics(sample){
    const group=text('div',null,'dy-kpi');

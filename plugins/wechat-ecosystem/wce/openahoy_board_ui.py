@@ -505,7 +505,7 @@ function OAAccountRail(root,toggle,ui,labels=['展开账号列表','收起账号
  });
  return {show,collapse:()=>setExpanded(false)};
 }
-function OAOpenAhoyBoard({ui,decorate,avatar,manage,reload,openLink,checkService,selectDouyin,handoff,wechatName,detect,douyinAction,refreshDouyin,douyinVideoAction,openCanvas,accountContext}){
+function OAOpenAhoyBoard({ui,decorate,avatar,manage,reload,openLink,checkService,selectDouyin,handoff,wechatName,detect,douyinAction,refreshDouyin,douyinVideoAction,douyinShowcase,openCanvas,accountContext}){
  const wechat='wechat_official_account',douyin='douyin';
  const workspaces={
    [wechat]:['nativeWorkspace','打开公众号配置','打开公众号账号 {0}'],
@@ -1177,7 +1177,7 @@ function OAOpenAhoyBoard({ui,decorate,avatar,manage,reload,openLink,checkService
    finally{if(sequence===postSequence){postBusy=false;postButtons();}}
  }
  postButtons();
- const douyinVideoDesk=OADouyinVideoDesk({ui,action:douyinVideoAction,avatar,accountLabel,openLink,
+ const douyinVideoDesk=OADouyinVideoDesk({ui,action:douyinVideoAction,showcase:douyinShowcase,avatar,accountLabel,openLink,
    choose:connection=>connection==='canvas'?openCanvas():chooseDouyin(connection),settings:showDouyinSettings});
  const douyinSettingsBack=button('返回主页','go',()=>{douyinSettingsOpen=false;paintDouyin();});
  douyinSettingsBack.hidden=true;

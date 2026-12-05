@@ -44,6 +44,7 @@ SCRIPT = r'''
 (() => {
  'use strict';
  const $=id=>document.getElementById(id),bridge=window.parent,pending=new Map();
+ let lateReadId=null;
  const cardContext=OACardContext(OAUI);
  const accountPanel=$('accountPanel'),accountList=$('accounts'),platformNavigation=$('platformNavigation');
  const addWechatAccount=document.createElement('button');
@@ -333,9 +334,23 @@ SCRIPT = r'''
    for(const p of pending.values()){clearTimeout(p.timer);p.reject(new Error('VIEW_CLOSED'));}pending.clear();
    for(const el of document.querySelectorAll('button,input,select,textarea'))el.disabled=true;
  }
- function rpc(method,params,timeout=35000,onProgress){return new Promise((resolve,reject)=>{
+ function discardLateRead(){
+   if(lateReadId===null)return;
+   pending.delete(lateReadId);lateReadId=null;
+ }
+ function rpc(method,params,timeout=35000,onProgress,onLateResult){return new Promise((resolve,reject)=>{
    if(closed){reject(new Error('VIEW_CLOSED'));return;}
-   const id=++counter,timer=setTimeout(()=>{pending.delete(id);reject(new Error('HOST_TIMEOUT'));},timeout);
+   if(onLateResult)discardLateRead();
+   const id=++counter,timer=setTimeout(()=>{
+     pending.delete(id);
+     if(onLateResult){
+       // The caller still sees a timeout. Keep this one read until it
+       // responds, is replaced or the view closes.
+       lateReadId=id;
+       pending.set(id,{resolve:onLateResult,reject:()=>{}});
+     }
+     reject(new Error('HOST_TIMEOUT'));
+   },timeout);
    pending.set(id,{resolve,reject,timer,onProgress});
    if(onProgress)params={...params,_meta:{...params._meta,progressToken:id}};
    bridge.postMessage({jsonrpc:'2.0',id,method,params},'*');
@@ -369,6 +384,7 @@ SCRIPT = r'''
      dispose();bridge.postMessage({jsonrpc:'2.0',id:v.id,result:{}},'*');return;
    }
    const item=pending.get(v.id);if(!item)return;clearTimeout(item.timer);pending.delete(v.id);
+   if(v.id===lateReadId)lateReadId=null;
    if(v.method||v.error||!Object.hasOwn(v,'result')){
      const error=new Error('HOST_ERROR');
      if(!v.method&&!Object.hasOwn(v,'result')&&Number.isInteger(v.error?.code))error.rpcCode=v.error.code;
@@ -2707,6 +2723,7 @@ SCRIPT = r'''
    accountContext:boardAccountContext,
    openCanvas:()=>openView('jiusera-canvas',{user:true,focus:true}),
    douyinVideoAction:async(operation,args)=>content(await tool('wce.ui.douyin.video',{operation,...args})),
+   douyinShowcase:async(media_id,offset)=>content(await tool('wce.ui.video.director.media',{action:'showcase_blob',media_id,offset})),
    refreshDouyin:()=>refresh({afterWrite:true}),
    douyinAction:async(operation,args)=>content(await tool('wce.ui.douyin.action',{operation,...args})),
    checkService:async service=>content(await tool('wce.ui.openahoy.mcp.check',{service})),
@@ -3218,9 +3235,40 @@ SCRIPT = r'''
    if($('wbProject').getAttribute('aria-expanded')!=='true')$('wbProject').click();
    $('wbProject').focus({preventScroll:true});
  }
+ async function stageCanvasForDouyin(source){
+   const available=rows.filter(row=>row.platform_id===douyinPlatform&&row.state==='BOUND_IDLE');
+   const original=navigationEpoch,trigger=document.activeElement;
+   const dialog=document.createElement('dialog');
+   dialog.className='ob-douyin-panel';
+   const title=document.createElement('h2'),status=document.createElement('p'),actions=document.createElement('div');
+   title.textContent='加入抖音待发';status.setAttribute('role','status');actions.className='ob-actions';
+   const add=(label,run)=>{
+     const button=document.createElement('button');button.type='button';OAUI.set(button,label);
+     button.onclick=run;actions.append(button);return button;
+   };
+   if(!available.length)status.textContent='请先在 OpenAhoy 绑定抖音账号。';
+   for(const item of available){
+     const action=add(name(item)||item.masked_open_id,async()=>{
+       if(navigationEpoch!==original||!dialog.open)return;
+       for(const button of actions.children)button.disabled=true;
+       try{
+         const result=content(await tool('wce.ui.douyin.video',{operation:'STAGE_CANVAS',connection_id:item.connection_id,source}));
+         if(!result.draft?.id)throw Error('DOUYIN_STAGE_UNAVAILABLE');
+         dialog.close();
+         if(navigationEpoch===original)await openView(douyinPlatform,{user:true,focus:true,connection:item.connection_id});
+       }catch(_){status.textContent='未确认送入待发，请重新打开原成片。';}
+       finally{for(const button of actions.children)button.disabled=false;}
+     });
+     action.setAttribute('aria-label','加入 '+(name(item)||item.masked_open_id)+' 的待发视频');
+   }
+   add('取消',()=>dialog.close());
+   dialog.append(title,status,actions);document.body.append(dialog);
+   dialog.addEventListener('close',()=>{dialog.remove();if(navigationEpoch===original)trigger?.focus({preventScroll:true});},{once:true});
+   dialog.showModal();
+ }
  const characters=OACharacterLibrary(mediaTool,openProjectSettings,sendChatRequest,()=>!!hostCapabilities.message?.text,cardContext.bind);
  const director=OADirector(mediaTool,sendChatRequest,()=>!!hostCapabilities.message?.text,{
-   bindCardContext:cardContext.bind,
+   bindCardContext:cardContext.bind,stageDouyin:stageCanvasForDouyin,
     guideChanged:()=>guide?.render(),imwWork:showIMWWork,
     imwChoose:scope=>{if(imwOn){imwIntent++;imwPending=null;imwTarget=scope;imwKnown=null;imwCurrent='';imwSong=null;updateIMWBinding(null,null,null);}},
     vidmuse:vidmuseModel,

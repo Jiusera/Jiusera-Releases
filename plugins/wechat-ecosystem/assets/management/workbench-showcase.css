@@ -4,7 +4,7 @@
  padding:calc(var(--wb-top) + 15px) clamp(36px,5vw,96px) max(var(--wb-dock),calc(72px + env(safe-area-inset-bottom)));
  align-content:start
 }
-#wbPublished :is(.jhs-grid,.jhs-section,.jhs-guide,.jhs-status)[hidden]{display:none}
+#wbPublished :is(.jhs-grid,.jhs-section,.jhs-guide,.jhs-status,.jhs-retry)[hidden]{display:none}
 .jhs-modules {
  width:min(944px,100%);margin-inline:auto;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;
 }
@@ -111,6 +111,8 @@
 .jhs-guide-picture img{width:100%;height:100%;object-fit:cover}
 .jhs-guide .jhs-example{position:absolute;right:17px;top:15px;padding:5px 8px;background:#291d238a;border-radius:6px;font-size:12px}
 .jhs-status{font-size:13px;color:var(--jho-quiet);margin:0}
+.jhs-retry{align-self:center;cursor:pointer;font:inherit}
+.jhs-retry[aria-busy=true]{cursor:wait}
 @media(max-width:1500px),(max-height:925px){
  #wbPublished .jhs-section:is([data-showcase-section=canvas],[data-showcase-section=published]) .jhs-work:nth-child(n+3),
  #wbPublished .jhs-song:nth-child(n+3),
@@ -161,6 +163,30 @@
  .jhs-guide .jho-hero-copy{max-width:100%;padding:18px;align-self:end}
  .jhs-guide .jho-hero-copy button{margin-bottom:38px}
  .jhs-guide-picture{inset:0 0 0 20%;opacity:.58}
+}
+@media(min-width:721px){
+ #wbPublished .jhs-grid[data-layout="canvas assets"]{
+  width:min(100%,1040px);margin-inline:auto;
+  grid-template-columns:minmax(0,7fr) minmax(0,5fr)
+ }
+ .jhs-grid[data-layout="canvas assets"]~:is(.jhs-status,.jhs-retry){
+  justify-self:start;margin-inline-start:max(0px,calc((100% - 1040px)/2))
+ }
+ .jhs-grid[data-layout="canvas assets"] .jhs-section[data-showcase-section=assets]{
+  grid-column:2;grid-row:1
+ }
+ .jhs-grid[data-layout="canvas assets"] .jhs-section[data-showcase-section=assets] .jhs-items{
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,110px),1fr))
+ }
+ #wbPublished .jhs-grid[data-layout="canvas assets"] .jhs-section[data-showcase-section=assets] .jhs-work{
+  max-inline-size:212px;width:100%
+ }
+ .jhs-section[data-showcase-section=canvas] .jhs-work:only-child{
+  grid-column:1/-1;grid-row:auto;width:min(100%,576px)
+ }
+ .jhs-grid[data-layout="canvas"] .jhs-section[data-showcase-section=canvas]{
+  width:min(100%,576px);margin-inline:auto
+ }
 }
 @media(forced-colors:active){#wbPublished .jhs-card{border:1px solid ButtonText}}
 @media(prefers-reduced-motion:reduce){#wbPublished .jhs-card{transition:none}}

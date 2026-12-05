@@ -2039,7 +2039,7 @@ function OADirector(tool, send, canSend, navigation){
  OAArticleLibrary($('articleAssetLibrary'),read,media,navigation.openLink,goToArticle);
  const articleStage=OAArticleWork($('articleWork'),read,media,navigation.openLink);
  const canvas=OADirectorCanvas(canvasCommit,selectCanvasNode,showCanvasNode,canvasPicture,engineName,
-   playCanvasVideo,adoptCanvasVideo);
+   playCanvasVideo,adoptCanvasVideo,row=>navigation.stageDouyin({...workScope(),delivery_id:row.id,sha256:row.sha256}));
  const review=OADirectorMonitor({
    timelineOptions:{read,edit,send,canSend,uid:randomID,sound:navigation.sound,
      masterChunk:(selection,offset)=>tool('wce.ui.studio',{action:'media',...selection,asset:'wav',offset}),

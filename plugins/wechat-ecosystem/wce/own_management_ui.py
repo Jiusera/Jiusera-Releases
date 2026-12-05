@@ -159,6 +159,15 @@ def native_page_body(logo, platform_settings, *, x_home_html="", capability_html
    <a href="https://github.com/Jiusera/Jiusera-Releases/blob/main/LICENSE.md" target="_blank" rel="noopener noreferrer">软件许可</a>
    <a href="https://github.com/Jiusera/Jiusera-Releases/blob/main/README.md#%E5%8F%91%E8%A1%8C%E4%B8%8E%E9%9A%90%E7%A7%81" target="_blank" rel="noopener noreferrer">隐私说明</a>
   </div>
+  <details class="wb-about-notices">
+   <summary>素材许可</summary>
+   <p>抖音示范机身采用 iPhone Duo 实拍。摄影 茅野ふたば，衍生图经透视校正、裁切和屏幕镂空。</p>
+   <div class="wb-about-links">
+    <a href="https://commons.wikimedia.org/wiki/File:IPhone_Duo_opened.jpg" target="_blank" rel="noopener noreferrer">展开摄影原图</a>
+    <a href="https://commons.wikimedia.org/wiki/File:IPhone_Duo_front.jpg" target="_blank" rel="noopener noreferrer">合起摄影原图</a>
+    <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a>
+   </div>
+  </details>
  </section>
 </div>
 <section id="homeRecommendations" aria-labelledby="homeRecommendationsTitle" hidden>

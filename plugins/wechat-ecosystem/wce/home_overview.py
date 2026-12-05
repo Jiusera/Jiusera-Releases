@@ -38,6 +38,7 @@ def introductory_cards(icon, studio_icon, openahoy_icon):
     <nav class="jhs-modules" aria-label="创作模块">{modules}</nav>
     <div id="wbHomeShowcase" class="jhs-grid">{sections}</div>
     <p id="wbHomeShowcaseState" class="jhs-status" role="status" hidden></p>
+    <button id="wbHomeShowcaseRetry" type="button" class="jhs-retry" hidden>重试读取作品</button>
     <section id="wbHomeFeature" class="jho-hero jhs-guide" data-feature="canvas" aria-label="功能推荐" hidden>
       <div class="jho-hero-art" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
       <span class="jhs-example">示例</span>

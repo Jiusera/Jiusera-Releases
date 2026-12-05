@@ -115,6 +115,34 @@
       "bytes": 36786,
       "width": 500,
       "height": 312
+    },
+    "dy-vertical": {
+      "file": "dy-vertical.mp4",
+      "mime": "video/mp4",
+      "bytes": 30931,
+      "sha256": "98b2f2799f7cc4e3b529b83ff8f31f48f5fef43ca9cc4db04e82b59a95ac3c50"
+    },
+    "dy-vertical-poster": {
+      "file": "dy-vertical-poster.jpg",
+      "mime": "image/jpeg",
+      "bytes": 6844,
+      "sha256": "5467914dcbf6183be820ea8a3085feba85c364b47ee8457710d1928ab4b1933f"
+    },
+    "dy-iphone-duo-open": {
+      "file": "iphone-duo-open.png",
+      "mime": "image/png",
+      "bytes": 83585,
+      "sha256": "146791b33ccdb1c52a05bdbc935e1c8e9654ff18f82d4c5e2d3422e1c7b90966",
+      "width": 1006,
+      "height": 720
+    },
+    "dy-iphone-duo-folded": {
+      "file": "iphone-duo-folded.png",
+      "mime": "image/png",
+      "bytes": 55607,
+      "sha256": "3c0ed5f1ceda44c5a22342ea91aaf5e415cd6fcd9affc23636b0110e205319e7",
+      "width": 514,
+      "height": 720
     }
   },
   "articles": [

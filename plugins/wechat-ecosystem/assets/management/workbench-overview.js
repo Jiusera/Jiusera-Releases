@@ -1,7 +1,7 @@
 function JiuseraOverview({readShowcase,openWork,openLink,studio,director}){
   const byId=id=>document.getElementById(id);
   const feature=byId('wbHomeFeature'), grid=byId('wbHomeShowcase');
-  const state=byId('wbHomeShowcaseState'), audio=byId('wbHomeAudition');
+  const state=byId('wbHomeShowcaseState'), retry=byId('wbHomeShowcaseRetry'), audio=byId('wbHomeAudition');
   const slides=[...feature.querySelectorAll('.jho-hero-copy')];
   const publication=byId('wbHomePublication');
   const id=/^[A-Za-z0-9_][A-Za-z0-9_-]{0,95}$/;
@@ -222,6 +222,7 @@ function JiuseraOverview({readShowcase,openWork,openLink,studio,director}){
   function paintShowcase(value){
     loadJobs.length=0;
     let count=0;
+    const visibleSections=[];
     for(const section of grid.querySelectorAll('[data-showcase-section]')){
       const kind=section.dataset.showcaseSection,body=section.querySelector('.jhs-items');
       const seen=new Set();
@@ -233,10 +234,12 @@ function JiuseraOverview({readShowcase,openWork,openLink,studio,director}){
         seen.add(key);return true;
       }).slice(0,sizes[kind]);
       section.hidden=!rows.length;count+=rows.length;
+      if(rows.length)visibleSections.push(kind);
       section.setAttribute('aria-label',OAUI.format(labels[kind]));
       if(kind==='music'&&rows.length)paintMusic(body,rows);
       else body.replaceChildren(...rows.map((row,index)=>workCard(kind,row,index)));
     }
+    grid.dataset.layout=visibleSections.join(' ');
     grid.hidden=!count;
     feature.hidden=!!count;
     if(!count&&!feature.querySelector('img')){
@@ -248,25 +251,31 @@ function JiuseraOverview({readShowcase,openWork,openLink,studio,director}){
         return 'data:image/jpeg;base64,'+part.data;
       });
     }
-    state.hidden=!!count||!value.partial;
+    state.hidden=!value.partial;
     if(!state.hidden)OAUI.set(state,'部分工作区记录暂不可读。');
     loadVisible();
   }
   async function refreshShowcase(){
     if(pending)return;
-    pending=true;
+    pending=true;retry.setAttribute('aria-busy','true');
     try{
       const value=await readShowcase();
       if(!Object.keys(sizes).every(key=>Array.isArray(value?.[key])))throw Error('HOME_SHOWCASE_INVALID');
-      if(JSON.stringify(value)!==JSON.stringify(snapshot)){
+      if(!retry.hidden||JSON.stringify(value)!==JSON.stringify(snapshot)){
         snapshot=value;
         paintShowcase(value);
       }
-    }catch(_){
-      state.hidden=false;OAUI.set(state,'暂时无法读取工作区作品。');
+      if(!value.partial&&!retry.hidden&&document.activeElement===retry)
+        (grid.querySelector(':scope > section:not([hidden]) button')||feature.querySelector('button'))?.focus();
+      retry.hidden=!value.partial;
+    }catch(error){
+      const code=['HOST_TIMEOUT','HOST_ERROR','HOME_SHOWCASE_INVALID'].includes(error.message)?error.message:'HOME_SHOWCASE_UNAVAILABLE';
+      state.hidden=false;OAUI.set(state,'暂时无法读取工作区作品（{0}）。',code);
+      retry.hidden=false;
       if(!snapshot)feature.hidden=false;
-    }finally{pending=false;}
+    }finally{pending=false;retry.removeAttribute('aria-busy');}
   }
+  retry.onclick=()=>{if(visible)void refreshShowcase();};
   OAUI.onChange(syncPlayback);
   return {
     show(on){

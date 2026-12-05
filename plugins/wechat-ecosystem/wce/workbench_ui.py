@@ -579,6 +579,8 @@ body[data-color-scheme=dark] .wb-openahoy-mark img+img{display:block}
 .wb-setting-about p{margin:0;color:var(--muted)}
 .wb-about-links{display:flex;flex-wrap:wrap;gap:2px 18px;margin-top:7px}
 .wb-about-links a{display:inline-flex;align-items:center;min-height:30px;color:var(--wb-ink);text-underline-offset:3px}
+.wb-about-notices{margin-top:5px}.wb-about-notices summary{cursor:pointer;min-height:30px;line-height:30px}
+.wb-about-notices[open] p{margin-top:3px}
 @media(max-width:650px){
  .wb-settings-board{--wb-settings-square:clamp(100px,31vw,145px);--wb-settings-gap:9px;
   grid-template-columns:var(--wb-settings-square) minmax(0,1fr);grid-template-rows:auto;

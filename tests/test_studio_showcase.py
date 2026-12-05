@@ -13,7 +13,13 @@ from wce.studio_showcase import chunk, index
 class StudioShowcaseTests(unittest.TestCase):
     def test_each_asset_reads_complete_verified_bytes(self):
         model = index()
-        self.assertEqual(len(model['media']), 14)
+        self.assertEqual(len(model["media"]), 18)
+        self.assertEqual({key: model["media"][key]["mime"] for key in (
+            "dy-vertical", "dy-vertical-poster", "dy-iphone-duo-open", "dy-iphone-duo-folded"
+        )}, {
+            "dy-vertical": "video/mp4", "dy-vertical-poster": "image/jpeg",
+            "dy-iphone-duo-open": "image/png", "dy-iphone-duo-folded": "image/png",
+        })
         self.assertEqual([row['version'] for row in model['articles']], [1, 2])
         for key, meta in model['media'].items():
             with self.subTest(media=key):

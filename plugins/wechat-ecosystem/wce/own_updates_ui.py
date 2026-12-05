@@ -96,7 +96,7 @@ FEEDBACK_HTML = """
 """
 
 SCRIPT = FALLBACK + r'''
-window.OASoftwareUpdates={mount(rpc,installed){
+window.OASoftwareUpdates={mount(rpc,installed,discardLateRead){
  'use strict';
  const ui=globalThis.OAUI||globalThis.OAPlainUI;
  const repository='Jiusera/Jiusera-Releases',versionPattern=/^(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$/;
@@ -126,7 +126,7 @@ window.OASoftwareUpdates={mount(rpc,installed){
  let ready=false,closed=false,checking=false,starting=false,reading=false,latest=null,job='STATUS_UNAVAILABLE',pollTimer;
  let pendingRequest=null,canOpenLinks=false,blurred=false,lastCheckAt=null,lastStable=null,automatic=false;
  let jobHelp=false,readJob=false,stableCheckedAt=0,percent=null,manualCheck=false;
- let feedbackAction=null,jobMessage=null,checkMessage=null,verifiedRepository=repository;
+ let feedbackAction=null,jobMessage=null,checkMessage=null,verifiedRepository=repository,statusRead=0;
  const officialAddress=/^(Jiusera|OpenAhoy)\/(Jiusera|OpenAhoy)-Releases$/i;
  try{
   const stored=sessionStorage.getItem(pendingKey);
@@ -441,14 +441,27 @@ window.OASoftwareUpdates={mount(rpc,installed){
   clearTimeout(pollTimer);
   if(canPoll())pollTimer=setTimeout(()=>void statusPoll(),delay);
  }
+ function readStatus(request){
+  const read=++statusRead;
+  return rpc('tools/call',{name:'wce.ui.updates.install',arguments:{action:'status',
+   ...(request?{request_id:request}:{})}},undefined,undefined,result=>{
+   if(closed||starting||read!==statusRead||request!==pendingRequest||
+      (job!=='STATUS_UNAVAILABLE'&&job!=='START_UNCONFIRMED'))return;
+   const value=result?.structuredContent;
+   if(result?.isError||value?.state!=='LOADED'||value.version!==installed||
+      (request&&value.request_id!==request))return;
+   clearTimeout(pollTimer);
+   if(request)remember(null);
+   renderJob(value);
+  });
+ }
  async function statusPoll(){
   if(closed||reading||starting)return;
   clearTimeout(pollTimer);
   const wasActive=active.has(job);
   reading=true;buttons();
   try{
-   const result=await rpc('tools/call',{name:'wce.ui.updates.install',arguments:{action:'status',
-    ...(pendingRequest?{request_id:pendingRequest}:{})}});
+   const result=await readStatus(pendingRequest);
    if(closed)return;
    if(result?.isError)throw new Error('UPDATE_STATUS_UNAVAILABLE');
    const value=result?.structuredContent;
@@ -459,7 +472,7 @@ window.OASoftwareUpdates={mount(rpc,installed){
     // A different worker may own the current receipt. An orphaned request
     // cannot clear its unknown or restart-required state.
     remember(null);
-    const current=await rpc('tools/call',{name:'wce.ui.updates.install',arguments:{action:'status'}});
+    const current=await readStatus(null);
     if(closed)return;
     if(current?.isError)throw new Error('UPDATE_STATUS_UNAVAILABLE');
     if(current?.structuredContent?.state==='IDLE')renderJob(value);
@@ -482,6 +495,8 @@ window.OASoftwareUpdates={mount(rpc,installed){
   showFeedback(false);
   const request=Array.from(crypto.getRandomValues(new Uint8Array(16)),byte=>byte.toString(16).padStart(2,'0')).join('');
   const chosen=latest;
+  statusRead++;
+  discardLateRead();
   starting=true;remember(request);job='CHECKING';sayJob(messages.CHECKING,job);
   try{
    const result=await rpc('tools/call',{name:'wce.ui.updates.install',arguments:{
@@ -556,7 +571,7 @@ window.OASoftwareUpdates={mount(rpc,installed){
    void statusPoll();resume();
 
   },dispose(){
-   closed=true;ready=false;clearTimeout(pollTimer);
+   closed=true;ready=false;clearTimeout(pollTimer);discardLateRead();
    for(const [target,event,listener] of listeners)target.removeEventListener(event,listener);
    buttons();
   }};
@@ -574,7 +589,7 @@ def decorate(value, installed_version, uri):
     # no copy of the page, business adapters or its own initialization bridge.
     seams = {
         "const $=id=>document.getElementById(id),bridge=window.parent,pending=new Map();":
-            "const $=id=>document.getElementById(id),bridge=window.parent,pending=new Map();\n const softwareUpdates=OASoftwareUpdates.mount(rpc," + json.dumps(installed_version).replace('<', '\\u003c') + ');',
+            "const $=id=>document.getElementById(id),bridge=window.parent,pending=new Map();\n const softwareUpdates=OASoftwareUpdates.mount(rpc," + json.dumps(installed_version).replace('<', '\\u003c') + ',discardLateRead);',
         'function dispose(){': 'function dispose(){softwareUpdates.dispose();',
         'buttons();await refresh();': ('softwareUpdates.ready(hostCapabilities);'
             'buttons();await refresh();requestAnimationFrame(()=>{if(!closed&&ready)softwareUpdates.startAutomatic();});'),

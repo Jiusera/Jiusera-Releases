@@ -124,7 +124,7 @@ STYLE = '''
 '''
 
 SCRIPT = r'''
-function OADirectorCanvas(commit, select, show, picture, engineName, playVideo, adopt){
+function OADirectorCanvas(commit, select, show, picture, engineName, playVideo, adopt,stageDouyin){
  const $=id=>document.getElementById(id);
  const viewport=$('directorCanvas'),plane=$('directorCanvasPlane'),nodes=$('directorCanvasNodes');
  const edge=$('directorCanvasEdges'),empty=$('directorCanvasEmpty'),emptyActions=$('wbCanvasEmptyActions');
@@ -394,8 +394,10 @@ function OADirectorCanvas(commit, select, show, picture, engineName, playVideo, 
    const reference=element('p','dd-canvas-reference');
    group.dataset.canvasControls='true';use.type='button';
    OAUI.attr(picker,'aria-label','镜头视频候选');OAUI.set(use,'采用此视频');
-   tools.append(picker,use,badge);group.append(tools,reference,slot);card.element.append(group);
-   card.tools={tools,picker,use,badge,reference,slot};
+   const send=element('button');send.type='button';send.hidden=true;OAUI.set(send,'加入抖音待发');
+   send.onclick=()=>{if(card.active?.kind==='work_video'&&card.active.state==='ASSET_READY')void stageDouyin(card.active);};
+   tools.append(picker,use,badge,send);group.append(tools,reference,slot);card.element.append(group);
+   card.tools={tools,picker,use,badge,send,reference,slot};
    picker.onchange=()=>{
      previews[card.row.id]=picker.value;
      try{sessionStorage.setItem(previewStore(scope.key),JSON.stringify(previews));}catch(_){}
@@ -411,7 +413,7 @@ function OADirectorCanvas(commit, select, show, picture, engineName, playVideo, 
  }
  function updateVideo(card){
    if(!card.tools)videoTools(card);
-   const {tools,picker,use,badge,reference,slot}=card.tools,row=card.row;
+   const {tools,picker,use,badge,send,reference,slot}=card.tools,row=card.row;
    const candidates=row.candidates||[row];
    let active=candidates.find(item=>item.id===previews[row.id])||
      candidates.find(item=>item.adopted)||candidates.find(item=>item.state==='ASSET_READY')||candidates[0];
@@ -419,6 +421,7 @@ function OADirectorCanvas(commit, select, show, picture, engineName, playVideo, 
      active=candidates.find(item=>item.id===card.active.id)||active;
    }
    card.active=active;
+   send.hidden=active.kind!=='work_video'||active.state!=='ASSET_READY'||!stageDouyin;
    const options=candidates.map((item,index)=>[item.id,index+1,item.engine?engineName(item.engine):'',
      stateText(item),!!item.adopted]);
    const signature=JSON.stringify(options);
