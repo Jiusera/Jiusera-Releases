@@ -28,6 +28,9 @@ ACTION_FIELDS = {
     'start_mv': ('project', 'song', 'version', 'window'),
     'mv_binding': ('project', 'work_id'),
     'catalog': (), 'home_activity': (), 'home_showcase': (), 'parameters': (),
+    'home_catalog': (), 'home_publications': ('cursor',),
+    'home_publication_cover': ('project', 'work_id', 'version', 'connection_id', 'sha256'),
+    'home_asset_cover': ('project', 'sha256'),
     'draft': ('project', 'song', 'version'),
     'save_draft': ('project', 'song', 'version', 'draft'),
     'start_analysis': ('project', 'song', 'version', 'revision', 'rate', 'settings'),
@@ -50,6 +53,9 @@ SCHEMA = schema({'action': {'type': 'string', 'enum': list(ACTION_FIELDS)}}, {
     'work_id': {'type': 'string', 'pattern': '^[a-f0-9]{32}$'},
     'project': ID_SCHEMA, 'song': ID_SCHEMA, 'version': ID_SCHEMA, 'asset': ID_SCHEMA, 'job': ID_SCHEMA, 'analysis': ID_SCHEMA,
     'offset': {'type': 'integer', 'minimum': 0}, 'revision': {'type': 'integer', 'minimum': 0},
+    'cursor': {'type': 'string', 'pattern': r'^(?:[a-f0-9]{64}\.[0-9]{1,10})?$', 'maxLength': 75},
+    'connection_id': {'type': 'string', 'pattern': '^[A-Za-z0-9_-]{1,96}$'},
+    'sha256': {'type': 'string', 'pattern': '^[a-f0-9]{64}$'},
     'coding': {'type': 'string', 'enum': ['identity', 'deflate']},
     'rate': {'type': 'integer', 'minimum': 44100, 'maximum': 192000},
     'settings': {'type': 'array', 'items': {'type': 'number'}, 'minItems': 12, 'maxItems': 12},
@@ -304,9 +310,26 @@ class StudioRouter:
         if action == 'home_activity':
             from .home_overview import recent_activity
             return recent_activity(self, self.inner.director, self.inner.video_jobs)
-        if action == 'home_showcase':
+        if action in ('home_showcase', 'home_catalog'):
             from .home_overview import showcase
-            return showcase(self)
+            return showcase(self, catalog_only=action == 'home_catalog')
+        if action == 'home_publications':
+            from .home_overview import publication_page
+            cursor = args['cursor']
+            require(isinstance(cursor, str) and len(cursor) <= 75, 'HOME_PUBLICATIONS_CHANGED')
+            try:
+                return publication_page(self, cursor)
+            except WCEError as error:
+                if error.code != 'HOME_PUBLICATIONS_CHANGED':
+                    raise
+                return {'error': error.code, 'status': 409}
+        if action == 'home_publication_cover':
+            from .home_overview import publication_cover
+            return publication_cover(self, args)
+        if action == 'home_asset_cover':
+            from .asset_image_library import original
+            return original(self.inner.director, {'project_id': args['project'], 'sha256': args['sha256']},
+                            thumbnail=True, small=True, include_articles=False)
         if action == 'parameters':
             return {'parameters': master.parameters()}
         if action == 'project_cover':

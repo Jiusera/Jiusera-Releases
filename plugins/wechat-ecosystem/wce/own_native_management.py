@@ -44,7 +44,7 @@ SCRIPT = r'''
 (() => {
  'use strict';
  const $=id=>document.getElementById(id),bridge=window.parent,pending=new Map();
- let lateReadId=null;
+ const lateReads=new Map();
  const cardContext=OACardContext(OAUI);
  const accountPanel=$('accountPanel'),accountList=$('accounts'),platformNavigation=$('platformNavigation');
  const addWechatAccount=document.createElement('button');
@@ -331,23 +331,23 @@ SCRIPT = r'''
   }
  })]));
  function dispose(){productProfile.dispose();xOverviewCredits.dispose();xRelations.close();OAWorkspaceTheme.dispose();disableIMW();OAStudio.dispose();homeIntro?.close();showMedia('');studioSound.close();video.dispose();if(audioMode)audioWorkspace.close();xManagement?.dispose();xhsManagement?.dispose();projectContext?.dispose();closed=true;ready=false;for(const editor of editors.values())editor.setReady(false);
-   for(const p of pending.values()){clearTimeout(p.timer);p.reject(new Error('VIEW_CLOSED'));}pending.clear();
+   for(const p of pending.values()){clearTimeout(p.timer);p.reject(new Error('VIEW_CLOSED'));}pending.clear();lateReads.clear();
    for(const el of document.querySelectorAll('button,input,select,textarea'))el.disabled=true;
  }
- function discardLateRead(){
-   if(lateReadId===null)return;
-   pending.delete(lateReadId);lateReadId=null;
+ function discardLateRead(group='install-status'){
+   const id=lateReads.get(group);
+   if(id!==undefined)pending.delete(id);
+   lateReads.delete(group);
  }
- function rpc(method,params,timeout=35000,onProgress,onLateResult){return new Promise((resolve,reject)=>{
+ function rpc(method,params,timeout=35000,onProgress,onLateResult,group='install-status'){return new Promise((resolve,reject)=>{
    if(closed){reject(new Error('VIEW_CLOSED'));return;}
-   if(onLateResult)discardLateRead();
+   if(onLateResult)discardLateRead(group);
    const id=++counter,timer=setTimeout(()=>{
      pending.delete(id);
      if(onLateResult){
-       // The caller still sees a timeout. Keep this one read until it
-       // responds, is replaced or the view closes.
-       lateReadId=id;
-       pending.set(id,{resolve:onLateResult,reject:()=>{}});
+       // Retain only the current expired read per independent UI surface.
+       lateReads.set(group,id);
+       pending.set(id,{resolve:onLateResult,reject:error=>onLateResult(undefined,error),group});
      }
      reject(new Error('HOST_TIMEOUT'));
    },timeout);
@@ -384,19 +384,19 @@ SCRIPT = r'''
      dispose();bridge.postMessage({jsonrpc:'2.0',id:v.id,result:{}},'*');return;
    }
    const item=pending.get(v.id);if(!item)return;clearTimeout(item.timer);pending.delete(v.id);
-   if(v.id===lateReadId)lateReadId=null;
+   if(item.group&&lateReads.get(item.group)===v.id)lateReads.delete(item.group);
    if(v.method||v.error||!Object.hasOwn(v,'result')){
      const error=new Error('HOST_ERROR');
      if(!v.method&&!Object.hasOwn(v,'result')&&Number.isInteger(v.error?.code))error.rpcCode=v.error.code;
      item.reject(error);
    }else item.resolve(v.result);
  });
- async function tool(name,args,onProgress){
+ async function tool(name,args,onProgress,onLateResult,lateGroup){
    if(!ready||!allowed.has(name))throw new Error('UI_TOOL_UNAVAILABLE');
    const imageGeneration=name==='image.ark.canvas'&&args.action==='generate';
    const credits=name==='x.ui.action'&&args.operation==='BILLING'&&args.arguments?.binding_revision;
    const analyticsRead=name==='wce.ui.wechat.analytics';
-   return rpc('tools/call',{name,arguments:args},imageGeneration?240000:credits?70000:analyticsRead?55000:35000,imageGeneration?onProgress:undefined);
+   return rpc('tools/call',{name,arguments:args},imageGeneration?240000:credits?70000:analyticsRead?55000:35000,imageGeneration?onProgress:undefined,onLateResult,lateGroup);
  }
  function content(result){if(result?.isError||!result?.structuredContent)throw new Error('MANAGEMENT_READ_FAILED');return result.structuredContent;}
  OAWritingRules(async args=>{
@@ -1458,10 +1458,9 @@ SCRIPT = r'''
    const origin={view,platformEpoch,platform:activePlatform};
    const sameView=()=>!closed&&view===origin.view&&platformEpoch===origin.platformEpoch;
    const visibleRows=all=>all.filter(row=>origin.view!=='platform'||row.platform_id===origin.platform);
-   const before=JSON.stringify(visibleRows(rows));
+   const before=JSON.stringify(visibleRows(rows)), startingCatalog=catalogueChanges;
    accountRead=false;guide?.render();refreshing=true;buttons();notice('正在读取账号…');openAhoyBoard.loading();
-   try{
-     const value=content(await tool('wce.ui.management.overview',{}));if(closed)return;
+   function apply(value){
      validateManagementSnapshot(value);
      const directoryChanged=JSON.stringify(directory)!==JSON.stringify(value.platforms);
      directory=value.platforms;
@@ -1475,8 +1474,8 @@ SCRIPT = r'''
        else notice('已刷新，当前显示 {0} 个账号。',false,visible.length);
      }
      return value.connections;
-   }catch(error){
-     if(closed)return;
+   }
+   function failed(){
      openAhoyBoard.failed();
      workbench.accountsUnavailable();
      if(sameView()){
@@ -1485,9 +1484,26 @@ SCRIPT = r'''
          if(empty)OAUI.set(empty,'账号读取失败');
          if(!wechatConnection)wechatOverview.unavailable();
        }
-       notice(error.message==='HOST_TIMEOUT'?'账号刷新超时，仍显示上次读取结果。':'账号刷新失败，仍显示上次读取结果。',true);
+       notice('账号刷新失败，仍显示上次读取结果。',true);
        OAUI.set($('homeStatus'),'暂时无法读取平台。');
      }
+   }
+   try{
+     const result=await tool('wce.ui.management.overview',{},undefined,(reply,error)=>{
+       if(closed||catalogueChanges!==startingCatalog)return;
+       if(error){failed();return;}
+       try{
+         apply(content(reply));buttons();syncWechatBinding();guide?.render();
+         if(!sameView()&&(view==='platform'||view===douyinPlatform))notice('已刷新，账号状态已恢复。');
+       }catch(_){failed();}
+     },'account-overview');
+     if(!closed)return apply(content(result));
+   }catch(error){
+     if(closed)return;
+     if(error.message==='HOST_TIMEOUT'){
+       openAhoyBoard.waiting();
+       if(sameView())notice('仍在等待账号清单，保留上次读取结果。');
+     }else failed();
    }
  }
  async function sendChatRequest(text){
@@ -2829,35 +2845,47 @@ SCRIPT = r'''
      inlinePlatform='';syncOpenAhoyDock();button?.focus();
    }else{openAhoyExpanded=false;syncOpenAhoyDock();openAhoyToggle.focus();}
  });
+ let platformDirectoryRequest=0;
  platformRefreshButton.onclick=async()=>{
    const id=currentDockPlatform();
    if(!id||platformRefreshPending)return;
-   const intent={id,revision:catalogueChanges};platformRefreshPending=intent;
-   platformRefreshButton.setAttribute('title',OAUI.format('正在刷新平台账号…'));
-   OAUI.set(platformStatus,'正在刷新平台账号…');syncOpenAhoyDock();
-   let message='平台账号已刷新';
-   try{
-     const value=content(await tool('wce.ui.management.overview',{}));
+   const intent={id,revision:catalogueChanges,view:navigationEpoch,request:++platformDirectoryRequest};
+   platformRefreshPending=intent;
+   const present=(message,error=false,ownApplied=false)=>{
+     if(!closed&&currentDockPlatform()===id&&(ownApplied||intent.view===navigationEpoch)){
+       OAUI.set(platformStatus,message);
+       platformRefreshButton.setAttribute('title',OAUI.format(message));
+       notice(message,error);
+     }
+   };
+   present('正在刷新平台账号…');syncOpenAhoyDock();
+   const stillCurrent=()=>!closed&&intent.request===platformDirectoryRequest&&intent.view===navigationEpoch&&currentDockPlatform()===id;
+   function apply(reply){
+     const value=content(reply);
      validateManagementSnapshot(value);
      const fresh=value.platforms.find(item=>item.id===id);
      if((id!==douyinPlatform||fresh)&&(!fresh||value.platform_reads?.[id]?.state!=='READ'))
        throw new Error('LOCAL_CATALOGUE_UNAVAILABLE');
-     if(closed||intent.revision!==catalogueChanges){message='已保留较新的平台账号清单';return;}
+     if(!stillCurrent())return;
+     if(intent.revision!==catalogueChanges){present('已保留较新的平台账号清单');return;}
      if(fresh){
        directory=directory.map(item=>item.id===id?fresh:item);
        lastPlatformReads={...lastPlatformReads,[id]:value.platform_reads[id]};
      }
      applyAccountRows([...rows.filter(row=>row.platform_id!==id),...value.connections.filter(row=>row.platform_id===id)],
        lastPlatformReads,false,true);
-   }catch(_){message='平台账号暂无法刷新';}
-   finally{
-     platformRefreshPending=null;
-     if(currentDockPlatform()===id){
-       OAUI.set(platformStatus,message);
-       platformRefreshButton.setAttribute('title',OAUI.format(message));
-       notice(message,message==='平台账号暂无法刷新');
-     }
-     syncOpenAhoyDock();
+     present('平台账号已刷新',false,true);
+   }
+   try{
+     const reply=await tool('wce.ui.management.overview',{},undefined,(value,error)=>{
+       if(!stillCurrent()||intent.revision!==catalogueChanges)return;
+       try{if(error)throw error;apply(value);}catch(_){present('平台账号暂无法刷新',true);}
+     },'platform-overview');
+     apply(reply);
+   }catch(error){
+     present(error.message==='HOST_TIMEOUT'?'仍在等待平台账号清单…':'平台账号暂无法刷新',error.message!=='HOST_TIMEOUT');
+   }finally{
+     platformRefreshPending=null;syncOpenAhoyDock();
    }
  };
  let networkSettingsEpoch=0;
@@ -2962,7 +2990,10 @@ SCRIPT = r'''
  const productProfile=JiuseraProfile({call:async args=>content(await tool('wce.ui.profile.session',args)),openLink:openXLink});
  const workbench=OAWorkbench({open:(target,{fromDock=false}={})=>target==='openahoy'&&fromDock?toggleOpenAhoyDock():openView(target,{user:true,focus:true}),bindCardContext:cardContext.bind,
    readAnalytics,showcase:{
-     readShowcase:()=>mediaTool('wce.ui.studio',{action:'home_showcase'}),
+     readShowcase:(onLate,current)=>homeRead({action:'home_catalog'},onLate,current,'home-catalog'),
+     readPublications:(cursor,onLate,current)=>homeRead({action:'home_publications',cursor},onLate,current,'home-publications'),
+     readCover:(action,args,current)=>homeRead({action,...args},undefined,current,action),
+     cancelReads:()=>{discardLateRead('home-catalog');discardLateRead('home-publications');},
      studio:(action,args)=>mediaTool('wce.ui.studio',{action,...args}),
      director:(action,args)=>mediaTool('wce.ui.video.director.media',{action,...args}),
      openWork:(kind,row)=>{
@@ -2975,6 +3006,18 @@ SCRIPT = r'''
    openLink:openXLink,platformName,platformDirectoryIcon:(node,id,label)=>OAPlatformBranding.decorate(node,id,label,OAUI),
    accountName:row=>name(row)||row.label||row.account_id||''});
  const video = OAVideoCredential((name,args)=>mediaTool(name,args),()=>ready&&!closed,paintModelCredential);
+ const homeRead=async(args,onLate,current,lateGroup)=>{
+   const late=onLate&&((reply,error)=>{
+     if(!current())return;
+     try{onLate(error?null:content(reply),error);}catch(_){onLate(null,Error('HOST_ERROR'));}
+   });
+   while(!closed&&current()){
+     const value=content(await tool('wce.ui.studio',args,undefined,late,lateGroup));
+     if(value.state!=='READ_DEFERRED')return value;
+     await new Promise(resolve=>setTimeout(resolve,750));
+   }
+   throw Error('VIEW_CLOSED');
+ };
  const mediaTool=async(name,args,onProgress)=>{
    const result=await tool(name,args,onProgress);
    if(result?.isError){

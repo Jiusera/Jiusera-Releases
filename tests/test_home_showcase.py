@@ -96,3 +96,53 @@ class HomeShowcaseTests(unittest.TestCase):
             rows = self.studio.dispatch({'action': 'home_showcase'})
         self.assertEqual(rows['published'], [])
         self.assertTrue(rows['partial'])
+
+    def test_catalog_and_each_publication_page_use_bounded_original_reads(self):
+        fixture = self.fixture
+        director = fixture.desk.director
+        original = director.load
+        from wce import article_work
+        from wce.home_overview import PUBLICATION_SCAN_LIMIT
+
+        def with_history(project, directory):
+            state = original(project, directory)
+            if project == fixture.p:
+                for offset in range(16):
+                    work_id = f'{offset + 300:032x}'
+                    state['works'][work_id] = {
+                        'id': work_id, 'kind': 'article', 'position': 100 + offset,
+                        'article': {'connection_id': 'isolation-a', 'index': offset},
+                    }
+            return state
+
+        def reply(pointer, registry, **options):
+            self.assertIs(registry, director.projects.registry)
+            self.assertEqual(options, {'publication': True})
+            index = pointer['index']
+            if index == 2:
+                raise WCEError('ARTICLE_WORK_BINDING_CHANGED')
+            kind = ('PUBLISHED' if index >= 8 else 'NOT_ATTEMPTED')
+            return {'title': f'article {index}', 'account_label': 'a', 'connection_id': 'isolation-a',
+                    'version': 'v1', 'images': {}, 'receipts': [
+                        {'publication_state': kind, 'publication_handle': str(index),
+                         'url': 'https://mp.weixin.qq.com/s/' + str(index)}]}
+
+        with patch.object(director, 'load', side_effect=with_history), patch.object(
+                article_work, 'snapshot', side_effect=reply) as read:
+            catalog = self.studio.dispatch({'action': 'home_catalog'})
+            self.assertTrue(catalog['has_publications'])
+            self.assertEqual(catalog['published'], [])
+            read.assert_not_called()
+            cursor, seen = '', []
+            while cursor is not None:
+                read.reset_mock()
+                page = self.studio.dispatch({'action': 'home_publications', 'cursor': cursor})
+                self.assertLessEqual(read.call_count, PUBLICATION_SCAN_LIMIT)
+                if not cursor:
+                    self.assertTrue(page['partial'])
+                    self.assertEqual(page['published'], [])
+                seen.extend(int(row['receipt']) for row in page['published'])
+                cursor = page['next_cursor']
+            self.assertEqual(seen, list(range(8, 16)))
+            denied = self.studio.call('wce.ui.studio', {'action': 'home_publications', 'cursor': '0' * 64 + '.1'})
+            self.assertEqual(denied, {'error': 'HOME_PUBLICATIONS_CHANGED', 'status': 409})

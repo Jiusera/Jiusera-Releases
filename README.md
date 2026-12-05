@@ -1,4 +1,4 @@
-# Jiusera 0.7.135
+# Jiusera 0.7.136
 
 Jiusera 是 Codex 中的创作工作台，提供内嵌管理页、项目规则/Skills、创作模板、反馈诊断及软件更新入口。OpenAhoy 是 Jiusera 中负责平台账号与内容运营的模块。
 
@@ -15,7 +15,7 @@ Jiusera 是 Codex 中的创作工作台，提供内嵌管理页、项目规则/S
 
 在符合原存储证明的机器上，Jiusera 可在管理页恢复两个原公众号绑定，由本人在 macOS 确认。
 
-已有安装沿用原市场和插件 ID，可在管理页检查最新稳定版和安装状态。内嵌页停在旧版时，使用 [一步升级指引](https://github.com/Jiusera/Jiusera-Releases/blob/v0.7.135/UPDATE_PROMPT.md)。
+已有安装沿用原市场和插件 ID，可在管理页检查最新稳定版和安装状态。内嵌页停在旧版时，使用 [一步升级指引](https://github.com/Jiusera/Jiusera-Releases/blob/v0.7.136/UPDATE_PROMPT.md)。
 
 AutoDL · MiniMax H3 的模型配置沿用原入口，可查询原项目任务和下载成片。
 
@@ -26,6 +26,13 @@ AutoDL · MiniMax H3 的模型配置沿用原入口，可查询原项目任务�
 公众号工作区默认打开「数据监控」，可切换近 7 天与 30 天，查看关注、内容趋势和单篇累计统计。「公众号配置」保留生产规则、创作模板、官方通路、技术格式和项目与 Skills。统计通过原账号授权独立读取。数据截至北京统计日，界面区分接口权限不足、超时和暂无记录。
 
 软件更新通过公开正式发行与 Git 标签核对最新稳定版。跨版本安装可保全旧版 Python 运行缓存，并准备干净的回退包。X 长文原帖读回使用完整正文核对已成功发表的原帖，并继续校验作者和附件。旧版本的恢复步骤见更新指引。
+
+## 0.7.136
+
+- 修复反馈 #57。工作台先显示本地作品目录，已发表作品逐批核对，按需继续浏览。封面读取对应原稿版本及账号。
+- 公众号、X 和抖音的账号目录可与首页历史读取、检查稳定版本独立返回。当前请求收到可核对的迟回后，原页面会自动恢复对应状态。
+- 保留原首页布局、已发表原链接和媒体入口。检查更新仍验证固定官方仓库、标签、清单及附件摘要。
+- 软件回退使用原市场的 [公开 0.7.135](https://github.com/Jiusera/Jiusera-Releases/releases/tag/v0.7.135) 或 [兼容 0.7.135](https://github.com/Jiusera/Jiusera-Distribution/releases/tag/v0.7.135)。
 
 ## 0.7.135
 
@@ -249,16 +256,16 @@ AutoDL · MiniMax H3 的模型配置沿用原入口，可查询原项目任务�
 
 复制下列文字到目标电脑 Codex：
 
-> 请先从本机 Codex 配置定位已启用的 Jiusera 插件原槽，有原槽时用 `codex plugin list --marketplace 原市场名 --json` 核对。已有安装先读取 https://github.com/Jiusera/Jiusera-Releases/blob/v0.7.135/UPDATE_PROMPT.md 的迁移分类，只更新原 Jiusera 插件并保留 namespace，不移除共享市场、不另启第二份；只有从未安装时才读取固定 v0.7.135/INSTALL_PROMPT.md。目标运行包为固定的正式公开 0.7.135，核对其 RELEASE.json、SHA256SUMS 和完整manifest，保留账号、系统钥匙串、项目规则和原稿。安装后检查工具与管理页；此次不生产、上传、发表或启用定时任务，不索取Secret。
+> 请先从本机 Codex 配置定位已启用的 Jiusera 插件原槽，有原槽时用 `codex plugin list --marketplace 原市场名 --json` 核对。已有安装先读取 https://github.com/Jiusera/Jiusera-Releases/blob/v0.7.136/UPDATE_PROMPT.md 的迁移分类，只更新原 Jiusera 插件并保留 namespace，不移除共享市场、不另启第二份；只有从未安装时才读取固定 v0.7.136/INSTALL_PROMPT.md。目标运行包为固定的正式公开 0.7.136，核对其 RELEASE.json、SHA256SUMS 和完整manifest，保留账号、系统钥匙串、项目规则和原稿。安装后检查工具与管理页；此次不生产、上传、发表或启用定时任务，不索取Secret。
 
 已安装用户按固定版 UPDATE_PROMPT.md 从 Codex 聊天同槽升级。公开安装源无需 GitHub 账号、token 或私库邀请。全新安装时先登记固定市场，登记成功后再安装：
 
 ```sh
-codex plugin marketplace add https://github.com/Jiusera/Jiusera-Releases.git --ref v0.7.135
+codex plugin marketplace add https://github.com/Jiusera/Jiusera-Releases.git --ref v0.7.136
 codex plugin add wechat-ecosystem@openahoy-distribution
 ```
 
-已有安装先读本仓库 UPDATE_PROMPT.md 的迁移分类：共享市场只更新 Jiusera 插件条目并保持原namespace，禁止remove整个共享市场；独占源才按实际登记切换。不要卸载插件、删除用户数据或手改缓存。`--ref v0.7.135` 固定本版，登记超时时先只读对账，完整步骤见 UPDATE_PROMPT.md。
+已有安装先读本仓库 UPDATE_PROMPT.md 的迁移分类：共享市场只更新 Jiusera 插件条目并保持原namespace，禁止remove整个共享市场；独占源才按实际登记切换。不要卸载插件、删除用户数据或手改缓存。`--ref v0.7.136` 固定本版，登记超时时先只读对账，完整步骤见 UPDATE_PROMPT.md。
 
 安装后的当前聊天是否立即加载由 Codex 宿主决定；只有确实需要且没有单插件刷新入口时再集中提示一次，不承诺所有宿主免重开。桌面插件卡片/入口以实际宿主显示为准。
 
@@ -269,7 +276,7 @@ codex plugin add wechat-ecosystem@openahoy-distribution
 从目标版本的发行源码检出运行构建器。ZIP 直接使用该检出中 Git 市场的运行文件和已检入的原生助手。同一份源码生成相同字节的 ZIP。
 
 ```sh
-python3 -B scripts/build_codex_plugin.py /absolute/path/openahoy-0.7.135-macos-arm64
+python3 -B scripts/build_codex_plugin.py /absolute/path/openahoy-0.7.136-macos-arm64
 ```
 
 修改发行源码后，先用 `python3 -B scripts/build_codex_plugin.py --refresh-manifest` 更新两份清单。该命令只更新本检出的清单。构建要求目标目录和 ZIP 均待创建。

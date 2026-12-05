@@ -78,7 +78,7 @@ def publication_status(policy, registry, receipt):
 
 
 def snapshot(pointer, registry, *, version=None, detail=False, known_version=None, slot=None, offset=0,
-             thumbnail=False, excerpt=False, publication=False, small=False):
+             thumbnail=False, excerpt=False, publication=False, small=False, cover_sha256=None):
     registry, policy, guard, binding = scope(pointer['connection_id'], registry)
     require(pointer['binding'] == digest(binding), 'ARTICLE_WORK_BINDING_CHANGED')
     bundle, article_id = pointer['bundle_id'], pointer['article_id']
@@ -96,6 +96,10 @@ def snapshot(pointer, registry, *, version=None, detail=False, known_version=Non
         if detail and known_version != row['version']:
             verified, _ = READER._bundle_full(db, BoundProfile(binding), bundle, row['version'])
             article, assets = member(verified, article_id)
+        if cover_sha256 is not None:
+            slot = next((name for name, item in assets.items()
+                         if item['role'] == 'cover' and item['sha256'] == cover_sha256), None)
+            require(slot is not None, 'ARTICLE_WORK_IMAGE_CHANGED')
         if slot is not None:
             metadata = assets.get(slot)
             require(metadata is not None, 'ARTICLE_WORK_IMAGE_MISSING')

@@ -1225,6 +1225,7 @@ function OAOpenAhoyBoard({ui,decorate,avatar,manage,reload,openLink,checkService
        ...data.rows.filter(row=>failed.includes(row.platform_id))],reads:incoming};
      loaded=true;loading=false;paint();paintDouyin();
    },
+   waiting(){loading=false;paint();paintDouyin();},
    failed(){
      const ids=new Set([...platforms.slice(0,3).map(([id])=>id),...data.directory.map(({id})=>id)]);
      data.reads=Object.fromEntries([...ids].map(id=>[id,{state:'FAILED',read_at:data.reads[id]?.read_at}]));

@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 import threading
 from copy import deepcopy
+from functools import lru_cache
 
 from .contracts import WCEError
 from . import character_set_trial
@@ -325,8 +326,27 @@ class PersonalStdioServer(OperatorStdioServer):
         return resource(method, params)
 
     def serve(self, source, destination):
+        from concurrent.futures import ProcessPoolExecutor
+        from multiprocessing import get_context
+
+        # Own history binds a newly opened SQLite descriptor to its transaction
+        # by comparing the process FD table. Preserve that proof, and keep
+        # release discovery and artwork off the request path as well.
+        spawn = get_context('spawn')
         try:
-            super().serve(source, destination)
+            with ProcessPoolExecutor(max_workers=1, mp_context=spawn) as home, \
+                 ProcessPoolExecutor(max_workers=1, mp_context=spawn) as cover, \
+                 ProcessPoolExecutor(max_workers=1, mp_context=spawn) as release:
+                self._independent_read_lock = threading.Lock()
+                self._independent_reads = {
+                    'home': (home, {}, 4),
+                    'cover': (cover, {}, 8),
+                    'release': (release, {}, 1),
+                }
+                try:
+                    super().serve(source, destination)
+                finally:
+                    self._independent_reads = {}
         finally:
             self._character_form.close()
             try:
@@ -339,6 +359,26 @@ class PersonalStdioServer(OperatorStdioServer):
             return None
         if self.ready and type(message) is dict and message.get('jsonrpc') == '2.0' and message.get('method') == 'tools/call':
             params = message.get('params')
+            if (type(params) is dict and not set(params) - {'name', 'arguments', '_meta'}
+                    and type(params.get('arguments', {})) is dict and type(message.get('id')) in {str, int}):
+                arguments = params.get('arguments', {})
+                name = params.get('name')
+                action = arguments.get('action')
+                lane = None
+                if name == 'wce.ui.updates.check' and not arguments:
+                    lane = 'release'
+                elif name == 'wce.ui.studio':
+                    if action in ('home_catalog', 'home_showcase', 'home_publications'):
+                        lane = 'home'
+                    elif action in ('home_publication_cover', 'home_asset_cover'):
+                        lane = 'cover'
+                slot = getattr(self, '_independent_reads', {}).get(lane)
+                if slot and type(params.get('_meta', {})) is dict and type(message.get('_meta',{})) is dict:
+                    from .service import digest
+                    # Account history is coalesced only for the same input and
+                    # host context. Stable release discovery has no user scope.
+                    key = digest(params if lane != 'release' else [name, arguments])
+                    return self._read_independently(message, send, key, *slot)
             if (type(params) is dict and params.get('name') in ('own.writing.ark','image.ark.canvas')
                     and type(params.get('_meta')) is dict and type(message.get('id')) in (int,str)):
                 token=params['_meta'].get('progressToken')
@@ -361,6 +401,46 @@ class PersonalStdioServer(OperatorStdioServer):
                     return {'jsonrpc': '2.0', 'id': message['id'], 'result': result}
                 return None
         return super().handle_frame(message, send)
+
+    def _read_independently(self, message, send, key, executor, accepted, capacity):
+        request_id = message['id']
+        with self._independent_read_lock:
+            existing = accepted.get(key)
+            if existing is not None and len(existing) < 16:
+                existing.append(request_id)
+                return None
+            if existing is not None or len(accepted) >= capacity:
+                deferred = {'state': 'READ_DEFERRED'}
+                return {'jsonrpc': '2.0', 'id': request_id, 'result': {
+                    'content': [{'type': 'text', 'text': json.dumps(deferred)}],
+                    'structuredContent': deferred, 'isError': False}}
+            accepted[key] = [request_id]
+
+        def complete(future):
+            try:
+                response = future.result()
+            except Exception:
+                response = {'jsonrpc': '2.0', 'error': {'code': -32603, 'message': 'Read unavailable'}}
+            with self._independent_read_lock:
+                waiters = accepted.pop(key)
+            if response is not None:
+                for waiter in waiters:
+                    try:
+                        send(response | {'id': waiter})
+                    except (OSError, ValueError):
+                        break  # Host closed its transport before the read finished.
+
+        registry = self._wechat_registry
+        try:
+            future = executor.submit(_independent_response, str(registry) if registry else None,
+                                     message)
+        except (OSError, RuntimeError):
+            with self._independent_read_lock:
+                accepted.pop(key)
+            return {'jsonrpc': '2.0', 'id': request_id,
+                    'error': {'code': -32603, 'message': 'Read unavailable'}}
+        future.add_done_callback(complete)
+        return None
 
     def _close_services(self):
         try:
@@ -481,6 +561,26 @@ class PersonalStdioServer(OperatorStdioServer):
                 result['content'] = [{'type': 'text', 'text': json.dumps(public, ensure_ascii=False)},
                                      {'type': 'image', 'mimeType': public['mime'], 'data': data}]
         return reply
+
+
+def _independent_response(registry, message):
+    # The trusted main server selects the input class. Validate it again before
+    # dispatch and never let a general-purpose tool run in the read process.
+    name = message['params']['name']
+    action = message['params'].get('arguments', {}).get('action')
+    if not (name == 'wce.ui.updates.check' or name == 'wce.ui.studio' and action in (
+            'home_catalog', 'home_showcase', 'home_publications', 'home_publication_cover', 'home_asset_cover')):
+        raise WCEError('INDEPENDENT_READ_REQUIRED')
+    return _independent_server(registry).dispatch(message)
+
+
+@lru_cache(maxsize=1)
+def _independent_server(registry):
+    from .own_connection_tools import ConnectionRouter
+
+    server = PersonalStdioServer(ConnectionRouter(registry=Path(registry) if registry else None))
+    server.initialized = server.ready = True
+    return server
 
 
 if __name__ == '__main__':

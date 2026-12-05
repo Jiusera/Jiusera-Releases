@@ -1,4 +1,4 @@
-function JiuseraOverview({readShowcase,openWork,openLink,studio,director}){
+function JiuseraOverview({readShowcase,readPublications,readCover,cancelReads,openWork,openLink,studio,director}){
   const byId=id=>document.getElementById(id);
   const feature=byId('wbHomeFeature'), grid=byId('wbHomeShowcase');
   const state=byId('wbHomeShowcaseState'), retry=byId('wbHomeShowcaseRetry'), audio=byId('wbHomeAudition');
@@ -11,6 +11,8 @@ function JiuseraOverview({readShowcase,openWork,openLink,studio,director}){
   const labels={canvas:'画布与影像',music:'音乐',assets:'创作资产',published:'已发表'};
   const symbol={canvas:'▧',music:'♫',assets:'▧',published:'↗'};
   let slide=0,visible=false,pending=false,snapshot=null;
+  let pagePending=false,pageSequence=0,requestSequence=0,browsing=false,pageIndex=0,periods=[];
+  let publicationFailure=false,publicationWaiting=false;
   let origin=null,revision=0,audioIntent=0,playback=null,audioURL='';
   const loadJobs=[];
   const node=(tag,className,text)=>{
@@ -74,15 +76,16 @@ function JiuseraOverview({readShowcase,openWork,openLink,studio,director}){
        expected&&part.sha256!==expected||part.data.length>900000)throw Error('HOME_THUMBNAIL_INVALID');
     return 'data:image/jpeg;base64,'+part.data;
   }
-  async function chooseImage(kind,row,index){
+  async function chooseImage(kind,row,index,current){
     if(kind==='canvas'&&row.sha256)return thumb(await director('image',{...row.scope,thumbnail:index!==0}),row.sha256);
     if(kind==='assets'){
       const args={project_id:row.project_id,sha256:row.sha256};
-      return thumb(await director(row.kind==='characters'?'character_thumbnail':'asset_image_thumbnail',
-        row.kind==='characters'?{...args,version_id:row.version_id}:{...args,small:true}),row.sha256);
+      return thumb(row.kind==='characters'?
+        await director('character_thumbnail',{...args,version_id:row.version_id}):
+        await readCover('home_asset_cover',{project:row.project_id,sha256:row.sha256},current),row.sha256);
     }
-    if(kind==='published'&&hash.test(row.cover||''))return thumb(await director('asset_image_thumbnail',
-      {project_id:row.project_id,sha256:row.cover,connection_id:row.connection_id,small:true}),row.cover);
+    if(kind==='published'&&hash.test(row.cover||''))return thumb(await readCover('home_publication_cover',
+      {project:row.project_id,work_id:row.work_id,version:row.version,sha256:row.cover,connection_id:row.connection_id},current),row.cover);
     if(kind==='music'&&row.cover)return thumb(await studio('home_cover',songKey(row)));
     return '';
   }
@@ -111,7 +114,9 @@ function JiuseraOverview({readShowcase,openWork,openLink,studio,director}){
       job.done=true;processing++;
       void Promise.resolve().then(job.work).then(src=>{
         if(job.area.isConnected)setArt(job.area,src);
-      }).catch(()=>{}).finally(()=>{processing--;loadVisible();});
+      }).catch(error=>{
+        if(error.message==='VIEW_CLOSED'&&job.area.isConnected)job.done=false;
+      }).finally(()=>{processing--;loadVisible();});
     }
   }
   addEventListener('resize',loadVisible);
@@ -131,7 +136,7 @@ function JiuseraOverview({readShowcase,openWork,openLink,studio,director}){
     const copy=cardTitle(row);
     if(kind==='published')copy.firstChild.classList.add('jhs-excerpt');
     control.append(picture,copy);
-    if(kind==='assets'||row.sha256||row.cover)enqueue(picture,()=>chooseImage(kind,row,index));
+    if(kind==='assets'||row.sha256||row.cover)enqueue(picture,()=>chooseImage(kind,row,index,()=>visible&&picture.isConnected));
     return control;
   }
   function clearAudio(){
@@ -219,12 +224,100 @@ function JiuseraOverview({readShowcase,openWork,openLink,studio,director}){
     }
     body.replaceChildren(record,list);
   }
+  const publishedSection=grid.querySelector('[data-showcase-section=published]');
+  const history=node('div','jhs-history'), pageState=node('span','jhs-history-state');
+  pageState.setAttribute('role','status');
+  const toggle=button(OAUI.format('浏览已发表'),()=>{
+    browsing=!browsing;paintPublications();
+  });
+  const previous=button(OAUI.format('上一批'),()=>{
+    if(pageIndex>0){pageIndex--;paintPublications();}
+  });
+  const next=button(OAUI.format('下一批'),()=>{
+    browsing=true;
+    if(periods[pageIndex+1]){pageIndex++;paintPublications();}
+    else void loadPublications(periods[pageIndex]?.next_cursor,pageIndex+1);
+  });
+  const repeat=button(OAUI.format('重读已发表'),()=>{
+    if(!periods.length)void loadPublications('',0);
+    else if((publicationFailure||publicationWaiting)&&periods[pageIndex]?.next_cursor)void loadPublications(periods[pageIndex].next_cursor,pageIndex+1);
+    else void loadPublications(periods[pageIndex]?.cursor||'',pageIndex);
+  });
+  history.append(toggle,previous,next,repeat,pageState);publishedSection.append(history);
+
+  const publicationKey=row=>JSON.stringify([row?.platform,row?.connection_id,row?.url||row?.receipt,row?.url?'':row?.work_id]);
+  function paintPublications(){
+    if(!snapshot)return;
+    const current=periods[pageIndex], body=publishedSection.querySelector('.jhs-items');
+    const seen=new Set();
+    const entries=[...(current?.published||[]),...(pageIndex===0?snapshot.published:[])].filter(row=>{
+      const key=publicationKey(row);
+      if(pageIndex>0&&periods.slice(0,pageIndex).some(page=>page.published.some(prior=>publicationKey(prior)===key)))return false;
+      if(!valid('published',row)||seen.has(key))return false;
+      seen.add(key);return true;
+    }).slice(0,3);
+    body.replaceChildren(...entries.map((row,index)=>workCard('published',row,index)));
+    // Other cards keep their playback, focus and already requested media.
+    for(let index=loadJobs.length-1;index>=0;index--)
+      if(!loadJobs[index].area.isConnected)loadJobs.splice(index,1);
+    publishedSection.hidden=!(entries.length||snapshot.has_publications||publicationFailure);
+    publishedSection.toggleAttribute('data-history-open',browsing);
+    history.hidden=publishedSection.hidden||!snapshot.has_publications&&entries.length<2;
+    toggle.hidden=!current?.next_cursor&&entries.length<2&&!browsing;
+    toggle.textContent=OAUI.format(browsing?'收起浏览':'浏览已发表');
+    toggle.setAttribute('aria-expanded',String(browsing));
+    toggle.classList.toggle('jhs-history-small',!current?.next_cursor&&!browsing);
+    previous.hidden=!browsing||pageIndex===0;
+    next.hidden=!browsing||!current?.next_cursor;
+    next.disabled=pagePending;
+    repeat.hidden=!publicationFailure&&!publicationWaiting&&!current?.partial;
+    repeat.disabled=pagePending;
+    OAUI.set(pageState,publicationFailure?'暂时无法读取已发表作品。':publicationWaiting?'仍在等待已发表作品…':pagePending?'正在读取已发表作品…':
+      current?.partial?'部分已发表记录暂不可读。':browsing&&current&&!entries.length?'这批没有可核实的已发表作品。':'');
+    const sections=[...grid.querySelectorAll('[data-showcase-section]:not([hidden])')];
+    grid.dataset.layout=sections.map(section=>section.dataset.showcaseSection).join(' ');
+    grid.hidden=!sections.length;
+    // Keep the sample intro for a genuinely empty workspace, even if its
+    // publication status still has an independent control beneath the modules.
+    feature.hidden=sections.some(section=>section!==publishedSection||entries.length>0);
+    loadVisible();
+  }
+
+  async function loadPublications(cursor,index){
+    if(pagePending||typeof cursor!=='string'||!visible||!snapshot?.has_publications)return;
+    const seq=++pageSequence, view=revision;
+    const current=()=>visible&&seq===pageSequence&&view===revision;
+    pagePending=true;publicationFailure=publicationWaiting=false;paintPublications();
+    function accept(value,error){
+      if(!current())return;
+      if(error){fail(error);return;}
+      if(value?.error==='HOME_PUBLICATIONS_CHANGED'){
+        periods=[];pageIndex=0;pagePending=false;
+        void loadPublications('',0);
+        return;
+      }
+      if(!Array.isArray(value?.published)||!(value.next_cursor===null||
+        typeof value.next_cursor==='string'&&/^[a-f0-9]{64}\.[0-9]{1,10}$/.test(value.next_cursor))||
+        value.next_cursor&&value.next_cursor===cursor)throw Error('HOME_PUBLICATIONS_INVALID');
+      periods.splice(index,1,{...value,cursor});pageIndex=index;publicationFailure=publicationWaiting=false;
+      pagePending=false;paintPublications();
+    }
+    try{accept(await readPublications(cursor,accept,current));}
+    catch(error){fail(error);}
+    function fail(error){
+      if(!current())return;
+      pagePending=false;
+      publicationWaiting=error.message==='HOST_TIMEOUT';publicationFailure=!publicationWaiting;
+      paintPublications();
+    }
+  }
   function paintShowcase(value){
     loadJobs.length=0;
     let count=0;
     const visibleSections=[];
     for(const section of grid.querySelectorAll('[data-showcase-section]')){
       const kind=section.dataset.showcaseSection,body=section.querySelector('.jhs-items');
+      if(kind==='published')continue;
       const seen=new Set();
       const rows=value[kind].filter(row=>{
         if(!valid(kind,row))return false;
@@ -253,27 +346,41 @@ function JiuseraOverview({readShowcase,openWork,openLink,studio,director}){
     }
     state.hidden=!value.partial;
     if(!state.hidden)OAUI.set(state,'部分工作区记录暂不可读。');
-    loadVisible();
+    paintPublications();
   }
   async function refreshShowcase(){
     if(pending)return;
+    const seq=++requestSequence, view=revision;
+    const current=()=>visible&&seq===requestSequence&&view===revision;
     pending=true;retry.setAttribute('aria-busy','true');
-    try{
-      const value=await readShowcase();
-      if(!Object.keys(sizes).every(key=>Array.isArray(value?.[key])))throw Error('HOME_SHOWCASE_INVALID');
+    function accept(value,error){
+      if(!current())return;
+      if(error){fail(error);return;}
+      if(!Object.keys(sizes).every(key=>Array.isArray(value?.[key]))||typeof value.has_publications!=='boolean')
+        throw Error('HOME_SHOWCASE_INVALID');
       if(!retry.hidden||JSON.stringify(value)!==JSON.stringify(snapshot)){
-        snapshot=value;
-        paintShowcase(value);
+        periods=[];pageIndex=0;pageSequence++;pagePending=false;publicationFailure=publicationWaiting=false;
+        snapshot=value;paintShowcase(value);
       }
       if(!value.partial&&!retry.hidden&&document.activeElement===retry)
         (grid.querySelector(':scope > section:not([hidden]) button')||feature.querySelector('button'))?.focus();
       retry.hidden=!value.partial;
-    }catch(error){
-      const code=['HOST_TIMEOUT','HOST_ERROR','HOME_SHOWCASE_INVALID'].includes(error.message)?error.message:'HOME_SHOWCASE_UNAVAILABLE';
-      state.hidden=false;OAUI.set(state,'暂时无法读取工作区作品（{0}）。',code);
+      if(snapshot.has_publications&&!periods.length)void loadPublications('',0);
+    }
+    try{accept(await readShowcase(accept,current));}
+    catch(error){fail(error);}
+    finally{if(current()){pending=false;retry.removeAttribute('aria-busy');}}
+    function fail(error){
+      if(!current())return;
+      state.hidden=false;
+      if(error.message==='HOST_TIMEOUT')OAUI.set(state,'仍在等待工作区作品…');
+      else{
+        const code=['HOST_ERROR','HOME_SHOWCASE_INVALID'].includes(error.message)?error.message:'HOME_SHOWCASE_UNAVAILABLE';
+        OAUI.set(state,'暂时无法读取工作区作品（{0}）。',code);
+      }
       retry.hidden=false;
       if(!snapshot)feature.hidden=false;
-    }finally{pending=false;retry.removeAttribute('aria-busy');}
+    }
   }
   retry.onclick=()=>{if(visible)void refreshShowcase();};
   OAUI.onChange(syncPlayback);
@@ -283,13 +390,14 @@ function JiuseraOverview({readShowcase,openWork,openLink,studio,director}){
       visible=on;
       if(on){
         if(!snapshot)void refreshShowcase();
+        else if(snapshot.has_publications&&!periods.length)void loadPublications('',0);
         if(origin?.isConnected){
           const target=origin;origin=null;
           requestAnimationFrame(()=>{if(visible)target.focus({preventScroll:true});});
         }
         loadVisible();
       }else{
-        revision++;clearAudio();
+        revision++;pending=false;pagePending=false;cancelReads();retry.removeAttribute('aria-busy');clearAudio();
       }
     }
   };

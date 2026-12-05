@@ -9,7 +9,7 @@ from .video_director import canvas_state, require
 from .video_director_media import IMAGE_CHUNK, preview_image_bytes
 
 
-def images_in(project_id, snapshot, registry, failures=None):
+def images_in(project_id, snapshot, registry, failures=None, *, include_articles=True):
     rows = {}
 
     def add(file, label, usage):
@@ -27,6 +27,8 @@ def images_in(project_id, snapshot, registry, failures=None):
     for work in snapshot['works'].values():
         owner = {'work_id': work['id'], 'work': work['title']}
         if work.get('kind') == 'article':
+            if not include_articles:
+                continue
             try:
                 article = article_source(work['article'], registry)
             except (OSError, WCEError):
@@ -81,12 +83,12 @@ def catalog(director):
     return {'projects': projects}
 
 
-def original(director, args, *, thumbnail=False, allowed_uses=None, small=False):
+def original(director, args, *, thumbnail=False, allowed_uses=None, small=False, include_articles=True):
     project_id = args['project_id']
     root, project_pin = director.project(project_id)
     snapshot = director.load(project_id, director.storage(root, project_pin))
     registry = director.projects.registry
-    row = images_in(project_id, snapshot, registry).get(args['sha256'])
+    row = images_in(project_id, snapshot, registry, include_articles=include_articles).get(args['sha256'])
     require(row, 'DIRECTOR_IMAGE_NOT_REGISTERED')
     checksum = args['sha256']
     connection = args.get('connection_id')

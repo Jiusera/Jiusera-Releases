@@ -124,6 +124,7 @@ window.OASoftwareUpdates={mount(rpc,installed,discardLateRead){
  const requestPattern=/^[0-9a-f]{32}$/;
  const recheckAfter=30*60*1000;
  let ready=false,closed=false,checking=false,starting=false,reading=false,latest=null,job='STATUS_UNAVAILABLE',pollTimer;
+ let discoveryRead=0;
  let pendingRequest=null,canOpenLinks=false,blurred=false,lastCheckAt=null,lastStable=null,automatic=false;
  let jobHelp=false,readJob=false,stableCheckedAt=0,percent=null,manualCheck=false;
  let feedbackAction=null,jobMessage=null,checkMessage=null,verifiedRepository=repository,statusRead=0;
@@ -304,17 +305,26 @@ window.OASoftwareUpdates={mount(rpc,installed,discardLateRead){
  }
  async function check(showOnDock=false){
   if(!ready||closed||checking)return;
+  const sequence=++discoveryRead, knownAt=stableCheckedAt;
   checking=true;manualCheck=showOnDock;lastCheckAt=Date.now();latest=null;
   box.dataset.discovery='CHECKING';
   ui.set(status,'正在检查稳定版本…');buttons();
+  function accept(reply,late=false){
+   if(closed||sequence!==discoveryRead||late&&stableCheckedAt!==knownAt)return;
+   const value=reply?.structuredContent;
+   if(reply?.isError||!valid(value)){checkUnavailable();buttons();return;}
+   if(value.state==='CHECK_UNAVAILABLE'){checkUnavailable(value.diagnostic?.code);buttons();return;}
+   if(lastStable&&compare(value.latest_version,lastStable)<0){if(!late)checkUnavailable('RELEASE_CHANNEL_CHANGED');return;}
+   showDiscovery(value);cacheDiscovery(value);buttons();
+  }
   try{
-   const reply=await rpc('tools/call',{name:'wce.ui.updates.check',arguments:{}});if(closed)return;
-   const value=reply?.structuredContent;if(reply?.isError||!valid(value))throw new Error('UPDATE_CHECK_FAILED');
-   if(value.state==='CHECK_UNAVAILABLE'){checkUnavailable(value.diagnostic?.code);return;}
-   if(lastStable&&compare(value.latest_version,lastStable)<0){checkUnavailable('RELEASE_CHANNEL_CHANGED');return;}
-   showDiscovery(value);cacheDiscovery(value);
-  }catch(_){if(!closed)checkUnavailable();}
-  finally{checking=false;manualCheck=false;if(!closed)buttons();}
+   accept(await rpc('tools/call',{name:'wce.ui.updates.check',arguments:{}},35000,undefined,
+      reply=>accept(reply,true),'update-discovery'));
+  }catch(error){
+   if(!closed&&error.message==='HOST_TIMEOUT'){
+    box.dataset.discovery='CHECKING_LATE';ui.set(status,'仍在等待稳定版本结果…');
+   }else if(!closed)checkUnavailable();
+  }finally{checking=false;manualCheck=false;if(!closed)buttons();}
  }
  const messages={
   CHECKING:'正在核对已选版本…',DOWNLOADING:'正在下载更新…',VERIFYING:'正在校验更新文件…',
@@ -571,7 +581,7 @@ window.OASoftwareUpdates={mount(rpc,installed,discardLateRead){
    void statusPoll();resume();
 
   },dispose(){
-   closed=true;ready=false;clearTimeout(pollTimer);discardLateRead();
+   closed=true;ready=false;clearTimeout(pollTimer);discardLateRead();discardLateRead('update-discovery');
    for(const [target,event,listener] of listeners)target.removeEventListener(event,listener);
    buttons();
   }};
@@ -592,7 +602,7 @@ def decorate(value, installed_version, uri):
             "const $=id=>document.getElementById(id),bridge=window.parent,pending=new Map();\n const softwareUpdates=OASoftwareUpdates.mount(rpc," + json.dumps(installed_version).replace('<', '\\u003c') + ',discardLateRead);',
         'function dispose(){': 'function dispose(){softwareUpdates.dispose();',
         'buttons();await refresh();': ('softwareUpdates.ready(hostCapabilities);'
-            'buttons();await refresh();requestAnimationFrame(()=>{if(!closed&&ready)softwareUpdates.startAutomatic();});'),
+            'requestAnimationFrame(()=>{if(!closed&&ready)softwareUpdates.startAutomatic();});buttons();await refresh();'),
     }
     for before, after in seams.items():
         if text.count(before) != 1:

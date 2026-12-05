@@ -7,6 +7,7 @@ from os.path import lexists
 import re
 
 from .contracts import WCEError
+from .service import digest
 
 CANVAS_FIELDS = ('project_id', 'work_id', 'scene_id', 'shot_id', 'revision_id')
 CANVAS_ID = re.compile(r'[a-f0-9]{32}\Z')
@@ -129,16 +130,108 @@ def recent_activity(studio, director, jobs):
     return {'items': items, 'partial': partial}
 
 
-def showcase(studio):
-    """Read registered objects and local publication evidence. Media is requested separately."""
-    from . import asset_image_library, article_work
-    from .video_director import in_order, primary_reference_index
+PUBLICATION_SCAN_LIMIT = 6
+PUBLICATION_DISPLAY_LIMIT = 3
+
+
+def publish_key(row):
+    return (row['platform'], row['connection_id'], row.get('url') or
+            (row['receipt'], row.get('work_id')))
+
+
+def publication_page(studio, cursor, *, catalog=None):
+    """Resolve a bounded slice of the registered pointers with original read guards."""
     from urllib.parse import urlsplit
+    from . import article_work
+    from .video_director import in_order
+
+    director = studio.inner.director
+    partial = False
+    if catalog is None:
+        catalog = []
+        for project in studio.registered():
+            project_id = project['id']
+            try:
+                root, pin = director.project(project_id)
+                state = director.load(project_id, director.storage(root, pin))
+            except (WCEError, OSError, ValueError, KeyError):
+                partial = True
+                continue
+            catalog.extend((project_id, work['id'], work['article']) for work in in_order(state['works'])
+                           if work.get('kind') == 'article')
+
+    # A cursor is only a position in the current server-derived, workspace-bound
+    # list. It never gives authority to read a supplied project/account pointer.
+    distinct = {}
+    for project_id, work_id, pointer in catalog:
+        distinct.setdefault(digest(pointer), (project_id, work_id, pointer))
+    catalog = list(distinct.values())
+    generation = digest([str(director.projects.registry), catalog])
+    offset = 0
+    if cursor:
+        prefix, _, position = cursor.partition('.')
+        if prefix != generation or not position.isascii() or not position.isdecimal():
+            raise WCEError('HOME_PUBLICATIONS_CHANGED')
+        offset = int(position)
+        if not 0 < offset < len(catalog):
+            raise WCEError('HOME_PUBLICATIONS_CHANGED')
+    rows = {}
+    boundary = min(len(catalog), offset + PUBLICATION_SCAN_LIMIT)
+    while offset < boundary and len(rows) < PUBLICATION_DISPLAY_LIMIT:
+        project_id, work_id, pointer = catalog[offset]
+        offset += 1
+        try:
+            article = article_work.snapshot(pointer, director.projects.registry, publication=True)
+            receipt = next((item for item in reversed(article['receipts'])
+                            if item.get('publication_state') in ('PUBLISHED', 'PUBLISHED_URLS_INCOMPLETE')), None)
+            if not receipt:
+                continue
+            address = receipt.get('url') or ''
+            try:
+                url = urlsplit(address)
+                valid = url.scheme == 'https' and url.netloc == 'mp.weixin.qq.com' and url.path.startswith('/s')
+            except ValueError:
+                valid = False
+            cover = next((spec['sha256'] for spec in article['images'].values() if spec['role'] == 'cover'), None)
+            row = {
+                'platform': 'wechat', 'title': article['title'], 'label': article['account_label'],
+                'project_id': project_id, 'work_id': work_id, 'version': article['version'],
+                'connection_id': article['connection_id'], 'receipt': receipt['publication_handle'],
+                'url': address if valid else '', 'cover': cover,
+            }
+            rows.setdefault(publish_key(row), row)
+        except (WCEError, OSError, ValueError, KeyError, article_work.sqlite3.Error):
+            partial = True
+    return {'published': list(rows.values()), 'partial': partial,
+            'next_cursor': f'{generation}.{offset}' if offset < len(catalog) else None}
+
+
+def publication_cover(studio, args):
+    """Read only the exact displayed article version and cover for this project."""
+    from .article_work import snapshot
+    from .video_director import require
+
+    director = studio.inner.director
+    project = args['project']
+    before = director.project(project)
+    work = director.overview(project, args['work_id'])['work']
+    require(work.get('kind') == 'article' and work['article']['connection_id'] == args['connection_id'],
+            'ARTICLE_WORK_BINDING_CHANGED')
+    part = snapshot(work['article'], director.projects.registry, version=args['version'],
+                    cover_sha256=args['sha256'], thumbnail=True, small=True)
+    require(director.project(project) == before, 'DIRECTOR_PROJECT_CHANGED')
+    return part
+
+
+def showcase(studio, *, catalog_only=False):
+    """Read registered showcase data without traversing article source history."""
+    from . import asset_image_library
+    from .video_director import in_order, primary_reference_index
 
     director = studio.inner.director
     result = {'canvas': [], 'music': [], 'assets': [], 'published': [], 'partial': False}
     now = datetime.now(timezone.utc).timestamp()
-    music = []
+    music, catalog = [], []
     for project in studio.registered():
         project_id, project_name = project['id'], project['name']
         try:
@@ -149,27 +242,7 @@ def showcase(studio):
             continue
         for work in in_order(state['works']):
             if work.get('kind') == 'article':
-                try:
-                    article = article_work.snapshot(work['article'], director.projects.registry, publication=True)
-                except (WCEError, OSError, ValueError, KeyError, article_work.sqlite3.Error):
-                    result['partial'] = True
-                    continue
-                receipt = next((item for item in reversed(article['receipts'])
-                                if item.get('publication_state') in ('PUBLISHED', 'PUBLISHED_URLS_INCOMPLETE')), None)
-                if receipt:
-                    address = receipt.get('url') or ''
-                    try:
-                        url = urlsplit(address)
-                        valid = url.scheme == 'https' and url.netloc == 'mp.weixin.qq.com' and url.path.startswith('/s')
-                    except ValueError:
-                        valid = False
-                    cover = next((spec['sha256'] for spec in article['images'].values() if spec['role'] == 'cover'), None)
-                    result['published'].append({
-                        'platform': 'wechat', 'title': article['title'], 'label': article['account_label'],
-                        'project_id': project_id, 'work_id': work['id'], 'version': article['version'],
-                        'connection_id': article['connection_id'], 'receipt': receipt['publication_handle'],
-                        'url': address if valid else '', 'cover': cover,
-                    })
+                catalog.append((project_id, work['id'], work['article']))
                 continue
             if len(result['canvas']) == 3:
                 continue
@@ -229,13 +302,12 @@ def showcase(studio):
                                              'label': person['label']})
                     if len(result['assets']) == 5:
                         break
-                images = asset_image_library.images_in(project_id, state, director.projects.registry)
+                images = asset_image_library.images_in(project_id, state, director.projects.registry,
+                                                       include_articles=False)
                 for row, _ in images.values():
                     if len(result['assets']) == 5:
                         break
                     kind = row['uses'][0]
-                    if kind['kind'] == 'article':
-                        continue
                     result['assets'].append({'kind': 'images', 'project_id': project_id, 'sha256': row['sha256'],
                                              'title': row['title'], 'label': project_name + {
                                                  'composition': ' · 构图', 'first': ' · 首帧', 'last': ' · 尾帧',
@@ -256,9 +328,14 @@ def showcase(studio):
             })
     except (AttributeError, WCEError, OSError, ValueError, KeyError):
         result['partial'] = True
+    if catalog_only:
+        result['has_publications'] = bool(catalog)
+    else:
+        page = publication_page(studio, '', catalog=catalog)
+        result['partial'] |= page['partial']
+        result['published'] = page['published'] + result['published']
     distinct = {}
     for row in result['published']:
-        distinct.setdefault((row['platform'], row['connection_id'], row.get('url') or
-                             (row['receipt'], row.get('work_id'))), row)
-    result['published'] = list(distinct.values())[:3]
+        distinct.setdefault(publish_key(row), row)
+    result['published'] = list(distinct.values())[:PUBLICATION_DISPLAY_LIMIT]
     return result
