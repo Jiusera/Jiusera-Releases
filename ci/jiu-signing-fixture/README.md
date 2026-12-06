@@ -1,0 +1,7 @@
+# Synthetic hosted keychain fixture
+
+Only the two files `ci/jiu-signing-fixture/fixture.swift` and `.github/workflows/fixture.yml` plus `ci/jiu-signing-fixture/README.md` are candidates for a temporary public branch. All values are synthetic. No production source, existing keys, account data, credentials or private artifacts are included. The job triggers only on a push to the named temporary branch, uses a standard GitHub-hosted macOS 15 ARM64 VM, read-only repository permission and no persisted checkout credential. It creates a new explicit temporary keychain; the password exists only in process memory and is not logged.
+
+The same fixed native executable creates a P-256 key then starts fresh processes of itself to sign and independently verify a fixed test message. A separately compiled native executable and the Swift interpreter try to sign and export only the synthetic key; successful access makes the job fail. No private key material is output. This checks whether the intended identity separation works in the hosted VM; it does not prove the desktop keychain will behave identically or that production signing is safe. A missing or locked key fails, rather than being counted as a negative authorization result.
+
+Success requires both creator probes to pass, both negative probes to report denial, and the run to complete without timeout. Record the public branch commit, actual hosted run ID, logs and result; do not use production secrets. Never run this fixture on the developer's active desktop.

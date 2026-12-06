@@ -1,0 +1,25 @@
+name: Synthetic keychain isolation fixture
+on:
+  push:
+    branches: [codex/jiu-signing-fixture-20261206]
+permissions:
+  contents: read
+jobs:
+  fixture:
+    runs-on: macos-15
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Compile and run only synthetic fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(uname -m)" = arm64
+          swiftc ci/jiu-signing-fixture/fixture.swift -o "$RUNNER_TEMP/fixture-creator"
+          swiftc -D ADVERSARY ci/jiu-signing-fixture/fixture.swift -o "$RUNNER_TEMP/fixture-adversary"
+          codesign -s - "$RUNNER_TEMP/fixture-creator"
+          codesign -s - "$RUNNER_TEMP/fixture-adversary"
+          "$RUNNER_TEMP/fixture-creator" create "$RUNNER_TEMP/synthetic-fixture.keychain" "$RUNNER_TEMP/fixture-adversary" "$GITHUB_WORKSPACE/ci/jiu-signing-fixture/fixture.swift"
