@@ -1,0 +1,31 @@
+name: Jiusera 0.7.140 anonymous public readback
+on:
+  push:
+    branches: [codex/jiu-release-07140-readback]
+permissions: {}
+jobs:
+  readback:
+    if: ${{ github.event.created == true }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Download and hash all six public assets anonymously
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, urllib.request
+          h={'INSTALL_PROMPT.md':'c3e2acf663e207910132a3932f8f896251ef19b6284d6eb28f1d6953b227f9a2','UPDATE_PROMPT.md':'e9cb006cca160ba5ab069fe02e01d2b8381fd9abfe1f607581a92dcec35bb482','RELEASE.json':'e32a51ad74b0f19e2512a5d6d416ea6db44ab963709e34220965fe470b2e31eb','SHA256SUMS':'c58e533fcd988f48a43a07c4e569bfb2abe1385170924e098dfd121693d2c3ba','package-manifest.json':'8ed4a41f0bb1ad0395ae628095e2cfc48ed73061157ccb6bd67ac4114c47b679','openahoy-0.7.140-macos-arm64.zip':'e0d6ec36d7dc2c346baab5a9916212442b84a74e47ddf0d47a52493c02d73f06'}
+          opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
+          for name,expected in h.items():
+              url='https://github.com/Jiusera/Jiusera-Releases/releases/download/v0.7.140/'+name
+              with opener.open(urllib.request.Request(url,headers={'User-Agent':'Jiusera-public-readback'}),timeout=120) as r:
+                  digest=hashlib.sha256(); size=0
+                  while True:
+                      data=r.read(262144)
+                      if not data: break
+                      digest.update(data);size+=len(data)
+              assert digest.hexdigest()==expected,name
+              print('PUBLIC_ASSET_VERIFIED',name,size,digest.hexdigest(),flush=True)
+          print('ANONYMOUS_SIX_ASSETS_PASS',flush=True)
+          PY
