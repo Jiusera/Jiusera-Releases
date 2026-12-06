@@ -221,6 +221,21 @@ def poll(x,cid,path,row,*,publication_media=False,binding_revision=None):
     return save(path,row)
 
 
+def failure_details(row):
+    query = row.get('query_error')
+    code = query or row.get('error')
+    kind = row.get('query_error_kind' if query else 'error_kind')
+    status = re.fullmatch(r'X_HTTP_([45][0-9]{2})', code) if type(code) is str else None
+    if not status and kind not in ('TIMEOUT', 'TRANSPORT_ERROR', 'RESPONSE_DECODE_ERROR'):
+        return {}
+    fields = {'operation_phase': ('MEDIA_STATUS' if query else row.get('phase', 'SIMPLE_UPLOAD'))}
+    if status:
+        fields.update(code=code, http_status=int(status[1]))
+    if kind in ('TIMEOUT', 'TRANSPORT_ERROR', 'RESPONSE_DECODE_ERROR'):
+        fields.update(code='X_RESPONSE_UNKNOWN', error_kind=kind)
+    return fields
+
+
 def recovery(row):
     if row['state'] == 'RESULT_UNKNOWN':
         phase = row.get('phase')

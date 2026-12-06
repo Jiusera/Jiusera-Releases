@@ -344,6 +344,120 @@ class TestPublicationSpending(TestCase):
         self.assertEqual([item[:2] for item in self.opener.calls],
                          [('POST','/2/media/upload'),('POST','/2/tweets')])
 
+    def test_known_post_links_old_unknown_without_another_write(self):
+        self.change(B,True)
+        second=self.root/'second.png'
+        second.write_bytes(b'\x89PNG\r\n\x1a\nsecond image')
+        media=[{'path':str(source)} for source in (self.image,second)]
+        moment='2026-12-03T02:00:00Z'
+        ids={A:'90031',B:'90032'}
+        originals={}
+        for cid,post_id in ids.items():
+            text='A full body with an X Note '+cid + ' · '*100
+            keys=['3_'+cid[2:]+'1','3_'+cid[2:]+'2']
+            for key in keys:
+                self.opener.queue('POST','/2/media/upload',
+                    {'data':{'id':key[2:],'media_key':key,'expires_after_secs':900}})
+            self.opener.queue('POST','/2/tweets',OSError('fixture X created this post before returning'))
+            original=self.ok('own.x.production',connection_id=cid,action='start',text=text,media=media)
+            self.assertEqual((original['state'],original['stage']),('RESULT_UNKNOWN','post'))
+            self.opener.queue('GET','/2/users/'+cid[2:]+'/tweets',{'data':[],'meta':{'result_count':0}})
+            first=self.ok('own.x.production',connection_id=cid,action='verify',production_id=original['production_id'])
+            self.assertEqual(first['post']['readback_state'],'NO_UNIQUE_MATCH')
+            self.assertEqual(self.ok('own.x.production',connection_id=cid,action='start',
+                text='Independent next '+cid)['state'],'ORIGINAL_REQUEST_PENDING')
+            body={'data':{'id':post_id,'author_id':cid[2:],'text':text[:100],
+                          'note_post':{'text':text},'created_at':moment,'attachments':{'media_keys':keys}},
+                  'includes':{'media':[{'media_key':key,'type':'photo'} for key in reversed(keys)]}}
+            originals[cid]=(original,body)
+
+        a,correct=originals[A]
+        route={'connection_id':A,'binding_revision':self.rev[A],'action':'verify','production_id':a['production_id']}
+        before=len(self.opener.calls)
+        foreign=self.ok('own.x.production',**(route|{'connection_id':B,'binding_revision':self.rev[B]}),known_post_id=ids[A])
+        self.assertEqual(foreign['error'],'X_ORIGINAL_ACCOUNT_MISMATCH')
+        self.change(A,False)
+        self.assertEqual(self.ok('own.x.production',**route,known_post_id=ids[A])['error'],DISABLED)
+        self.change(A,True)
+        self.assertEqual(len(self.opener.calls),before)
+        receipt=self.x._attempt_path(A,'post',a['post_attempt_id'])
+        original_bytes=receipt.read_bytes()
+        for invalid in (
+            correct|{'data':correct['data']|{'author_id':B[2:]}},
+            correct|{'data':correct['data']|{'note_post':None}},
+            correct|{'data':correct['data']|{'created_at':None}},
+            correct|{'data':correct['data']|{'created_at':'2026-12-02T02:00:00Z'}},
+            correct|{'data':correct['data']|{'attachments':{'media_keys':correct['data']['attachments']['media_keys'][::-1]}}},
+            correct|{'includes':{'media':correct['includes']['media'][:1]}},
+        ):
+            self.opener.queue('GET','/2/tweets/'+ids[A],invalid)
+            self.assertEqual(self.ok('own.x.production',**route,known_post_id=ids[A])['state'],'RESULT_UNKNOWN')
+            self.assertEqual(receipt.read_bytes(),original_bytes)
+        still_blocked=self.ok('own.x.production',connection_id=A,action='start',text='Independent next '+A)
+        self.assertEqual(still_blocked['production_id'],a['production_id'])
+
+        self.opener.queue('GET','/2/tweets/'+ids[A],correct)
+        read=self.ui('RECOVERY',tool='x.posts.readback',arguments={'connection_id':A,'attempt_id':a['post_attempt_id'],
+                     'known_post_id':ids[A],'binding_revision':self.rev[A]})
+        self.assertEqual((read['state'],read['readback_state']),('SUCCEEDED','MATCHED'))
+        self.assertEqual(read['charged_timeline_check'],'NO_UNIQUE_MATCH')
+        self.assertEqual(read['error_kind'],'TRANSPORT_ERROR')
+        self.assertEqual(read['known_post_reconciliation']['previous']['state'],'RESULT_UNKNOWN')
+        last=self.opener.calls[-1]
+        self.assertEqual(last[:2],('GET','/2/tweets/'+ids[A]))
+        self.assertIn('note_post',last[2]['post.fields'][0])
+        self.assertEqual(last[3],'Bearer fixture-123')
+        before=len(self.opener.calls)
+        self.x=XPlatform(root=self.x.root,api=self.api,keychain=self.keychain,clock=lambda:NOW)
+        self.make_server()
+        self.assertEqual(self.ok('own.x.production',**route,known_post_id=ids[A])['state'],'MATCHED')
+        self.assertEqual(self.ok('own.x.production',**route,known_post_id='90099')['post']['readback_state'],'POST_ID_CONFLICT')
+        self.assertEqual(len(self.opener.calls),before)
+        self.queue_post('Independent next '+A)
+        self.assertEqual(self.ok('own.x.production',connection_id=A,action='start',text='Independent next '+A)['state'],'MATCHED')
+        self.assertEqual(self.ok('own.x.production',connection_id=B,action='start',
+            text='Independent next '+B)['state'],'ORIGINAL_REQUEST_PENDING')
+        original,body=originals[B]
+        self.opener.queue('GET','/2/tweets/'+ids[B],body)
+        second_result=self.ok('own.x.production',connection_id=B,action='verify',
+                              post_attempt_id=original['post_attempt_id'],known_post_id=ids[B])
+        self.assertEqual(second_result['state'],'MATCHED')
+        self.assertEqual(self.opener.calls[-1][3],'Bearer fixture-456')
+        writes=[item[:2] for item in self.opener.calls if item[0]=='POST']
+        self.assertEqual(writes,[('POST','/2/media/upload'),('POST','/2/media/upload'),('POST','/2/tweets')]*2
+                         +[('POST','/2/tweets')])
+        self.assertFalse(self.opener.pending)
+
+    def test_two_media_524_and_no_http_keep_their_distinct_original_evidence(self):
+        for index in range(3):
+            source=self.root/f'image-{index}.png'
+            source.write_bytes(b'\x89PNG\r\n\x1a\n'+str(index).encode())
+            args={'connection_id':A,'action':'start','text':f'Workshop {index}','media':[{'path':str(source)}]}
+            if index<2:
+                self.opener.queue('POST','/2/media/upload',{'private_return':'must not appear'},524)
+            else:
+                self.opener.queue('POST','/2/media/upload',OSError('must not appear'))
+            original=self.ok('own.x.production',**args)
+            self.assertEqual((original['state'],original['post_submission']),('RESULT_UNKNOWN','NOT_SUBMITTED'))
+            media=original['uploads'][0]
+            expected={'operation_phase':'SIMPLE_UPLOAD'}
+            expected.update(code='X_HTTP_524',http_status=524) if index<2 else expected.update(
+                code='X_RESPONSE_UNKNOWN',error_kind='TRANSPORT_ERROR')
+            self.assertEqual(media['diagnostic'],expected)
+            self.assertNotIn('must not appear',json.dumps(original))
+            count=len(self.opener.calls)
+            for action in ('status','verify'):
+                restored=self.ok('own.x.production',connection_id=A, action=action,
+                                 production_id=original['production_id'])
+                self.assertEqual((restored['post_submission'],restored['uploads'][0]['diagnostic']),
+                                 ('NOT_SUBMITTED',expected))
+            rejected=self.ok('own.x.production',connection_id=A,action='verify',
+                             production_id=original['production_id'],known_post_id='90031')
+            self.assertEqual(rejected['error'],'X_ORIGINAL_POST_RECEIPT_REQUIRED')
+            self.assertEqual(self.ok('own.x.production',**args)['state'],'RESULT_UNKNOWN')
+            self.assertEqual(len(self.opener.calls),count)
+        self.assertEqual([call[:2] for call in self.opener.calls],[('POST','/2/media/upload')]*3)
+
     def test_old_partial_group_allows_text_and_confirmed_media_reuse(self):
         sources=[self.image]
         for name in ('unknown','not-sent'):

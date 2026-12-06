@@ -111,13 +111,15 @@ def descriptors():
 
 
 def x_production_descriptor():
-    from .x_protocol import CID, TEXT, ID, BOUND_WRITE
+    from .x_protocol import CID, TEXT, ID, POST, BOUND_WRITE
     production={'connection_id':CID,'production_id':{'type':'string','pattern':'^'+x_production.REQUEST_PATTERN+'$'}}
     old={'connection_id':CID,'post_attempt_id':ID}
     item=schema({}, {'path':{'type':'string','minLength':1,'maxLength':4096},'attempt_id':ID})
     sources={'media':{'type':'array','minItems':1,'maxItems':4,'items':item}}
     publish={'action':{'type':'string','const':'publish'},'text':dict(TEXT,minLength=0)}
-    read={'action':{'type':'string','enum':['status','verify']}}
+    read={'action':{'type':'string','const':'status'}}
+    verify={'action':{'type':'string','const':'verify'}}
+    known={'known_post_id':POST}
     timestamp={'type':'string','pattern':'^'+x_production.TIME_PATTERN+'$'}
     phrase={'type':'string','minLength':2,'maxLength':160}
     topic_guard={'topic_guard':schema({'topic':phrase}, {'since':timestamp,
@@ -127,13 +129,15 @@ def x_production_descriptor():
     previous={'prior_submission':{'type':'string','enum':['NOT_SUBMITTED','UNKNOWN']},
               'made_with_ai':{'type':'boolean'}}
     return {'name':x_production.TOOL,'title':'自动接续并发布原 X 稿',
-            'description':'Run one authorized X post for its already selected account. For existing work use production_id, or the exact original post_attempt_id and upload_attempt_id, even older keys. status reads local; verify checks the original post or queries the same known media processing receipt, never writes content. When stage=media and post_submission=NOT_SUBMITTED, retry only the exact original: continue confirmed progress with publish, or verify PROCESSING/FINALIZE_UNKNOWN. Missing media ID or uncertain segment is unresolved; do not reupload, change keys, or post the same draft without its media. An independently authorized, different draft may use start; if ORIGINAL_REQUEST_PENDING returns, recover the displayed original instead of guessing. publish uses the exact original text and original media paths or attempt IDs. For legacy keys use prior_submission=NOT_SUBMITTED only when the prior turn was confirmed to stop before X submitted; unknown remains read-only. For a clearly authorized independent new post use start with connection_id and text; media items can name new local paths or reuse a confirmed, unexpired upload attempt_id on this same account. Do not use start to replace a pending request. The product stores the request before any X writes. For routine daily or weekly reports use own.x.report; it performs no X requests. recent_posts and standalone check_topic use local records only and never prove remote absence. For an authorized posting request that requires duplicate checking, attach topic_guard {topic, aliases?, since?} to the same original production request. The topic must describe the original post. The product performs one bound check of at most four X main-post pages (default 72h, up to 7 days) before media or publishing. If that check is not conclusive, retain the original; do not fall back to unguarded posting. The selected account must allow the cost of posting. Respect all host denials.',
+            'description':'Run one authorized X post for its already selected account. For existing work use production_id, or the exact original post_attempt_id and upload_attempt_id, even older keys. status reads local; verify checks the original post or queries the same known media processing receipt, never writes content. If X shows the original post and the original write is unknown, call verify with the user-confirmed known_post_id for that original request. This uses at most one paid Get Post by ID on the original account, validates complete text and ordered media identity, and retains UNKNOWN on mismatch or missing proof. When stage=media and post_submission=NOT_SUBMITTED, retry only the exact original: continue confirmed progress with publish, or verify PROCESSING/FINALIZE_UNKNOWN. Missing media ID or uncertain segment is unresolved; do not reupload, change keys, or post the same draft without its media. An independently authorized, different draft may use start; if ORIGINAL_REQUEST_PENDING returns, recover the displayed original instead of guessing. publish uses the exact original text and original media paths or attempt IDs. For legacy keys use prior_submission=NOT_SUBMITTED only when the prior turn was confirmed to stop before X submitted; unknown remains read-only. For a clearly authorized independent new post use start with connection_id and text; media items can name new local paths or reuse a confirmed, unexpired upload attempt_id on this same account. Do not use start to replace a pending request. The product stores the request before any X writes. For routine daily or weekly reports use own.x.report; it performs no X requests. recent_posts and standalone check_topic use local records only and never prove remote absence. For an authorized posting request that requires duplicate checking, attach topic_guard {topic, aliases?, since?} to the same original production request. The topic must describe the original post. The product performs one bound check of at most four X main-post pages (default 72h, up to 7 days) before media or publishing. If that check is not conclusive, retain the original; do not fall back to unguarded posting. The selected account must allow the cost of posting. Respect all host denials.',
             'inputSchema':{'type':'object','oneOf':[
                 schema(recent,BOUND_WRITE|{'since':timestamp,
                     'cursor':{'type':'string','pattern':'^'+x_production.CURSOR_PATTERN+'$'}}),
                 schema(topic|topic_guard,BOUND_WRITE),
                 schema(production|read,BOUND_WRITE),
                 schema(old|read,BOUND_WRITE|{'upload_attempt_id':ID}),
+                schema(production|verify,BOUND_WRITE|known),
+                schema(old|verify,BOUND_WRITE|known|{'upload_attempt_id':ID}),
                 schema(production|publish,BOUND_WRITE|sources|previous|topic_guard),
                 schema(old|publish,BOUND_WRITE|sources|previous|topic_guard|{'upload_attempt_id':ID}),
                 schema({'connection_id':CID,'action':{'type':'string','const':'start'},'text':dict(TEXT,minLength=0)},

@@ -14,6 +14,7 @@ HTML = '''
  <div class="oa-x-app-fields">
   <label>原发帖编号<input id="xNativePostId" maxlength="128" placeholder="原 post_attempt_id"></label>
   <label>原媒体编号<input id="xNativeMediaIds" maxlength="520" placeholder="可空，多张以逗号分隔"></label>
+  <label id="xNativeKnownPostRow" hidden>已在 X 找到的帖子 ID 或链接<input id="xNativeKnownPost" maxlength="160" autocomplete="off"></label>
  </div>
  <label>原稿正文<textarea id="xNativeText" rows="4" maxlength="25000"></textarea></label>
  <label>当前上传位置<select id="xNativeMediaSlot"></select></label>
@@ -27,6 +28,7 @@ HTML = '''
   <button id="xNativeSend" type="button" class="primary">发这条 X 帖</button>
   <button id="xNativeReadback" type="button">核对原帖链接</button>
  </div>
+ <p class="help" id="xNativeKnownPostHelp" hidden>使用原发布账号只读核对一次。X 可能收取读取费用。</p>
  <p id="xNativePublishStatus" class="notice" role="status"></p>
  <a id="xNativePostLink" href="#" hidden>打开已核对的原帖</a>
 </details>'''
@@ -35,14 +37,19 @@ SCRIPT = r'''
 function OAXNativePublish(tool,current,openLink,ui){
  const $=id=>document.getElementById(id);
  const root=$('xNativePublish'),post=$('xNativePostId'),media=$('xNativeMediaIds'),text=$('xNativeText'),path=$('xNativePath');
- const slot=$('xNativeMediaSlot'),ai=$('xNativeAI');
+ const slot=$('xNativeMediaSlot'),ai=$('xNativeAI'),knownPost=$('xNativeKnownPost');
+ const postedId=()=>{
+  const value=knownPost.value.trim();
+  return /^[0-9]{1,19}$/.test(value)?value:
+   /^https:\/\/x\.com\/(?:[A-Za-z0-9_]+|i\/web)\/status\/([0-9]{1,19})(?:[?#][^\s]*)?$/.exec(value)?.[1];
+ };
  const confirm=$('xNativeConfirm'),check=$('xNativeCheck'),upload=$('xNativeUpload'),send=$('xNativeSend');
  const poll=$('xNativePoll'),read=$('xNativeReadback'),status=$('xNativePublishStatus'),link=$('xNativePostLink');
  const key=v=>/^[A-Za-z0-9_-]{1,128}$/.test(v);
  const hostDenied=new Set(['UI_TOOL_UNAVAILABLE','TOOL_NOT_FOUND','TOOL_NOT_ALLOWED','MCP_TOOL_UNAVAILABLE',
    'MCP_TOOL_DENIED','PERMISSION_DENIED','TOOL_DISABLED']);
  const watched=['x.media.upload','x.posts.create','x.posts.readback','x.attempt.status'];
- let scope='',busy=false,epoch=0,postState='',mediaStates=[],staged=new Map();
+ let scope='',busy=false,epoch=0,postState='',mediaStates=[],mediaDiagnostics=[],staged=new Map();
  const currentKey=()=>{const row=current();return row?.platform_id==='x'&&row.state==='BOUND_IDLE'&&row.binding_revision?
    row.connection_id+':'+row.binding_revision:'';};
  const storage=()=>scope?'jiusera-x-native-post:'+scope:'';
@@ -74,7 +81,9 @@ function OAXNativePublish(tool,current,openLink,ui){
   root.hidden=!scope;const good=!!scope&&!busy&&valid()&&boundOwner();
   mediaSlots();
   if(scope&&valid()&&!boundOwner())status.textContent='原制作任务属于其他账号，请切回原号。';
-  for(const input of [post,media,text,path,slot,confirm,ai])input.disabled=busy;
+  for(const input of [post,media,text,path,slot,confirm,ai,knownPost])input.disabled=busy;
+  const showKnown=['SUCCEEDED','RESULT_UNKNOWN'].includes(postState);
+  $('xNativeKnownPostRow').hidden=$('xNativeKnownPostHelp').hidden=!showKnown;
   slot.disabled=busy||!ids().length;ai.disabled=busy||!ids().length;
   poll.hidden=!mediaStates.some(s=>['PROCESSING','FINALIZE_UNKNOWN'].includes(s));poll.disabled=!good;
   check.disabled=!good;read.disabled=!good||!['SUCCEEDED','RESULT_UNKNOWN'].includes(postState);
@@ -82,13 +91,13 @@ function OAXNativePublish(tool,current,openLink,ui){
   send.disabled=!good||!spend||!confirm.checked||postState!=='NOT_FOUND'||!text.value.trim()||
    mediaStates.length!==ids().length||!ids().every((id,i)=>['SUCCEEDED','PROCESSING','FINALIZE_UNKNOWN','UPLOADING'].includes(mediaStates[i])||
       staged.has(id)&&mediaStates[i]==='NOT_FOUND');
-  read.disabled=read.disabled||!spend;
+  read.disabled=read.disabled||!spend||!!knownPost.value.trim()&&!postedId();
   upload.disabled=!good||postState!=='NOT_FOUND'||!ids().length||
    !['NOT_FOUND','UPLOADING'].includes(mediaStates[Number(slot.value)])||!path.value.startsWith('/');
 
  }
  function resetProbe(){
-  postState='';mediaStates=[];staged.clear();confirm.checked=false;link.hidden=true;link.removeAttribute('href');status.textContent='';controls();
+  postState='';mediaStates=[];mediaDiagnostics=[];knownPost.value='';staged.clear();confirm.checked=false;link.hidden=true;link.removeAttribute('href');status.textContent='';controls();
  }
  function sync(){
   const selected=currentKey();
@@ -117,13 +126,23 @@ function OAXNativePublish(tool,current,openLink,ui){
  const labels={NOT_FOUND:'无本机记录',SUCCEEDED:'已受理',RESULT_UNKNOWN:'结果未知',REJECTED:'X 已拒绝',
    UPLOADING:'有已确认的上传进度，可继续原稿',PROCESSING:'X 处理素材中',FINALIZE_UNKNOWN:'可查询原媒体处理结果',
    APPEND_UNKNOWN:'一个分段结果未知，请保留原单，勿重传',
+   NO_UNIQUE_MATCH:'时间线未核到。可填入已找到的本号 X 帖子 ID 核对。',
+   MISMATCH:'候选帖与原单证据不符，原单状态未改变。',
+   INSUFFICIENT_EVIDENCE:'现有证据不足以关联原帖，原单仍待核。',
+   POST_ID_CONFLICT:'帖子 ID 与本机已知原单冲突。',
    NO_MEDIA_ID:'上传结果未知，X 未返回可核对的媒体编号，勿重传',
    EXPIRED:'原媒体已过期，请保留原单',SOURCE_UNAVAILABLE:'原素材不可读'};
  function paint(){
   const label=value=>labels[value]||value;
   const postLabel=postState==='NOT_FOUND'&&mediaStates.some(value=>value==='NO_MEDIA_ID'||value==='APPEND_UNKNOWN')
     ? '帖子尚未提交' : '原发帖 '+label(postState);
-  status.textContent=[postLabel,...mediaStates.map((value,i)=>'素材 '+(i+1)+' '+label(value))].join(' · ');
+  const diagnostic=i=>{
+   const problem=mediaDiagnostics[i];
+   if(problem?.http_status===524)return '（HTTP 524，远端处理情况未知）';
+   if(problem?.error_kind==='TRANSPORT_ERROR')return '（传输中断，未收到 HTTP 状态）';
+   return '';
+  };
+  status.textContent=[postLabel,...mediaStates.map((value,i)=>'素材 '+(i+1)+' '+label(value)+diagnostic(i))].join(' · ');
  }
  async function operate(which){
   sync();if(busy||!scope||!valid()||!boundOwner())return;
@@ -140,11 +159,11 @@ function OAXNativePublish(tool,current,openLink,ui){
    const matched=fresh?observed.readback_state==='MATCHED':observed.readback_state==='MATCHED'&&
      !['MISMATCH','UNCONFIRMED'].includes(observed.native_readback);
    const candidate=observed.url;
-   link.hidden=!/^https:\/\/x\.com\/[A-Za-z0-9_]+\/status\/[0-9]+$/.test(candidate||'');
+   link.hidden=(!matched&&!!postedId())||!/^https:\/\/x\.com\/[A-Za-z0-9_]+\/status\/[0-9]+$/.test(candidate||'');
    if(!link.hidden)link.href=candidate;else link.removeAttribute('href');
    link.textContent=matched&&fresh?'打开本次已核对原帖':'打开原帖历史链接';
    status.textContent=matched?(fresh?'原帖独立读回匹配':'上次独立读回匹配；可再次核对'):
-    '原帖当前待核 · '+((fresh?observed.readback_state:observed.native_readback)||labels[postState]||postState);
+    '原帖当前待核 · '+(labels[fresh?observed.readback_state:observed.native_readback]||labels[postState]||postState);
   }
   function acceptProduction(reply){
     if(!live())return;
@@ -160,7 +179,8 @@ function OAXNativePublish(tool,current,openLink,ui){
     }
     postState=observed.post?.state||observed.previous_post?.state||'NOT_FOUND';
     for(const record of observed.uploads||[]){
-      const idx=uploadIds.indexOf(record.attempt_id);if(idx>=0)mediaStates[idx]=mediaPhase(record);
+      const idx=uploadIds.indexOf(record.attempt_id);
+      if(idx>=0){mediaStates[idx]=mediaPhase(record);mediaDiagnostics[idx]=record.diagnostic;}
     }
     if(observed.state==='RESULT_UNKNOWN'&&observed.stage==='media'){paint();return;}
     status.textContent=observed.error==='X_PUBLICATION_SPEND_DISABLED'?'本号未允许发帖产生费用。':
@@ -171,7 +191,8 @@ function OAXNativePublish(tool,current,openLink,ui){
   }
   async function verify(){
    link.textContent='打开原帖历史链接';
-   const observed=await call('x.posts.readback',base);
+   const id=postedId();
+   const observed=await call('x.posts.readback',id?{...base,known_post_id:id}:base);
    if(live())paintReadback(observed,true);
   }
   const content=text.value,source=path.value,slotIndex=Number(slot.value),aiDisclosure=ai.checked;
@@ -181,7 +202,7 @@ function OAXNativePublish(tool,current,openLink,ui){
     const known=await probe('post',postID);
     if(!live())return;postState=known.state;
     if(!text.value&&typeof known.input?.text==='string')text.value=known.input.text;
-    mediaStates=[];
+    mediaStates=[];mediaDiagnostics=[];
     if(which==='poll'&&postState==='NOT_FOUND'){
      const reply=await tool('own.x.production',{connection_id:row.connection_id,...revision,action:'verify',
        post_attempt_id:postID,...(uploadIds.length?{upload_attempt_id:uploadIds[0]}:{})});
@@ -192,7 +213,7 @@ function OAXNativePublish(tool,current,openLink,ui){
     }
     for(const id of uploadIds){
      const knownMedia=await probe('upload',id);
-     if(!live())return;mediaStates.push(mediaPhase(knownMedia));
+     if(!live())return;mediaStates.push(mediaPhase(knownMedia));mediaDiagnostics.push(knownMedia.diagnostic);
     }
     paint();
     if(postState==='SUCCEEDED'&&(known.url||known.native_readback))paintReadback(known,false);
@@ -230,7 +251,7 @@ function OAXNativePublish(tool,current,openLink,ui){
  }
  post.oninput=media.oninput=()=>{if(!busy)resetProbe();};
  text.oninput=path.oninput=slot.onchange=ai.onchange=()=>{confirm.checked=false;controls();};
- confirm.onchange=controls;
+ knownPost.oninput=controls;confirm.onchange=controls;
  for(const [which,button] of Object.entries({check,poll,read,upload,send})){
   button.onclick=e=>{if(e.isTrusted)void operate(which);};
  }

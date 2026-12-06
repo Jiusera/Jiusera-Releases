@@ -1279,8 +1279,95 @@ class XPlatform:
         # a distinct record for every attachment, independent of its order.
         return all(expanded_keys.count(key) == 1 for key in keys)
 
+    @staticmethod
+    def _upload_failure_details(receipt):
+        from .x_media import failure_details
+        return failure_details(receipt)
+
+    def _post_has_other_receipt(self, original_path, post_id):
+        with os.scandir(self.root) as entries:
+            for entry in entries:
+                if not re.fullmatch(r'[a-f0-9]{64}\.json', entry.name):
+                    continue
+                path = Path(entry.path)
+                if path == original_path:
+                    continue
+                row = read_metadata(path)
+                if (isinstance(row, dict) and row.get('kind') in ('post', 'reply', 'article-publish')
+                        and row.get('state') == 'SUCCEEDED'
+                        and (row.get('result') or {}).get('post_id') == post_id
+                        and self._attempt_path(row.get('connection_id'), row['kind'], row.get('attempt_id')) == path):
+                    return True
+        return False
+
+    def _known_post_readback(self, value, c, path, receipt, post_id):
+        cid = receipt['connection_id']
+        x_spending.require_enabled(self, c)
+        require(self._receipt_scope(value, cid, receipt) == c['credential_scope'],
+                'X_ORIGINAL_APPLICATION_UNAVAILABLE')
+        require(cid == 'x-' + c['profile']['id'], 'X_ORIGINAL_ACCOUNT_MISMATCH')
+        recorded = (receipt.get('result') or {}).get('post_id')
+        if recorded and recorded != post_id:
+            return receipt | {'readback_state': 'POST_ID_CONFLICT'}
+        if (receipt.get('known_post_reconciliation') and recorded == post_id
+                and receipt.get('readback_state') == 'MATCHED'
+                and receipt.get('native_readback') == 'MATCHED'):
+            return receipt
+
+        old_input = receipt.get('input')
+        if type(old_input) is not dict or type(old_input.get('text')) is not str:
+            return receipt | {'readback_state': 'INSUFFICIENT_EVIDENCE'}
+        try:
+            keys = self._media_keys(receipt)
+        except KeyError:
+            return receipt | {'readback_state': 'INSUFFICIENT_EVIDENCE'}
+        if (type(keys) is not list or any(type(key) is not str or not key for key in keys)
+                or len(set(keys)) != len(keys)):
+            return receipt | {'readback_state': 'INSUFFICIENT_EVIDENCE'}
+        # A manually supplied ID alone cannot identify an unknown text-only
+        # write. Original uploaded media keys are the additional binding proof.
+        if (receipt['state'] not in ('RESULT_UNKNOWN', 'SUCCEEDED')
+                or receipt['state'] == 'RESULT_UNKNOWN' and (
+                    not keys or fingerprint(old_input) != receipt.get('fingerprint'))):
+            return receipt | {'readback_state': 'INSUFFICIENT_EVIDENCE'}
+        if self._post_has_other_receipt(path, post_id):
+            return receipt | {'readback_state': 'POST_ID_CONFLICT'}
+        token = self._access(value, cid, receipt, publishing=True)
+        with x_spending.request(self.api, 'post_readback', post_id):
+            result = self.api.post(token, post_id, include_note=True)
+        post = result.get('data') if type(result) is dict else None
+        if (type(post) is not dict or result.get('errors', []) != []
+                or post.get('id') != post_id or post.get('referenced_posts', []) != []
+                or not self._matches(post, c, receipt, known_post=True)
+                or not self._matches_media_expansion(result, keys, exact=True)):
+            return receipt | {'readback_state': 'MISMATCH'}
+        if receipt['state'] == 'RESULT_UNKNOWN':
+            stamp = post.get('created_at')
+            try:
+                published = datetime.fromisoformat(stamp.replace('Z', '+00:00'))
+                earliest = receipt['created_at'] - 10
+                if published.tzinfo is None or not earliest <= published.timestamp() <= self.clock() + 10:
+                    return receipt | {'readback_state': 'MISMATCH'}
+            except (AttributeError, KeyError, OSError, OverflowError, TypeError, ValueError):
+                return receipt | {'readback_state': 'INSUFFICIENT_EVIDENCE'}
+
+        previous = {name: receipt[name] for name in ('state', 'readback_state', 'native_readback')
+                    if name in receipt}
+        if 'known_post_reconciliation' not in receipt:
+            receipt['known_post_reconciliation'] = {'version': 1, 'at': self.clock(), 'previous': previous}
+        receipt.update(state='SUCCEEDED', readback_state='MATCHED', native_readback='MATCHED',
+                       result={'post_id': post_id}, actual=result,
+                       url='https://x.com/' + c['profile']['username'] + '/status/' + post_id,
+                       text_comparison=('EXACT_RAW_OR_EVIDENCED_X_URL_AND_HTML_REPRESENTATION'
+                                        if keys else 'EXACT_RAW_OR_EVIDENCED_X_URL_REPRESENTATION'))
+        atomic_write(path, receipt, maximum=None)
+        return receipt
+
     def status(self, cid, kind, attempt_id, *, readback=False, poll_media=False, binding_revision=None,
-               publication_media=False):
+               publication_media=False, known_post_id=None):
+        if known_post_id is not None:
+            require(kind == 'post' and readback, 'INVALID_TOOL_ARGUMENTS')
+            known_post_id = identifier(known_post_id)
         if kind=='upload' and poll_media:
             with locked(self.root / 'connection.lock'):
                 snapshot=self._load()
@@ -1297,14 +1384,18 @@ class XPlatform:
         with locked(self.root / 'connection.lock'):
             value = self._load()
             c = value['connections'][cid]
-            if binding_revision is not None:
+            if binding_revision is not None or known_post_id is not None:
                 self._connection(cid,value,binding_revision=binding_revision,local=True)
                 self._native_attempt_owner(value,cid,kind,attempt_id)
             path, receipt = self._receipt(cid, kind, attempt_id)
             if receipt is None:
                 return {'state': 'NOT_FOUND', 'attempt_id': attempt_id, 'connection_id': cid}
+            if kind == 'upload' and (diagnostic := self._upload_failure_details(receipt)):
+                return receipt | {'diagnostic': diagnostic}
             if kind != 'post' or not readback or receipt['state'] == 'REJECTED':
                 return receipt
+            if known_post_id is not None:
+                return self._known_post_readback(value, c, path, receipt, known_post_id)
             native = binding_revision is not None
             keys = self._media_keys(receipt)
             text_only = not keys
@@ -1350,7 +1441,7 @@ class XPlatform:
                 reconciled = next(iter(matches))
                 receipt['reconciled_post_id'] = reconciled
                 atomic_write(path,receipt,maximum=None)
-            post_id = reconciled or receipt['result']['post_id']
+            post_id = receipt['result']['post_id'] if receipt['state'] == 'SUCCEEDED' else reconciled
             with x_spending.request(self.api, 'post_readback', post_id):
                 result = self.api.post(token, post_id, include_note=True) if known_post else self.api.post(token, post_id)
             post = result.get('data') if type(result) is dict else None

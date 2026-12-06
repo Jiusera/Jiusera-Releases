@@ -159,6 +159,23 @@ class SupportRouter:
                     if type(failure_kind) is str and failure_kind in X_RESPONSE_ERROR_KINDS:
                         kind=failure_kind
                 details=management_details(value) | download_details
+                media_diagnostic, media_unknown = {}, False
+                if name in {'x.media.upload', 'x.attempt.status'} and value.get('kind')=='upload':
+                    from .x_media import failure_details
+                    media_diagnostic = failure_details(value)
+                    media_unknown = value.get('state')=='RESULT_UNKNOWN'
+                elif name=='own.x.production' and value.get('stage')=='media':
+                    uploads=value.get('uploads')
+                    if type(uploads) is list and uploads and type(uploads[-1]) is dict:
+                        media_diagnostic=uploads[-1].get('diagnostic') or {}
+                        media_unknown=uploads[-1].get('state')=='RESULT_UNKNOWN'
+                if type(media_diagnostic) is dict and media_diagnostic.get('code') in CODES:
+                    code=media_diagnostic['code']
+                    if media_unknown:
+                        state='UNKNOWN'
+                    http_status=media_diagnostic.get('http_status')
+                    kind=media_diagnostic.get('error_kind') or kind
+                    details['operation_phase']=media_diagnostic.get('operation_phase')
                 if relay_response is not None:
                     details['relay_response']=relay_response
                 if type(transport_phase) is str and transport_phase in (TRANSPORT_PHASES | GIF_TRANSPORT_PHASES):

@@ -143,7 +143,7 @@ RECOVERY_ROUTES = {
     'x.posts.list': schema({'connection_id': CID}, {'cursor': TEXT}),
     'x.posts.search': SEARCH_SPEC,
     'x.attempt.status': STATUS_SPEC,
-    'x.posts.readback': schema({'connection_id': CID, 'attempt_id': ID}, BOUND_WRITE),
+    'x.posts.readback': schema({'connection_id': CID, 'attempt_id': ID}, BOUND_WRITE|{'known_post_id':POST}),
 }
 RECOVERY = {'oneOf': [schema({'tool': {'type': 'string', 'const': name}, 'arguments': spec})
                       for name, spec in RECOVERY_ROUTES.items()]}
@@ -246,7 +246,7 @@ def descriptors():
         'x.media.upload': 'Standalone new media uploads are blocked. Use own.x.production on one authorized post; a native original scheduled attempt can continue this route. Upload one selected PNG, JPEG, WebP, GIF, supported video, SRT or WebVTT to this X account. image_path is the legacy path name. Animated GIF, video and subtitle files use v2 chunked upload. Continue UPLOADING with the original attempt/path; check PROCESSING or FINALIZE_UNKNOWN using status with poll_media=true. Platform limits and entitlements apply.',
         'x.posts.create': 'Publish authorized text. Omit both upload parameters for a text-only post, or supply one of them for 1–4 ordered photos or one GIF/video. All uploads must be ready on the same account. Set made_with_ai=true only for an attached-media post. Send once per original attempt_id; use original readback for UNKNOWN.',
         'x.attempt.status': 'Read the original upload/post/reply receipt. Default is local only; poll_media=true may GET processing status for the original known media, respecting check_after_secs and expiry, and may refresh this account token. Never upload bytes, retry an unknown write or create a post.',
-        'x.posts.readback': 'Independently GET the original X post and verify account, text and media. For UNKNOWN media posts, reconcile the original account timeline without reposting. Text-only posts with no original post ID remain UNKNOWN.',
+        'x.posts.readback': 'Independently GET the original X post and verify account, text and media. For UNKNOWN media posts, use the original account timeline or supply the user-confirmed known_post_id for one charged direct lookup of the original author, full text and ordered media. Text-only posts with no original post ID remain UNKNOWN.',
         'x.articles.draft.create': 'Create one native X Article draft from ordered text and image blocks. Use successful upload attempts from this exact connection for cover and images. Keep the original attempt_id, including for UNKNOWN. This does not publish.',
         'x.articles.publish': 'Publish a currently authorized X Article by its original successful local draft_attempt_id. Sends at most once for the native Article ID. Save the returned post_id and read it separately.',
         'x.articles.status': 'Read original locally recorded X Article draft and publication. With readback=true, independently GET the known post ID and compare article fields. A missing original post ID or incomplete response never triggers another write.',
@@ -435,7 +435,7 @@ class XPlatformRouter:
             return self.x.create(cid, args['attempt_id'], args['text'], **options)
         return self.x.status(cid, args.get('kind', 'post'), args['attempt_id'],
                              readback=name == 'x.posts.readback', poll_media=args.get('poll_media',False),
-                             binding_revision=args.get('binding_revision'))
+                             binding_revision=args.get('binding_revision'),known_post_id=args.get('known_post_id'))
 
     def collections(self,args):
         cid,attempt=args['connection_id'],args['attempt_id']

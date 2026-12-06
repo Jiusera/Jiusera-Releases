@@ -172,7 +172,7 @@ MODEL_DESCRIPTIONS = {
     'x.posts.create': 'X Twitter 发帖：发布已授权原稿或图文。未知只查。',
     'x.posts.list': 'Page account posts. Preserve PARTIAL, continue with new token.',
     'x.posts.read': 'Read exact X post. Keep verified partial data.',
-    'x.posts.readback': 'X Twitter 独立读回原帖、原文和媒体；核对链接。',
+    'x.posts.readback': 'X Twitter 独立核对原帖。发帖未知时可沿原请求提供已知帖子 ID，按原号只读核验正文和媒体，可能计费。',
     'x.posts.reply': 'Send authorized reply to exact X parent.',
     'x.posts.search': 'Search using selected X account.',
     'x.profile.read': 'Read bound X profile.',

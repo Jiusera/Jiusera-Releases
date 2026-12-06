@@ -12,7 +12,7 @@ from .own_account_metadata import read_metadata
 from .own_connection_policy import atomic_write, locked
 from .x_api import identifier
 from .x_discovery import post_page_read, references
-from .x_media import gif_category, media_type, recovery, resume, source_bytes
+from .x_media import failure_details, gif_category, media_type, recovery, resume, source_bytes
 from .x_platform import fingerprint, require
 
 TOOL = 'own.x.production'
@@ -168,8 +168,11 @@ def _safe(row):
     public = {key:row[key] for key in ('attempt_id','state','phase','error','readback_state',
                                     'native_readback','check_after_secs','next_check_at','confirmed_bytes',
                                     'error_kind','query_error','query_error_kind') if key in row}
-    if row.get('kind') == 'upload' and (step := recovery(row)):
-        public['recovery'] = step
+    if row.get('kind') == 'upload':
+        if step := recovery(row):
+            public['recovery'] = step
+        if diagnostic := failure_details(row):
+            public['diagnostic'] = diagnostic
     if row.get('result',{}).get('post_id'):
         public['post_id'] = row['result']['post_id']
     if row.get('readback_state')=='MATCHED' and row.get('native_readback')=='MATCHED' and row.get('url'):
@@ -285,18 +288,18 @@ def _pending_original(x,cid,account,request,new_uploads):
         return result | {'recovery':'CHECK_ORIGINAL_RECEIPT' if unknown & new_uploads else 'MEDIA_ISOLATED'}
 
 
-def _finish(x, cid, attempt, binding, prior):
+def _finish(x, cid, attempt, binding, prior, known_post_id=None):
     if prior['state']=='REJECTED':
         return {'state':'PLATFORM_REJECTED','stage':'post','post':_safe(prior)}
     try:
-        observed = _receipt(x,cid,'post',attempt,binding,readback=True)
+        observed = _receipt(x,cid,'post',attempt,binding,readback=True,known_post_id=known_post_id)
     except WCEError as error:
         previous = _safe(prior)
         previous.pop('url', None)
         state = 'RESULT_UNKNOWN' if prior['state']=='RESULT_UNKNOWN' else 'READBACK_UNCONFIRMED'
         return {'state':state,'stage':'readback','previous_post':previous,'error':error.code}
     current = _safe(observed)
-    if current.get('url'):
+    if current.get('url') and current.get('readback_state') == 'MATCHED':
         return {'state':'MATCHED','stage':'readback','post':current,'url':current['url']}
     if observed['state']=='RESULT_UNKNOWN':
         return {'state':'RESULT_UNKNOWN','stage':'post','post':current}
@@ -305,7 +308,7 @@ def _finish(x, cid, attempt, binding, prior):
 
 def _run(x, schedules, cid, request, action, text, media, binding_revision, *,
          post_attempt=None, upload_attempt=None, prior_submission=None, starting=False, starting_digests=None, starting_reuse=None,
-         topic_guard=None, made_with_ai=None):
+         topic_guard=None, made_with_ai=None, known_post_id=None):
     legacy = request is None
     if legacy:
         require(post_attempt and not re.fullmatch(REQUEST_PATTERN+r'-(?:media(?:-[1-4])?)',post_attempt),
@@ -349,6 +352,9 @@ def _run(x, schedules, cid, request, action, text, media, binding_revision, *,
         if action!='publish':
             if earlier is None:
                 state = 'NO_LOCAL_RECEIPT' if legacy and intent is None else 'NOT_SUBMITTED'
+                if action=='verify' and known_post_id is not None:
+                    return result|{'state':state,'stage':'media' if uploads else 'post','post_submission':state,
+                                   'error':'X_ORIGINAL_POST_RECEIPT_REQUIRED'}
                 if action=='verify' and intent and intent.get('binding_revision')==binding:
                     result['uploads']=[]
                     for key,row in uploads.items():
@@ -360,7 +366,7 @@ def _run(x, schedules, cid, request, action, text, media, binding_revision, *,
                         result['uploads'].append(_safe(row))
                 return result|{'state':state,'stage':'media' if uploads else 'post','post_submission':state}
             if action=='verify':
-                return result|_finish(x,cid,post_attempt,binding,earlier)
+                return result|_finish(x,cid,post_attempt,binding,earlier,known_post_id)
             return result|{'state':earlier['state'],'stage':'post','post':_safe(earlier)}
         scheduled=bool(request and request.startswith('x-scheduled-'))
         if scheduled and earlier is None:
@@ -566,8 +572,9 @@ def _start(x, schedules, cid, text, media, binding_revision, topic_guard=None):
 
 def execute(x, schedules, connection_id, action, production_id=None, text=None, media=None, binding_revision=None,
             post_attempt_id=None, upload_attempt_id=None, prior_submission=None, since=None, cursor=None,
-            topic_guard=None, made_with_ai=None):
+            topic_guard=None, made_with_ai=None, known_post_id=None):
     try:
+        require(known_post_id is None or action=='verify', 'INVALID_TOOL_ARGUMENTS')
         if action in ('recent_posts','check_topic'):
             require(cursor is None, x_spending.BLOCKED)
             return local_posts(x, connection_id, binding_revision, since, topic_guard)
@@ -585,7 +592,7 @@ def execute(x, schedules, connection_id, action, production_id=None, text=None, 
                     media = [media[0]|{'attempt_id':upload_attempt_id},*media[1:]]
         return _run(x,schedules,connection_id,production_id,action,text,media or [],binding_revision,
                     post_attempt=post_attempt_id,upload_attempt=upload_attempt_id,prior_submission=prior_submission,
-                    topic_guard=topic_guard,made_with_ai=made_with_ai)
+                    topic_guard=topic_guard,made_with_ai=made_with_ai,known_post_id=known_post_id)
     except WCEError as error:
         identity = {'production_id':production_id} if production_id else {}
         if post_attempt_id:
