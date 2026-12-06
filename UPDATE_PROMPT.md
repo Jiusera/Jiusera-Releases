@@ -1,4 +1,103 @@
-# Jiusera 跨版本升级指引
+# Jiusera 0.7.140 官网原槽升级
+
+本指引供已装 Jiusera 0.7.138 或 0.7.139 的 Apple 芯片 Mac 使用。等发行岗独立发送新发行公钥指纹，并在官网确认 0.7.140 已开放后再执行。已有插件可同槽直升，无需 GitHub、逐版升级、重绑或开发机文件。
+
+## 同槽升级
+
+1. 在实际承载 Jiusera 的 Mac 上，用现有系统用户和 Codex 数据目录操作。用 `uname -m` 确认 `arm64`。先核对当前启用的 `wechat-ecosystem@原市场名` 和原更新回执。若有在途或结果未知的安装，先查同一请求。
+2. 向发行岗取得通过独立渠道送达的新公钥 SPKI SHA-256 指纹，值应为 64 位小写十六进制。公钥原字节从[官网发行信任文件](https://www.readysteadysound.com/jiusera/updates/release-trust.js)的 `publicKeySpki` 字段取得。下方程序会把它读成数据并还原为 PEM。官网文件里同时公布的指纹可以辅助核对，命令使用的期望值只能来自发行岗的独立通知。
+3. 使用本机已受 Jiusera 支持的 Python 3.14。把下方首行引号内的占位文字换成发行岗独立送达的新指纹，再原样执行整段命令。程序只请求官网的固定公钥、引导和分离签名入口。指纹通过后才下载脚本，签名通过后才启动脚本。引导随后读取官网签名清单，从北京 OSS 下载并核验安装包。
+
+```sh
+jiusera_expected_fingerprint='在这里填入发行岗独立送达的64位小写指纹'
+python3.14 -I -B - "$jiusera_expected_fingerprint" <<'PY'
+from base64 import b64decode, b64encode
+from hashlib import sha256
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+from textwrap import wrap
+from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+expected = sys.argv[1]
+if re.fullmatch(r"[0-9a-f]{64}", expected) is None:
+    raise SystemExit("请填入发行岗独立送达的 64 位小写指纹。")
+
+base = "https://www.readysteadysound.com/jiusera/updates/"
+version = "0.7.140"
+
+class FixedOrigin(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+opener = build_opener(FixedOrigin())
+
+def fetch(path, limit):
+    url = base + path
+    with opener.open(Request(url, headers={"Cache-Control": "no-cache"}), timeout=30) as response:
+        if response.status != 200 or response.geturl() != url:
+            raise SystemExit("官网固定文件地址校验失败，已停止。")
+        raw = response.read(limit + 1)
+    if not raw or len(raw) > limit:
+        raise SystemExit("官网文件大小异常，已停止。")
+    return raw
+
+prefix = b"export const releaseTrust = Object.freeze("
+trust_file = fetch("release-trust.js", 32768).strip()
+if not trust_file.startswith(prefix) or not trust_file.endswith(b");"):
+    raise SystemExit("官网公钥记录格式异常，已停止。")
+record = json.loads(trust_file[len(prefix):-2])
+encoded = record["publicKeySpki"]
+spki = b64decode(encoded, validate=True)
+if b64encode(spki).decode("ascii") != encoded:
+    raise SystemExit("官网公钥编码异常，已停止。")
+if sha256(spki).hexdigest() != expected or record.get("publicKeySha256") != expected:
+    raise SystemExit("发行公钥指纹与独立收到的指纹不一致，已停止。")
+
+boot = record.get("bootstrap") or {}
+if boot.get("version") != version:
+    raise SystemExit("官网未开放本版迁移，已停止。")
+relative = f"releases/{version}.bootstrap.py"
+script_bytes = fetch(relative, 65536)
+if sha256(script_bytes).hexdigest() != boot.get("sha256"):
+    raise SystemExit("引导脚本摘要不一致，已停止。")
+signature_bytes = fetch(relative + ".sig", 72)
+
+with tempfile.TemporaryDirectory(prefix="jiusera-verified-") as tmp:
+    work = Path(tmp)
+    public_key = work / "release-public.pem"
+    script = work / f"{version}.bootstrap.py"
+    signature = work / f"{version}.bootstrap.py.sig"
+    public_key.write_text(
+        "-----BEGIN PUBLIC KEY-----\n"
+        + "\n".join(wrap(encoded, width=64))
+        + "\n-----END PUBLIC KEY-----\n",
+        encoding="ascii",
+    )
+    script.write_bytes(script_bytes)
+    signature.write_bytes(signature_bytes)
+    subprocess.run(
+        ["/usr/bin/openssl", "dgst", "-sha256", "-verify", str(public_key),
+         "-signature", str(signature), str(script)],
+        check=True, timeout=10,
+    )
+    raise SystemExit(subprocess.call([sys.executable, "-I", "-B", str(script), "--version", version]))
+PY
+```
+
+可分别核对[引导程序](https://www.readysteadysound.com/jiusera/updates/releases/0.7.140.bootstrap.py)、[分离签名](https://www.readysteadysound.com/jiusera/updates/releases/0.7.140.bootstrap.py.sig)及[北京 OSS 固定包](https://rss-ai-media.oss-cn-beijing.aliyuncs.com/jiusera/releases/0.7.140/openahoy-0.7.140-macos-arm64.zip)。完整的 [Jiusera 官网升级入口](https://www.readysteadysound.com/jiusera/updates/#migration)可在浏览器查看。官网文件缺失、验签失败或网络不可达时，先保留原槽和回执。
+
+4. 读取 `INSTALLED_RELOAD_REQUIRED` 后，在当前业务安全结束时重开实际承载 Jiusera 的 Codex。核对 MCP `serverInfo.version=0.7.140`，用原更新请求 ID 在 `wce.ui.updates.install` 的 `status` 中确认 `LOADED`。如果安装结果未知，查询同一请求。
+5. 如需软件回退，确认业务空闲后，从已加载的 0.7.140 包运行随包 `scripts/website_update.py --rollback 0.7.139 --request-id 原升级请求ID`。原槽实际曾装 0.7.138 时将回退版本写成 0.7.138。回退复用已核验并保留的同一市场、插件 ID 和前版包，无需联网。看到 `ROLLED_BACK` 后重开并核对实际 MCP 版本。
+
+当前没有 Jiusera 插件的 Mac 可参考安装指引中的现有手动安装方式。原槽升级请使用本页。
+
+## 历史版本指引
+
+以下步骤适用于所列历史发行。升级到 0.7.140 请用上面的官网流程。
 
 当前发行从 Jiusera 官方仓库读取。保留已装插件的原市场与 ID。
 

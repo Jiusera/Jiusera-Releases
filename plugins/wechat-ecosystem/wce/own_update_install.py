@@ -29,6 +29,7 @@ from .own_updates import (MAX_ASSET, OID, PLUGIN, PUBLIC_MARKET, SHA, VERSION,
                           UpdateCheckUnavailable, _git, _version, check, official_release, repository_tag)
 from .github_repository import (COMPATIBILITY, RELEASE, RepositoryUnavailable, authenticated_json,
                                 market_repository)
+from . import website_release
 
 COMPATIBILITY_REPOSITORY = COMPATIBILITY.preferred
 GIT_MARKET_SOURCES = frozenset(source for repository in (RELEASE,COMPATIBILITY)
@@ -177,8 +178,25 @@ def release(version, revision, folder, progress):
         raise WCEError('UPDATE_RELEASE_INVALID') from None
     url = f'https://github.com/{canonical}/releases/download/{tag}/{filename}'
     opener = build_opener(ReleaseRedirect(url))
+    return _stage_archive(version, folder, progress, metadata, url, opener)
+
+
+def website_download(version, revision, folder, progress):
+    try:
+        metadata, current = website_release.read(version)
+    except website_release.WebsiteReleaseError as error:
+        raise WCEError(error.code) from None
+    require(current == revision, 'UPDATE_ADVERTISEMENT_CHANGED')
+    return _stage_archive(version,folder,progress,metadata,metadata['asset_url'],website_release.opener())
+
+
+def _stage_archive(version, folder, progress, metadata, url, opener):
+    filename = f'openahoy-{version}-macos-arm64.zip'
     archive = folder / filename
-    _download_archive(opener, url, archive, metadata['size'], metadata['sha256'], progress)
+    try:
+        _download_archive(opener, url, archive, metadata['size'], metadata['sha256'], progress)
+    except website_release.WebsiteReleaseError as error:
+        raise WCEError(error.code) from None
     progress('VERIFYING')
     target = folder / 'plugins' / PLUGIN
     target.mkdir(parents=True)
@@ -368,6 +386,10 @@ def maintenance(registry):
     base = registry.parent
     paths = [base / name for name in ('connection-setup.lock', 'x-platform/connection.lock', 'project-context.lock',
                                       'xhs-platform/binding.lock')]
+    x_root = base / 'x-platform'
+    paths[:0] = sorted(path for pattern in ('production-request-*.lock','production-original-post-*.lock',
+                                         'production-current-*.lock','*.upload.lock')
+                      for path in x_root.glob(pattern))
     paths.extend(sorted((base / 'xhs-platform/accounts').glob('*/account.lock')))
     with ExitStack() as held:
         def take(paths):
@@ -507,7 +529,47 @@ def _local_catalog(run, market_name):
     return market, path, raw, data, matches
 
 
-def install(previous, version, target, manifest_sha, registry, folder, progress, *, run=cli):
+def _file_catalog(data):
+    return (json.dumps(data,ensure_ascii=False,indent=2)+'\n').encode()
+
+
+def _prepare_website_market(folder,data,source,old_ref):
+    path = folder/'.agents/plugins/marketplace.json'
+    path.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
+    record = {'schema':1,'marketplace':data['name'],'source':source,'ref':old_ref}
+    former = folder/'original-market.json'
+    if former.exists():
+        require(read_optional(former)==record,'UPDATE_MARKETPLACE_CHANGED')
+    else:
+        atomic_write(former,record)
+    if path.exists():
+        new_raw=read_market(path)[0]
+        require(json.loads(new_raw)==data,'UPDATE_MARKETPLACE_CHANGED')
+    else:
+        atomic_write(path,data)
+        new_raw=read_market(path)[0]
+    return path,new_raw
+
+
+def _verify_local_market(run, name, root, raw, target, version, manifest):
+    market,path,actual,_,rows = _local_catalog(run,name)
+    require(path.parents[2]==root and actual==raw
+        and market.get('marketplaceSource')=={'sourceType':'local','source':str(root)}
+        and rows[0].get('source')=={'source':'local','path':'./'+target.relative_to(root).as_posix()},
+        'UPDATE_MARKETPLACE_CHANGED')
+    verify_package(target,version,manifest)
+
+
+def _website_previous(version):
+    try:
+        row, _ = website_release.read(version)
+    except website_release.WebsiteReleaseError:
+        raise WCEError('UPDATE_OLD_CACHE_UNVERIFIED') from None
+    return row['package_manifest_sha256']
+
+
+def install(previous, version, target, manifest_sha, registry, folder, progress, *, run=cli,
+            website=False, expected_previous=None, rollback_switch=False):
     active = installed(run('list'))
     require(len(active) == 1 and active[0]['version'] == previous, 'UPDATE_INSTALLED_VERSION_CHANGED')
     row = active[0]
@@ -519,6 +581,8 @@ def install(previous, version, target, manifest_sha, registry, folder, progress,
     codex_home = Path(os.environ.get('CODEX_HOME', str(Path.home() / '.codex')))
     market_source = market.get('marketplaceSource') or {}
     git_market = market_name == PUBLIC_MARKET and market_source.get('sourceType') == 'git'
+    require(not rollback_switch or website and not git_market and _version(version)<_version(previous),
+            'UPDATE_MARKETPLACE_UNSUPPORTED')
     if git_market:
         config_raw, _ = read_market(codex_home / 'config.toml')
         registration = tomllib.loads(config_raw.decode())['marketplaces'][market_name]
@@ -537,11 +601,18 @@ def install(previous, version, target, manifest_sha, registry, folder, progress,
                 'UPDATE_MARKETPLACE_UNSUPPORTED')
     old = codex_home / 'plugins/cache' / market_name / PLUGIN / previous
     rollback = folder / 'previous'
-    previous_package = prepare_previous(old, previous, rollback, verify_launch_modes)
+    if website:
+        expected_previous = expected_previous or _website_previous(previous)
+    previous_package = prepare_previous(old, previous, rollback, verify_launch_modes,
+                                        expected_manifest=expected_previous)
     rollback_manifest = previous_package.manifest
-    if git_market:
+    if git_market and not website:
         market_repo, market_fetch, new_source = verified_market_source(source,version,manifest_sha)
         rollback_ref = _stable_rollback_ref(previous,old_ref,rollback_manifest,market_repo,fetch=market_fetch)
+    if git_market and website:
+        require(folder.is_relative_to(Path.home()) and folder.resolve()==folder,
+                'UPDATE_MARKETPLACE_UNSAFE')
+        migration_path,migration_raw = _prepare_website_market(folder,data,source,old_ref)
     progress('WAITING_FOR_IDLE')
     with maintenance(registry):
         require(read_market(path)[0] == raw and installed(run('list')) == active, 'UPDATE_MARKETPLACE_CHANGED')
@@ -562,10 +633,35 @@ def install(previous, version, target, manifest_sha, registry, folder, progress,
             target = staged_target
         retained = retain_previous_cache(old, previous, previous_package, rollback)
         previous_launch = {'version': previous, 'manifest': rollback_manifest, 'retained': retained}
-        progress('INSTALLING', plugin_id=selector, manifest_sha256=manifest_sha,
-                 previous_launch=previous_launch)
+        progress('INSTALLING', plugin_id=selector, manifest_sha256=manifest_sha,previous_launch=previous_launch,
+                 **({'website_install':True} if website else {}))
         try:
-            if git_market:
+            if git_market and website:
+                def restore_website_market():
+                    available = [item for item in run('marketplace','list')['marketplaces']
+                                 if item['name']==market_name]
+                    if available:
+                        require(len(available)==1 and available[0].get('marketplaceSource')==
+                                {'sourceType':'local','source':str(folder)},'UPDATE_MARKETPLACE_CHANGED')
+                    data['plugins'][0]['source'] = {'source':'local','path':'./previous'}
+                    previous_raw = _file_catalog(data)
+                    replace_market(migration_path,migration_raw,previous_raw)
+                    if not available:
+                        run('marketplace','add',str(folder))
+                    _verify_local_market(run,market_name,folder,previous_raw,rollback,previous,rollback_manifest)
+                    if not installed(run('list','--marketplace',market_name)):
+                        run('add',selector)
+                    verify_installation(previous,selector,rollback_manifest,run('list','--marketplace',market_name))
+
+                run('marketplace','remove',market_name)
+                try:
+                    run('marketplace','add',str(folder))
+                    _verify_local_market(run,market_name,folder,migration_raw,target,version,manifest_sha)
+                except (WCEError,OSError,ValueError,KeyError,TypeError):
+                    require(not (old.parent/version).exists(),'UPDATE_INSTALL_READBACK_FAILED')
+                    restore_website_market()
+                    raise WCEError('UPDATE_INSTALL_REJECTED') from None
+            elif git_market:
                 def restore_git_market(remove_target=False):
                     if remove_target:
                         # Only remove the Git registration we just selected.
@@ -603,20 +699,30 @@ def install(previous, version, target, manifest_sha, registry, folder, progress,
                 replace_market(path, raw, updated)
 
             try:
+                if rollback_switch:
+                    # Codex add upgrades an enabled slot, but does not
+                    # downgrade it. Switch only this previously proven ID.
+                    run('remove',selector)
                 run('add', selector)
             except WCEError:
                 new = old.parent / version
                 current = installed(run('list'))
                 old_active = len(current) == 1 and current[0]['pluginId'] == selector and current[0]['version'] == previous
                 if not new.exists() and (old_active or (git_market and not current)):
-                    if git_market:
+                    if git_market and website:
+                        restore_website_market()
+                    elif git_market:
                         restore_git_market(remove_target=True)
                     else:
                         replace_market(path, updated, raw)
                     raise WCEError('UPDATE_INSTALL_REJECTED') from None
                 raise
         finally:
-            restore_previous_launch(old, previous, rollback_manifest, retained, verify_launch_modes)
+            # During a downgrade, the Codex CLI selects the highest cache
+            # version. Retain the newer original privately, without making
+            # it an active launch candidate beside the rollback version.
+            if not rollback_switch:
+                restore_previous_launch(old, previous, rollback_manifest, retained, verify_launch_modes)
         verify_installation(version, selector, manifest_sha, run('list'))
     progress('INSTALLED_RELOAD_REQUIRED')
 
@@ -952,14 +1058,21 @@ class UpdateInstaller:
                     readback.update(fields)
                 state = next_state
                 row = dict(intent, **readback)
-                atomic_write(self.root / 'status.json', dict(row, state=state, **fields))
+                atomic_write(self.root / 'status.json', row | {'state':state} | fields)
 
             try:
-                ad = self.checker(self.version)
+                # Official Git object IDs are 40 digits. The website's
+                # signed release identity is the exact 64-digit payload hash.
+                official_website = self.checker is check and SHA.fullmatch(revision) is not None
+                ad = check(self.version,website_only=True) if official_website else self.checker(self.version)
                 require(ad.get('state') != 'CHECK_UNAVAILABLE', 'UPDATE_CHECK_UNAVAILABLE')
                 require(ad.get('state') == 'UPDATE_AVAILABLE' and ad.get('latest_version') == version
                         and ad.get('advertised_revision') == revision, 'UPDATE_ADVERTISEMENT_CHANGED')
                 advertised_manifest = ad.get('package_manifest_sha256')
+                via_website = ad.get('release_transport') == 'website'
+                if via_website:
+                    require(SHA.fullmatch(revision) and type(advertised_manifest) is str
+                        and SHA.fullmatch(advertised_manifest), 'UPDATE_INSTALL_RECEIPT_INVALID')
                 stage = self.root / (version + '-' + revision)
                 try:
                     mkdir(self.root, stage.name)
@@ -979,7 +1092,8 @@ class UpdateInstaller:
                 else:
                     folder = Path(tempfile.mkdtemp(prefix='release-', dir=stage))
                     try:
-                        target, manifest = self.download(version, revision, folder, progress)
+                        download = website_download if via_website and self.download is release else self.download
+                        target, manifest = download(version, revision, folder, progress)
                         require(advertised_manifest in (None, manifest), 'UPDATE_MANIFEST_MISMATCH')
                     except BaseException:
                         # This fresh directory has no reference from the CLI or another worker.
@@ -990,7 +1104,10 @@ class UpdateInstaller:
                 deadline = time.monotonic() + 60
                 while True:
                     try:
-                        self.switch(self.version, version, target, manifest, self.registry, folder, progress)
+                        if via_website and self.switch is install:
+                            self.switch(self.version,version,target,manifest,self.registry,folder,progress,website=True)
+                        else:
+                            self.switch(self.version, version, target, manifest, self.registry, folder, progress)
                         break
                     except WCEError as error:
                         if state != 'WAITING_FOR_IDLE' or error.code not in BUSY_CODES or time.monotonic() >= deadline:

@@ -14,6 +14,7 @@ from urllib import request
 from urllib.parse import urlsplit
 
 from . import github_repository
+from . import website_release
 from .github_repository import RELEASE, RepositoryUnavailable
 
 REPOSITORY = RELEASE.preferred
@@ -355,7 +356,17 @@ def _discovery_diagnostic(error, phase, code):
     return diagnostic
 
 
-def check(installed_version, *, runner=None, publisher=None, pinned=None, fetch=None):
+def _latest_result(base,installed,metadata,advertised,canonical,transport):
+    latest=metadata['version']
+    remote_version=_version(latest)
+    state=('UPDATE_AVAILABLE' if remote_version>installed else
+           'UP_TO_DATE' if remote_version==installed else 'DEVELOPMENT_AHEAD')
+    return dict(base,state=state,latest_version=latest,tag='v'+latest,
+                advertised_revision=advertised,package_manifest_sha256=metadata['package_manifest_sha256'],
+                verified_repository=canonical,release_transport=transport,checked_at=int(time.time()))
+
+
+def check(installed_version, *, runner=None, publisher=None, pinned=None, fetch=None, website_only=False):
     base = {'installed_version': installed_version, 'repository': REPOSITORY}
     phase = 'SOURCE_CHECK'
     recovered = None
@@ -370,6 +381,17 @@ def check(installed_version, *, runner=None, publisher=None, pinned=None, fetch=
 
     try:
         installed = _version(installed_version)
+        if website_only or (website_release.trust() and all(
+                adapter is None for adapter in (runner,publisher,pinned,fetch))):
+            try:
+                meta, revision = website_release.read()
+                return _latest_result(base,installed,meta,revision,REPOSITORY,'website')
+            except website_release.WebsiteReleaseError as error:
+                if website_only or not error.unavailable:
+                    diagnostic={'phase':'WEBSITE_RELEASE','code':error.code}
+                    if error.http_status is not None:
+                        diagnostic['http_status']=error.http_status
+                    return dict(base,state='CHECK_UNAVAILABLE',diagnostic=diagnostic)
         if runner is None and publisher is None and pinned is None:
             if fetch is None:
                 with _release_limit_lock:
@@ -379,8 +401,6 @@ def check(installed_version, *, runner=None, publisher=None, pinned=None, fetch=
                     raise RepositoryUnavailable('RELEASE_RATE_LIMITED', http_status=limit[1], retry_at=limit[0])
             metadata, advertised, canonical, _ = official_release(
                 fetch=_discovery_fetch(fetch, on_retry), observe=observe)
-            latest = metadata['version']
-            remote_version = _version(latest)
         else:
             run = runner or _git
             # Git's insteadOf may rewrite even a fixed argv URL. Do not connect
@@ -390,7 +410,7 @@ def check(installed_version, *, runner=None, publisher=None, pinned=None, fetch=
             phase = 'RELEASE_READ'
             metadata = (publisher or published_stable)()
             latest = metadata['version']
-            remote_version = _version(latest)
+            _version(latest)
             phase = 'TAG_READ'
             tag_ref = 'refs/tags/v' + latest
             advertised = _tag_revision(run(['--tags', REMOTE, tag_ref, tag_ref + '^{}'], 12), latest)
@@ -398,11 +418,7 @@ def check(installed_version, *, runner=None, publisher=None, pinned=None, fetch=
             if (pinned or pinned_release)(latest, advertised) != metadata:
                 raise UpdateCheckUnavailable('RELEASE_CHANNEL_CHANGED')
             canonical = REPOSITORY
-        state = ('UPDATE_AVAILABLE' if remote_version > installed else
-                 'UP_TO_DATE' if remote_version == installed else 'DEVELOPMENT_AHEAD')
-        result = dict(base, state=state, latest_version=latest, tag='v'+latest,
-            advertised_revision=advertised, package_manifest_sha256=metadata['package_manifest_sha256'],
-            verified_repository=canonical, checked_at=int(time.time()))
+        result = _latest_result(base,installed,metadata,advertised,canonical,'github')
         if recovered:
             result['retry_diagnostic'] = recovered
         return result

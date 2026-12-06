@@ -1,14 +1,14 @@
-# 安装 Jiusera 0.7.139
+# 安装 Jiusera 0.7.140
 
-此过渡版沿原地址首发。GitHub 改名前继续使用原发行路径，改名后使用 Jiusera 地址。两个地址只在固定仓库归属核对一致时等价。
+已有插件的 Mac 请使用 [官网原槽升级](https://www.readysteadysound.com/jiusera/updates/#migration)及本版 UPDATE_PROMPT.md，无需 GitHub。以下 GitHub 命令只用于尚无插件的 Mac 手动安装。
 
 请先阅读本版本 README.md 的系统、Python 与各平台运行条件。仅支持 macOS arm64；不需要 GitHub 登录或邀请。
 
 让目标电脑 Codex 执行：
 
-1. 匿名读取本固定标签的 RELEASE.json、SHA256SUMS、package-manifest.json，核对同版本 ZIP 的大小、SHA256 和全部 payload。固定 Git 标签为 v0.7.139，仓库为 https://github.com/Jiusera/Jiusera-Releases 。
-2. 使用当前官方命令：`codex plugin marketplace add https://github.com/Jiusera/Jiusera-Releases.git --ref v0.7.139`。仅在市场登记成功后执行 `codex plugin add wechat-ecosystem@openahoy-distribution`。如同名已存在或登记超时，先只读对账并按本版 UPDATE_PROMPT.md 核对原登记；保留插件和账号资料。
-3. 核对安装为 0.7.139、标准MCP初始化和工具目录、账号列表及管理资源；首次用户应为空，已有用户保留原绑定、系统钥匙串、规则、原稿与UNKNOWN任务。不要复制他人 .wce、配置或密钥。
+1. 匿名读取本固定标签的 RELEASE.json、SHA256SUMS、package-manifest.json，核对同版本 ZIP 的大小、SHA256 和全部 payload。固定 Git 标签为 v0.7.140，仓库为 https://github.com/Jiusera/Jiusera-Releases 。
+2. 使用当前官方命令：`codex plugin marketplace add https://github.com/Jiusera/Jiusera-Releases.git --ref v0.7.140`。仅在市场登记成功后执行 `codex plugin add wechat-ecosystem@openahoy-distribution`。如同名已存在或登记超时，先只读对账并按本版 UPDATE_PROMPT.md 核对原登记；保留插件和账号资料。
+3. 核对安装为 0.7.140、标准MCP初始化和工具目录、账号列表及管理资源；首次用户应为空，已有用户保留原绑定、系统钥匙串、规则、原稿与UNKNOWN任务。不要复制他人 .wce、配置或密钥。
 4. 展开 Jiusera 管理页。从底栏打开作品首页、OpenAhoy、资产和 L-unify。用户本人在官方授权入口完成绑定。没有授权时停在未绑定，密钥只填写到授权的受管入口。
 5. 仅安装与项目初始化：可按用户选择关联其既有 AGENTS.md 和 Skills，保留人工内容。不自动生产文章、上传、发表、点赞、回复、创建或启用定时任务。
 

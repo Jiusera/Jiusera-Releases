@@ -127,7 +127,7 @@ window.OASoftwareUpdates={mount(rpc,installed,discardLateRead){
  let ready=false,closed=false,checking=false,starting=false,reading=false,latest=null,job='STATUS_UNAVAILABLE',pollTimer;
  let discoveryRead=0;
  let pendingRequest=null,canOpenLinks=false,blurred=false,lastCheckAt=null,lastStable=null,automatic=false;
- let jobHelp=false,readJob=false,stableCheckedAt=0,verifiedHere=false,percent=null,manualCheck=false;
+ let jobHelp=false,readJob=false,stableCheckedAt=0,verifiedHere=false,verifiedTransport=null,percent=null,manualCheck=false;
  let feedbackAction=null,jobMessage=null,checkMessage=null,verifiedRepository=repository,statusRead=0;
  const officialAddress=/^(Jiusera|OpenAhoy)\/(Jiusera|OpenAhoy)-Releases$/i;
  try{
@@ -262,15 +262,22 @@ window.OASoftwareUpdates={mount(rpc,installed,discardLateRead){
   RELEASE_HTTP_TRANSIENT:'发行源暂时无法响应',
   RELEASE_RATE_LIMITED:'发行源暂时限制查询频率',
   NON_SUCCESS_HTTP:'发行源返回错误',
+  WEBSITE_RELEASE_UNAVAILABLE:'官网更新暂不可用',
+  WEBSITE_RELEASE_INVALID:'官网更新清单校验未通过',
+  WEBSITE_SIGNATURE_INVALID:'官网更新签名未通过核验',
+  WEBSITE_ASSET_SOURCE_UNSAFE:'更新包下载地址不在官方范围',
+  WEBSITE_VERIFIER_UNAVAILABLE:'本机暂不能核验官网更新签名',
   RELEASE_CHANNEL_INVALID:'公开稳定发行的文件信息未通过校验',
   RELEASE_CHANNEL_CHANGED:'公开发行与版本标签正在同步，请稍后检查',
   LOCAL_PROCESS_ERROR:'本机更新进程不可用',UNAVAILABLE:'更新查询暂不可用'
  };
- const phases=new Set(['SOURCE_CHECK','RELEASE_READ','TAG_READ','MANIFEST_READ','RATE_LIMIT_WAIT']);
+ const phases=new Set(['SOURCE_CHECK','RELEASE_READ','TAG_READ','MANIFEST_READ','RATE_LIMIT_WAIT','WEBSITE_RELEASE']);
  const timeText=stamp=>new Date(stamp).toLocaleString();
  function showChecked(fresh){
   checked.hidden=!stableCheckedAt;
-  if(stableCheckedAt)ui.set(checked,fresh?'本次已核实 · {0}':'上次核实 · {0} · 本次未核实',timeText(stableCheckedAt));
+  if(stableCheckedAt)ui.set(checked,!fresh?'上次核实 · {0} · 本次未核实':
+    verifiedTransport==='website'?'官网 · {0} 已核实':
+    verifiedTransport==='github'?'备用发行源 · {0} 已核实':'本次已核实 · {0}',timeText(stableCheckedAt));
  }
  function checkUnavailable(diagnostic){
   latest=null;
@@ -293,7 +300,7 @@ window.OASoftwareUpdates={mount(rpc,installed,discardLateRead){
  function showDiscovery(value){
   const receiptTime=Number.isSafeInteger(value.checked_at)&&value.checked_at>0&&value.checked_at<=Math.ceil(Date.now()/1000)
    ? value.checked_at*1000 : Date.now();
-  stableCheckedAt=receiptTime;verifiedHere=true;
+  stableCheckedAt=receiptTime;verifiedHere=true;verifiedTransport=value.release_transport;
   checkMessage=null;lastStable=value.latest_version;ui.raw(stable,lastStable);detail(checkDetail,null);
   showChecked(true);
   latest=value.state==='UPDATE_AVAILABLE'?value:null;
@@ -596,7 +603,8 @@ window.OASoftwareUpdates={mount(rpc,installed,discardLateRead){
  }));
  helpButton.addEventListener('click',event=>{
   if(event.isTrusted&&canOpenLinks)void rpc('ui/open-link',{
-   url:'https://github.com/'+verifiedRepository+'/blob/main/UPDATE_PROMPT.md'
+   url:verifiedTransport==='github'?'https://github.com/'+verifiedRepository+'/blob/main/UPDATE_PROMPT.md':
+    'https://www.readysteadysound.com/jiusera/updates/#migration'
   }).catch(()=>{});
  });
  return {ready(capabilities){

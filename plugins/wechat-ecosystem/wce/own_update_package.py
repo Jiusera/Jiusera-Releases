@@ -176,13 +176,16 @@ def copy_declared(source, target, package):
         path.chmod(stat.S_IMODE(info.st_mode))
 
 
-def prepare_previous(old, version, rollback, verify_modes):
+def prepare_previous(old, version, rollback, verify_modes, *, expected_manifest=None):
     try:
         previous = inspect_package(old, version, None, installed=True)
         verify_modes(old)
     except WCEError:
         raise WCEError('UPDATE_OLD_CACHE_INVALID') from None
-    if previous.caches:
+    if expected_manifest is not None:
+        check(SHA.fullmatch(expected_manifest) and previous.manifest==expected_manifest,
+              'UPDATE_OLD_CACHE_UNVERIFIED')
+    elif previous.caches:
         check(trusted_previous_manifest(version) == previous.manifest, 'UPDATE_OLD_CACHE_UNVERIFIED')
     try:
         if not os.path.lexists(rollback):
