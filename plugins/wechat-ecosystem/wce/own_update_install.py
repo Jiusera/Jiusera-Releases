@@ -1,7 +1,7 @@
 """Install a verified OpenAhoy release with the official Codex CLI."""
 from contextlib import ExitStack, contextmanager
 from hashlib import sha256
-from http.client import HTTPException
+from http.client import HTTPException, IncompleteRead
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -15,7 +15,8 @@ import tempfile
 import time
 import tomllib
 from threading import Thread
-from urllib.request import HTTPRedirectHandler, build_opener
+from urllib.error import HTTPError, URLError
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 from zipfile import BadZipFile, ZipFile
 
 from .contracts import WCEError
@@ -44,6 +45,9 @@ UPDATE_HISTORY = {('BUSY', code) for code in BUSY_CODES} | {
 RECONCILABLE_RECEIPTS = UPDATE_HISTORY | {('FAILED', code) for code in PREINSTALL_FAILURES}
 PREVIOUS_RECEIPT = 'UPDATE_PREVIOUS_INSTALL_RECEIPT'
 RECEIPT_RACE_CODES = {'BOOTSTRAP_PATH_CHANGED', 'LOCAL_FILE_CHANGED', 'INVALID_LOCAL_FILE'}
+DOWNLOAD_IDLE_SECONDS = 15
+DOWNLOAD_RETRIES_WITHOUT_PROGRESS = 2
+DOWNLOAD_BLOCK = 256 * 1024
 
 
 def require(condition, code):
@@ -64,6 +68,106 @@ class ReleaseRedirect(HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
+def _download_header(response, name):
+    values = response.headers.get_all(name) or []
+    require(len(values) <= 1, 'UPDATE_DOWNLOAD_RESPONSE_INVALID')
+    return values[0].strip() if values else None
+
+
+def _download_boundary(response, offset, size, expected_tag):
+    length = _download_header(response, 'Content-Length')
+    transfer = _download_header(response, 'Transfer-Encoding')
+    encoding = _download_header(response, 'Content-Encoding')
+    extent = _download_header(response, 'Content-Range')
+    tag = _download_header(response, 'ETag')
+    require((encoding is None or encoding.lower() == 'identity')
+            and (transfer is None or transfer.lower() == 'chunked' and length is None),
+            'UPDATE_DOWNLOAD_RESPONSE_INVALID')
+    strong_tag = tag if tag and re.fullmatch(r'"[!#-~]*"', tag) else None
+    if response.status == 200:
+        require(extent is None, 'UPDATE_DOWNLOAD_RESPONSE_INVALID')
+        begin, end = 0, size
+    else:
+        require(response.status == 206 and offset > 0, 'UPDATE_DOWNLOAD_RESPONSE_INVALID')
+        match = re.fullmatch(r'bytes ([0-9]{1,9})-([0-9]{1,9})/([0-9]{1,9})', extent or '', re.IGNORECASE)
+        require(match is not None, 'UPDATE_DOWNLOAD_RESPONSE_INVALID')
+        begin, last, total = map(int, match.groups())
+        require(begin == offset and begin <= last < total == size
+                and (not expected_tag or not tag or expected_tag == strong_tag),
+                'UPDATE_DOWNLOAD_RESPONSE_INVALID')
+        end = last + 1
+    if length is not None:
+        require(re.fullmatch(r'[0-9]{1,9}', length) is not None, 'UPDATE_DOWNLOAD_RESPONSE_INVALID')
+        require(int(length) == end - begin, 'UPDATE_ASSET_SIZE_MISMATCH')
+    return begin, end, strong_tag
+
+
+def _download_archive(opener, url, archive, size, expected_sha, progress):
+    downloaded = high_water = reported = failures = 0
+    failed_at = -1
+    report_time = time.monotonic()
+    checksum, tag = sha256(), None
+    progress('DOWNLOADING', downloaded=0, total=size)
+    with archive.open('xb') as output:
+        while True:
+            headers = {'Accept-Encoding': 'identity'}
+            if downloaded:
+                headers['Range'] = f'bytes={downloaded}-'
+                if tag:
+                    headers['If-Range'] = tag
+            failure = 'UPDATE_DOWNLOAD_INCOMPLETE'
+            try:
+                with opener.open(Request(url, headers=headers), timeout=DOWNLOAD_IDLE_SECONDS) as response:
+                    begin, end, response_tag = _download_boundary(response, downloaded, size, tag)
+                    if begin != downloaded:
+                        # A 200 after Range is a full response. Discard the prefix before writing it.
+                        output.seek(0)
+                        output.truncate()
+                        downloaded = reported = 0
+                        checksum = sha256()
+                        progress('DOWNLOADING', downloaded=0, total=size, recovering=True)
+                    tag = response_tag if response.status == 200 else response_tag or tag
+                    # read1 commits short reads promptly. A fill-to-size read can hide progress
+                    # and lose its buffered bytes if the connection times out part way through.
+                    while block := response.read1(min(DOWNLOAD_BLOCK, end - downloaded + 1)):
+                        downloaded += len(block)
+                        require(downloaded <= end, 'UPDATE_ASSET_SIZE_MISMATCH')
+                        output.write(block)
+                        checksum.update(block)
+                        high_water = max(high_water, downloaded)
+                        now = time.monotonic()
+                        if downloaded == size or downloaded - reported >= DOWNLOAD_BLOCK or now - report_time >= 1:
+                            progress('DOWNLOADING', downloaded=downloaded, total=size)
+                            reported, report_time = downloaded, now
+                    if downloaded == end:
+                        if end == size:
+                            require(checksum.hexdigest() == expected_sha, 'UPDATE_ASSET_HASH_MISMATCH')
+                            return
+                        continue
+            except HTTPError as error:
+                error.close()
+                code = ('UPDATE_DOWNLOAD_RESPONSE_INVALID' if error.code == 416 and downloaded
+                        else 'UPDATE_DOWNLOAD_CONNECTION')
+                raise WCEError(code) from None
+            except (TimeoutError, ConnectionError, IncompleteRead, URLError) as error:
+                reason = error.reason if isinstance(error, URLError) else error
+                if isinstance(reason, TimeoutError):
+                    failure = 'UPDATE_DOWNLOAD_TIMEOUT'
+                elif not isinstance(reason, (ConnectionError, IncompleteRead)):
+                    raise WCEError('UPDATE_DOWNLOAD_CONNECTION') from None
+            if high_water > failed_at:
+                failed_at, failures = high_water, 0
+            require(failures < DOWNLOAD_RETRIES_WITHOUT_PROGRESS, failure)
+            failures += 1
+            if downloaded == size:
+                # The body framing did not finish. A fresh response can still prove the complete archive.
+                output.seek(0)
+                output.truncate()
+                downloaded = reported = 0
+                checksum, tag = sha256(), None
+            progress('DOWNLOADING', downloaded=downloaded, total=size, recovering=True)
+
+
 def release(version, revision, folder, progress):
     tag = 'v' + version
     filename = f'openahoy-{version}-macos-arm64.zip'
@@ -73,22 +177,8 @@ def release(version, revision, folder, progress):
         raise WCEError('UPDATE_RELEASE_INVALID') from None
     url = f'https://github.com/{canonical}/releases/download/{tag}/{filename}'
     opener = build_opener(ReleaseRedirect(url))
-    size = metadata['size']
-    progress('DOWNLOADING', downloaded=0, total=size)
     archive = folder / filename
-    checksum = sha256()
-    deadline = time.monotonic() + 120
-    with opener.open(url, timeout=15) as response, archive.open('xb') as output:
-        downloaded = 0
-        while block := response.read(256 * 1024):
-            require(time.monotonic() <= deadline, 'UPDATE_DOWNLOAD_TIMEOUT')
-            downloaded += len(block)
-            require(downloaded <= size, 'UPDATE_ASSET_SIZE_MISMATCH')
-            output.write(block)
-            checksum.update(block)
-            progress('DOWNLOADING', downloaded=downloaded, total=size)
-    require(downloaded == size and checksum.hexdigest() == metadata['sha256'],
-            'UPDATE_ASSET_HASH_MISMATCH')
+    _download_archive(opener, url, archive, metadata['size'], metadata['sha256'], progress)
     progress('VERIFYING')
     target = folder / 'plugins' / PLUGIN
     target.mkdir(parents=True)
@@ -910,6 +1000,8 @@ class UpdateInstaller:
                 code = error.code if isinstance(error, WCEError) else 'UPDATE_OPERATION_FAILED'
                 if isinstance(error, subprocess.TimeoutExpired):
                     code = 'UPDATE_CLI_ACTION_TIMEOUT'
+                elif isinstance(error, BadZipFile):
+                    code = 'UPDATE_ARCHIVE_INVALID'
                 if code in BUSY_CODES and state == 'WAITING_FOR_IDLE':
                     progress('BUSY', code=code)
                 elif state == 'INSTALLING' and code != 'UPDATE_INSTALL_REJECTED':

@@ -385,7 +385,10 @@ window.OASoftwareUpdates={mount(rpc,installed,discardLateRead){
    UPDATE_CACHE_ARCHIVE_VERIFY:'无法确认旧版原目录已归档，尚未切换版本。'
   };
   const updateFailures={
-   UPDATE_DOWNLOAD_TIMEOUT:'下载超时。请确认网络连接后重试。',
+   UPDATE_DOWNLOAD_TIMEOUT:'下载连续无进展。请确认网络连接后重试。',
+   UPDATE_DOWNLOAD_INCOMPLETE:'连接中断，更新文件未接收完整。可以重试。',
+   UPDATE_DOWNLOAD_CONNECTION:'无法连接更新文件来源。请检查网络后重试。',
+   UPDATE_DOWNLOAD_RESPONSE_INVALID:'更新文件响应与本次下载范围不一致。请重新检查更新。',
    UPDATE_ASSET_SIZE_MISMATCH:'下载大小与发行记录不一致。请重试。',
    UPDATE_ASSET_HASH_MISMATCH:'下载文件校验失败。请重试。',
    UPDATE_MANIFEST_MISMATCH:'下载包清单与发行记录不一致。请重新检查更新。',
@@ -417,7 +420,7 @@ window.OASoftwareUpdates={mount(rpc,installed,discardLateRead){
   }else if(job==='FAILED'&&code==='UPDATE_ACTIVITY_UNVERIFIED'){
    sayJob('暂时无法确认后台是否空闲。',job);
   }else if(percent!==null){
-   sayJob('正在下载更新 {0}%',job,percent);
+   sayJob(value.recovering===true?'正在恢复下载 {0}%':'正在下载更新 {0}%',job,percent);
   }else if(job==='LOADED'&&historyText[old?.code]&&versionPattern.test(old?.version)&&compare(old.version,installed)>0){
    sayJob('已核对当前运行版本 {0}。',job,installed);
   }else if(job==='FAILED'&&code==='UPDATE_ADVERTISEMENT_CHANGED'){
@@ -456,7 +459,7 @@ window.OASoftwareUpdates={mount(rpc,installed,discardLateRead){
   return rpc('tools/call',{name:'wce.ui.updates.install',arguments:{action:'status',
    ...(request?{request_id:request}:{})}},undefined,undefined,result=>{
    if(closed||starting||read!==statusRead||request!==pendingRequest||
-      (job!=='STATUS_UNAVAILABLE'&&job!=='START_UNCONFIRMED'))return;
+      (job!=='STATUS_UNAVAILABLE'&&job!=='START_UNCONFIRMED'&&!(active.has(job)&&!pendingRequest)))return;
    const value=result?.structuredContent;
    if(result?.isError||value?.state!=='LOADED'||value.version!==installed||
       (request&&value.request_id!==request))return;
@@ -496,8 +499,11 @@ window.OASoftwareUpdates={mount(rpc,installed,discardLateRead){
    else if(value?.code==='UPDATE_ADVERTISEMENT_CHANGED')void check();
   }catch(_){
    if(closed)return;
-   statusUnavailable();
-   if(wasActive&&!pendingRequest)schedule(3000);
+   if(wasActive&&!pendingRequest){
+    // A lost status reply is not a stopped worker. Retain the last observed progress.
+    detail(jobDetail,'UPDATE_STATUS_UNAVAILABLE');
+    schedule(3000);
+   }else statusUnavailable();
   }finally{reading=false;readJob=true;if(!closed)buttons();}
  }
  async function start(event){
