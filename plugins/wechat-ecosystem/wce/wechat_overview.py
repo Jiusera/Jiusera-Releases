@@ -212,7 +212,7 @@ body.oa-management.oa-native.oa-wechat-overview #wechatWorkspaceMain #wechatAllH
 '''
 
 SCRIPT = r'''
-function OAWechatOverview(tool,displayName,open,bindContext){
+function OAWechatOverview(readPublished,displayName,open,bindContext){
  const $=id=>document.getElementById(id),ui=OAUI,node=tag=>document.createElement(tag);
  let scope=null,run=0,report=null,visibleUpdates=6;
  const accountReports=new Map();
@@ -226,14 +226,19 @@ function OAWechatOverview(tool,displayName,open,bindContext){
    return rows.filter(other=>displayName(other)===displayName(row)).length>1?
      label+' · '+(row.account_id||row.connection_id).slice(-8):label;
  }
- async function releases(row){
+ async function releases(row,current){
    const managed=active(row)&&row.component_grant.permissions?.includes(7);
    if(!managed&&!direct(row))return null;
-   const reply=await tool(managed?'own.wechat.authorized_drafts':'own.wechat.content',
-     {action:'list_published',connection_id:row.connection_id,offset:0,...(managed?{}:{count:20})});
+   const reply=await readPublished(managed,
+     {connection_id:row.connection_id,offset:0,...(managed?{}:{count:20})},current);
    const result=reply?.structuredContent;
-   if(reply?.isError||!Array.isArray(result?.items)||result.error_code!==undefined||managed&&result.state!=='OBSERVED')return null;
-   if(result.items.length&&!result.items.some(group=>wechatPublishedArticleId(group.article_id)))return null;
+   if(managed&&(['GRANT_CHANGED','WORKSPACE_ACCESS_DENIED','WORKSPACE_AUTH_REQUIRED'].includes(result?.state)||
+       [401,403].includes(result?.http_status)||result?.state==='OBSERVED'&&
+       (result.connection_id!==row.connection_id||result.grant_generation!==row.component_grant.generation)))return null;
+   if(reply?.isError||!Array.isArray(result?.items)||result.error_code!==undefined||managed&&result.state!=='OBSERVED')
+     throw Error('WECHAT_READ_UNAVAILABLE');
+   if(result.items.length&&!result.items.some(group=>wechatPublishedArticleId(group.article_id)))
+     throw Error('WECHAT_READ_UNAVAILABLE');
    return result.items.slice(0,20).filter(group=>wechatPublishedArticleId(group.article_id))
      .map(group=>({row,managed,ref:group.article_id,entries:(managed?group.articles:group.content?.news_item)||[],
        published:group.published_at,updated:group.update_time}));
@@ -357,10 +362,13 @@ function OAWechatOverview(tool,displayName,open,bindContext){
  ui.onChange(paint);
  function collect(row,slot){
    if(slot.pending)return slot.pending;
-   slot.pending=releases(row).catch(()=>null).then(value=>{
-     slot.value=value;slot.at=Date.now();
+   const current=()=>accountReports.get(id(row))===slot;
+   slot.pending=releases(row,current).then(value=>{
+     if(current())slot.value=value;
+   }).catch(()=>{}).finally(()=>{
+     slot.at=Date.now();slot.pending=null;
      if(report?.results.includes(slot))paint();
-   }).finally(()=>{slot.pending=null;});
+   });
    return slot.pending;
  }
  let localCatalogueOnly=false;
@@ -378,10 +386,10 @@ function OAWechatOverview(tool,displayName,open,bindContext){
    const queued=[],results=rows.map(row=>{
      const identity=id(row);
      let slot=accountReports.get(identity);
-     if(!slot||(!localOnly&&!slot.pending&&Date.now()-slot.at>=60000)){
+     if(!slot){
        slot={value:null,at:0,pending:null};accountReports.set(identity,slot);
      }
-     if(!localOnly&&(refresh||slot.pending||!slot.at))queued.push([row,slot]);
+     if(!localOnly&&(refresh||!slot.pending&&Date.now()-slot.at>=60000))queued.push([row,slot]);
      return slot;
    });
    report={rows,results};paint();

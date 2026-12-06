@@ -16,6 +16,7 @@ import threading
 import time
 
 from .contracts import WCEError
+from .domestic_network import preference
 from .own_bootstrap_security import path_check
 from .own_connection_policy import locked
 from .own_connection_registry import container
@@ -35,8 +36,8 @@ def runtime():
 
 
 class Browser:
-    def __init__(self,root,*,dependencies=None):
-        self.root=Path(root);self.dependencies=dependencies
+    def __init__(self,root,*,registry=None,dependencies=None):
+        self.root=Path(root);self.registry=registry;self.dependencies=dependencies
         self.process=None;self.lease=None;self.mutex=threading.RLock();self.retain=False;self.abandoned=set();self.incoming=bytearray()
         atexit.register(self.close)
 
@@ -47,6 +48,7 @@ class Browser:
     def _start(self):
         if self.process and self.process.poll() is None:return
         self.close()
+        mode=preference(self.registry,'xiaohongshu')
         deps=self.dependencies or runtime()
         path_check(self.root,True)
         self.lease=locked(self.root/'browser.lock',nonblocking=True)
@@ -57,7 +59,7 @@ class Browser:
             # Chromium credentials stay in its own 0700 profile. stderr is not
             # a diagnostic source: browser errors may include private URLs.
             self.process=subprocess.Popen([deps['node'],str(Path(__file__).with_name('xhs_browser_driver.cjs')),
-                deps['entry'],deps['browser'],str(profile)],stdin=subprocess.PIPE,stdout=subprocess.PIPE,
+                deps['entry'],deps['browser'],str(profile),mode],stdin=subprocess.PIPE,stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,env=env,start_new_session=True)
         except BaseException:
             self.close();raise

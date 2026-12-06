@@ -71,8 +71,8 @@ def descriptors():
 
 
 class XHSRouter:
-    def __init__(self,inner,platform=None):
-        self.inner=inner;self.xhs=platform or XHSPlatform();self._xhs_call=False
+    def __init__(self,inner,platform=None,*,registry=None):
+        self.inner=inner;self.xhs=platform or XHSPlatform(registry=registry);self._xhs_call=False
     def __getattr__(self,name):return getattr(self.inner,name)
     @property
     def _inline_probe_meta(self):return self.inner._inline_probe_meta

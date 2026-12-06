@@ -44,9 +44,11 @@ def fingerprint(value):
 
 
 class XHSPlatform:
-    def __init__(self,*,root=None,browser=None,browser_factory=None):
-        self.root=Path(root) if root is not None else registry_path().parent/'xhs-platform'
-        self.browser_factory=browser_factory or (lambda path: browser if browser is not None else Browser(path))
+    def __init__(self,*,root=None,registry=None,browser=None,browser_factory=None):
+        registry=Path(registry) if registry is not None else registry_path()
+        self.root=Path(root) if root is not None else registry.parent/'xhs-platform'
+        self.browser_factory=browser_factory or (
+            lambda path: browser if browser is not None else Browser(path,registry=registry))
         self.browsers={}
 
     def _prepare(self):

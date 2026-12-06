@@ -362,7 +362,7 @@ function wechatStatisticsMessage(reason){
    NOT_COVERED:'这段日期没有可用统计。',WECHAT_REJECTED:'微信拒绝了此项统计读取。'
  })[reason]||'统计暂时无法读取。';
 }
-function OAWechatAccountHome(tool,readAnalytics,readAudience,go,openPublished,bindContext,displayName,openLink){
+function OAWechatAccountHome(tool,readAnalytics,readAudience,go,openPublished,bindContext,displayName,openLink,readPanel){
  const get=id=>document.getElementById(id),ui=OAUI,make=tag=>document.createElement(tag);
  const section=get('wechatAccountHome'),stats=get('wxHomeMetrics');
  const operations=get('wxHomeOperations'),otherOperations=get('openAhoyAccountTools'),dock=document.querySelector('.wb-dock');
@@ -693,7 +693,7 @@ function OAWechatAccountHome(tool,readAnalytics,readAudience,go,openPublished,bi
    paint();
    const observe=async(action,requested)=>{
      try{
-       const reply=await tool('own.wechat.authorized_write',{action,connection_id:row.connection_id,...requested});
+       const reply=await readPanel(true,action,{connection_id:row.connection_id,...requested},isCurrent);
        const value=reply?.structuredContent;
        if(!reply?.isError&&value?.state==='OBSERVED'&&value.connection_id===row.connection_id&&
           value.grant_generation===grant.generation)return value;
@@ -804,7 +804,7 @@ function OAWechatAccountHome(tool,readAnalytics,readAudience,go,openPublished,bi
    if(!direct(row))return managedStatistics(row,isCurrent,dates,refresh);
    try{
      const result=await readAnalytics({connection_id:row.connection_id,days:HOME_DAYS,refresh,summary_only:true,
-       ...(row.binding_revision?{binding_revision:row.binding_revision}:{})});
+       ...(row.binding_revision?{binding_revision:row.binding_revision}:{})},isCurrent);
      if(!isCurrent())return;
      if(result?.connection_id!==row.connection_id||row.binding_revision&&result.binding_revision!==row.binding_revision||
         result.days!==HOME_DAYS||result.start!==dates[0]||result.end!==dates.at(-1)||
@@ -829,8 +829,8 @@ function OAWechatAccountHome(tool,readAnalytics,readAudience,go,openPublished,bi
    if(!managed&&!direct(row)){received('wxHomeRecentState','本号未获得已发表读取权限。');return;}
    received('wxHomeRecentState','正在读取近期发表…');
    try{
-     const reply=await tool(managed?'own.wechat.authorized_drafts':'own.wechat.content',
-       {action:'list_published',connection_id:row.connection_id,offset:0,...(managed?{}:{count:5})});
+     const request={connection_id:row.connection_id,offset:0};
+     const reply=await readPanel(managed,'list_published',{...request,...(managed?{}:{count:5})},isCurrent);
      if(!isCurrent())return;
      const value=reply?.structuredContent;
      if(managed&&(value?.state==='GRANT_CHANGED'||value?.state==='WORKSPACE_AUTH_REQUIRED'||
@@ -920,9 +920,9 @@ function OAWechatAccountHome(tool,readAnalytics,readAudience,go,openPublished,bi
    const dates=daily.filter(item=>item.send_page_count>0).map(item=>item.date);
    if(!dates.length)return;
    const generation=row.component_grant.generation;
-   const observe=async args=>{
+   const observe=async({action,...args})=>{
      try{
-       const reply=await tool('own.wechat.authorized_write',{connection_id:row.connection_id,...args});
+       const reply=await readPanel(true,action,{connection_id:row.connection_id,...args},isCurrent);
        const value=reply?.structuredContent;
        if(value?.state==='OBSERVED'&&
           (value.connection_id!==row.connection_id||value.grant_generation!==generation))return {state:'GRANT_CHANGED'};

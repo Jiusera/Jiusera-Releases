@@ -230,7 +230,8 @@ class PersonalStdioServer(OperatorStdioServer):
         self._last_tools_list_observation = {'state': 'NOT_OBSERVED_IN_THIS_SERVER'}
         self._management_resources = {}
         self._product_session = product_session
-        account_routers = XHSRouter(XPlatformRouter(DisplayNameRouter(SettingsRouter(router, settings_manager))))
+        account_routers = XHSRouter(XPlatformRouter(DisplayNameRouter(SettingsRouter(router, settings_manager))),
+                                   registry=router.registry)
         accounts = DouyinRouter(account_routers, router.registry)
         support=SupportRouter(TemplateRouter(ProjectContextRouter(UpdateRouter(accounts), registry=router.registry), registry=router.registry), registry=router.registry, instrument=False)
         from .video_director_protocol import DirectorRouter
@@ -268,6 +269,17 @@ class PersonalStdioServer(OperatorStdioServer):
         from .product_session import TOOL as PRODUCT_SESSION, read_or_act
         if name == PRODUCT_SESSION:
             value = read_or_act(self._product_session, arguments)
+            return {'content': [], 'structuredContent': value, 'isError': False}
+        if name == 'wce.ui.wechat.analytics' and ('managed_action' in arguments or 'direct_action' in arguments):
+            from .own_connection_tools import panel_analytics_specs, strict_validate
+            strict_validate(arguments, {'oneOf': panel_analytics_specs()})
+            direct = 'direct_action' in arguments
+            source = 'direct_action' if direct else 'managed_action'
+            action = arguments[source]
+            request = {key: value for key, value in arguments.items() if key != source}
+            tool = ('own.wechat.content' if direct else
+                    'own.wechat.authorized_drafts' if action == 'list_published' else 'own.wechat.authorized_write')
+            value = self.router.call(tool, dict(request, action=action))
             return {'content': [], 'structuredContent': value, 'isError': False}
         from . import wechat_codex_scope, wechat_production_target, wechat_daily_cards
         if name in (wechat_codex_scope.TOOL,wechat_production_target.TOOL) or name in wechat_daily_cards.TOOLS:
@@ -336,12 +348,16 @@ class PersonalStdioServer(OperatorStdioServer):
         try:
             with ProcessPoolExecutor(max_workers=1, mp_context=spawn) as home, \
                  ProcessPoolExecutor(max_workers=1, mp_context=spawn) as cover, \
-                 ProcessPoolExecutor(max_workers=1, mp_context=spawn) as release:
+                 ProcessPoolExecutor(max_workers=1, mp_context=spawn) as release, \
+                 ProcessPoolExecutor(max_workers=1, mp_context=spawn) as douyin, \
+                 ProcessPoolExecutor(max_workers=1, mp_context=spawn) as wechat_analytics:
                 self._independent_read_lock = threading.Lock()
                 self._independent_reads = {
                     'home': (home, {}, 4),
                     'cover': (cover, {}, 8),
                     'release': (release, {}, 1),
+                    'douyin': (douyin, {}, 4),
+                    'wechat_analytics': (wechat_analytics, {}, 4),
                 }
                 try:
                     super().serve(source, destination)
@@ -364,14 +380,7 @@ class PersonalStdioServer(OperatorStdioServer):
                 arguments = params.get('arguments', {})
                 name = params.get('name')
                 action = arguments.get('action')
-                lane = None
-                if name == 'wce.ui.updates.check' and not arguments:
-                    lane = 'release'
-                elif name == 'wce.ui.studio':
-                    if action in ('home_catalog', 'home_showcase', 'home_publications'):
-                        lane = 'home'
-                    elif action in ('home_publication_cover', 'home_asset_cover'):
-                        lane = 'cover'
+                lane = _read_lane(name, arguments)
                 slot = getattr(self, '_independent_reads', {}).get(lane)
                 if slot and type(params.get('_meta', {})) is dict and type(message.get('_meta',{})) is dict:
                     from .service import digest
@@ -563,13 +572,27 @@ class PersonalStdioServer(OperatorStdioServer):
         return reply
 
 
+def _read_lane(name, arguments):
+    if name == 'wce.ui.updates.check' and not arguments:
+        return 'release'
+    if name == 'wce.ui.studio':
+        if arguments.get('action') in ('home_catalog', 'home_showcase', 'home_publications'):
+            return 'home'
+        if arguments.get('action') in ('home_publication_cover', 'home_asset_cover'):
+            return 'cover'
+    if name == 'wce.ui.douyin.video' and arguments.get('operation') in (
+            'LIST', 'WORKS', 'WORK_METRICS', 'WORK_COMMENTS', 'WORK_REPLIES'):
+        return 'douyin'
+    if name == 'wce.ui.wechat.analytics':
+        return 'wechat_analytics'
+    return None
+
+
 def _independent_response(registry, message):
     # The trusted main server selects the input class. Validate it again before
     # dispatch and never let a general-purpose tool run in the read process.
     name = message['params']['name']
-    action = message['params'].get('arguments', {}).get('action')
-    if not (name == 'wce.ui.updates.check' or name == 'wce.ui.studio' and action in (
-            'home_catalog', 'home_showcase', 'home_publications', 'home_publication_cover', 'home_asset_cover')):
+    if _read_lane(name, message['params'].get('arguments', {})) is None:
         raise WCEError('INDEPENDENT_READ_REQUIRED')
     return _independent_server(registry).dispatch(message)
 

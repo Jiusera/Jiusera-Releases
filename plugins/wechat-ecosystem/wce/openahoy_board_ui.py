@@ -505,7 +505,7 @@ function OAAccountRail(root,toggle,ui,labels=['展开账号列表','收起账号
  });
  return {show,collapse:()=>setExpanded(false)};
 }
-function OAOpenAhoyBoard({ui,decorate,avatar,manage,reload,openLink,checkService,selectDouyin,handoff,wechatName,detect,douyinAction,refreshDouyin,douyinVideoAction,douyinShowcase,openCanvas,accountContext}){
+function OAOpenAhoyBoard({ui,decorate,avatar,manage,reload,openLink,checkService,selectDouyin,handoff,wechatName,detect,douyinAction,refreshDouyin,douyinVideoAction,douyinShowcase,openCanvas,openLunify,openAssets,accountContext}){
  const wechat='wechat_official_account',douyin='douyin';
  const workspaces={
    [wechat]:['nativeWorkspace','打开公众号配置','打开公众号账号 {0}'],
@@ -823,7 +823,7 @@ function OAOpenAhoyBoard({ui,decorate,avatar,manage,reload,openLink,checkService
    setDouyinPostTarget(douyinSettingsOpen&&!stale?row:null);
    for(const panel of [douyinIdentity,douyinCapabilities,douyinMcp,douyinSettingsBack])panel.hidden=!douyinSettingsOpen;
    douyinVideoDesk.node.hidden=douyinSettingsOpen;
-   if(!douyinSettingsOpen)douyinVideoDesk.show(stale?null:row,accounts);
+   if(!douyinSettingsOpen)douyinVideoDesk.show(stale?null:row);
    railName.setAttribute('aria-current',!douyinSelection&&!douyinSettingsOpen?'page':'false');
    ui.set(douyinProfileState,row?.presentation?.avatar&&accountLabel(row)?'已读回抖音公开资料':'待读取公开资料');
  }
@@ -1178,7 +1178,7 @@ function OAOpenAhoyBoard({ui,decorate,avatar,manage,reload,openLink,checkService
  }
  postButtons();
  const douyinVideoDesk=OADouyinVideoDesk({ui,action:douyinVideoAction,showcase:douyinShowcase,avatar,accountLabel,openLink,
-   choose:connection=>connection==='canvas'?openCanvas():chooseDouyin(connection),settings:showDouyinSettings});
+   openCanvas,openLunify,openAssets,settings:showDouyinSettings});
  const douyinSettingsBack=button('返回主页','go',()=>{douyinSettingsOpen=false;paintDouyin();});
  douyinSettingsBack.hidden=true;
  douyinMain.append(douyinVideoDesk.node,douyinSettingsBack,douyinIdentity,douyinPost,douyinCapabilities,douyinMcp);douyinPage.append(douyinRailRoot,douyinMain);
@@ -1227,7 +1227,7 @@ function OAOpenAhoyBoard({ui,decorate,avatar,manage,reload,openLink,checkService
    },
    waiting(){loading=false;paint();paintDouyin();},
    failed(){
-     const ids=new Set([...platforms.slice(0,3).map(([id])=>id),...data.directory.map(({id})=>id)]);
+     const ids=new Set([...Object.keys(workspaces),...data.directory.map(({id})=>id)]);
      data.reads=Object.fromEntries([...ids].map(id=>[id,{state:'FAILED',read_at:data.reads[id]?.read_at}]));
      loading=false;paint();paintDouyin();
    }

@@ -62,10 +62,33 @@ for _name in ('own.publications.current.prepare', 'own.publications.slots.discov
 
 
 def analytics_descriptor():
-    return {'name': ANALYTICS, 'inputSchema': deepcopy(SPECS[ANALYTICS]),
+    return {'name': ANALYTICS, 'inputSchema': {'oneOf': [
+                deepcopy(SPECS[ANALYTICS]), *panel_analytics_specs()]},
             'description': 'App-only read of statistics for the selected bound WeChat account.',
             'annotations': {'readOnlyHint': True, 'openWorldHint': True},
             '_meta': {'ui': {'visibility': ['app']}}}
+
+
+def panel_analytics_specs():
+    from .wechat_authorized_drafts import CONNECTION
+    from .wechat_managed_statistics import DAY
+
+    def action(source, name, required=None, optional=None):
+        fields = {'connection_id': CONNECTION, source: {'type': 'string', 'const': name}}
+        return schema(fields | (required or {}), optional)
+
+    offset = {'offset': {'type': 'integer', 'minimum': 0, 'maximum': 999999999}}
+    dates = {'begin_date': DAY, 'end_date': DAY}
+    return [
+        action('managed_action', 'list_published', optional=offset),
+        action('managed_action', 'readers_total'),
+        action('managed_action', 'capabilities'),
+        *(action('managed_action', name, dates)
+          for name in ('overview', 'article_account_summary', 'article_summary')),
+        action('direct_action', 'list_published', optional=offset | {
+            'count': {'type': 'integer', 'minimum': 1, 'maximum': 20}}),
+        action('direct_action', 'readers_total'),
+    ]
 
 
 def validate(name, args):

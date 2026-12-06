@@ -1,4 +1,25 @@
 """Douyin platform, account and local video review views."""
+
+
+def platform_art_script():
+    """Show packaged device previews and Jiusera artwork before any account RPC."""
+    import json
+
+    from .model_overview_ui import image_source
+
+    files = {
+        'open': 'studio-showcase/iphone-duo-open.png',
+        'folded': 'studio-showcase/iphone-duo-folded.png',
+        'horizontal': 'studio-showcase/thumb-video.jpg',
+        'vertical': 'studio-showcase/dy-vertical-poster.jpg',
+        'canvas': 'models/promo/motion-still.webp',
+        'music': 'studio/home-output-master-hero.webp',
+    }
+    return 'const dyPlatformArt=' + json.dumps({
+        key: image_source(path) for key, path in files.items()
+    }, separators=(',', ':')) + ';'
+
+
 STYLE = """
 .dy-videos{display:grid;gap:clamp(14px,2.2vw,27px);min-width:0;align-content:start}
 .dy-videos[hidden],.dy-videos [hidden]{display:none!important}
@@ -24,9 +45,6 @@ STYLE = """
 .dy-feature-copy span{width:fit-content}
 .dy-feature-play{display:flex;align-items:center;gap:7px;padding:7px 11px;color:#fff;background:#1119;border-radius:99px;font-size:12px}
 .dy-feature-play::before{content:'▶';color:#91e8e3}
-.dy-offer{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:2px}
-.dy-offer .dy-action{display:grid;gap:5px;justify-items:start;text-align:left;border-radius:15px;padding:13px 15px}
-.dy-offer small{color:var(--wb-muted);line-height:1.4;white-space:normal;min-width:0;overflow-wrap:anywhere}
 .dy-account-profile{display:flex;align-items:center;gap:12px;min-width:0}
 .dy-account-profile .avatar{width:49px;height:49px;flex:none}
 .dy-account-profile strong{font-size:clamp(18px,2.5vw,29px);overflow-wrap:anywhere;line-height:1.15}
@@ -54,14 +72,14 @@ STYLE = """
 .dy-file-input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
 .dy-chooser{display:grid;gap:8px;max-height:50vh;overflow:auto}
 @media(max-width:1020px){.dy-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:650px){.dy-review-layout{grid-template-columns:1fr}.dy-offer{grid-template-columns:1fr}
- .dy-offer .dy-action{grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:center}
+@media(max-width:650px){.dy-review-layout{grid-template-columns:1fr}
  .dy-videos button.dy-feature{aspect-ratio:1.4}.dy-feature::after{background:linear-gradient(0deg,#0c1319f0,transparent 77%)}
  .dy-feature img{object-position:58% 50%}.dy-head .dy-controls{justify-content:flex-start}
  .dy-kpi,.dy-grid{gap:8px}.dy-card strong{font-size:13px}}
 
-.dy-showcase{container-type:inline-size;padding-block-end:22px}
-.dy-phones{--phone-gap:clamp(12px,2vw,28px);--combined-width:2.111205;
+.dy-showcase{container-type:inline-size;display:grid;gap:clamp(17px,2vw,29px);min-width:0;padding-block-end:22px;
+ --phone-gap:clamp(12px,2vw,28px);--combined-width:2.111205}
+.dy-phone-pair{
  --phone-height:min(calc((100cqw - var(--phone-gap))/var(--combined-width)),calc(100dvh - 176px));
  display:grid;grid-template-columns:minmax(0,164.6fr) minmax(0,84.1fr);gap:var(--phone-gap);align-items:start;
  width:calc(var(--phone-height)*var(--combined-width) + var(--phone-gap));margin:auto}
@@ -73,27 +91,50 @@ STYLE = """
 .dy-frame-art{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2;object-fit:contain;
  filter:drop-shadow(0 7px 10px #08090c60)}
 .dy-phone-screen{position:absolute;inset:0;overflow:hidden;background:#09090a}
+.dy-physical-phone:not(.dy-photo-frame){border-radius:7% / 10%;overflow:hidden}
+.dy-phone-right .dy-physical-phone:not(.dy-photo-frame){border-radius:10% / 7%}
 .dy-phone-screen video{position:absolute;inset:0;height:100%;width:100%;min-width:0;min-height:0;display:block;object-fit:contain;background:#09090a}
+.dy-phone-message{position:absolute;inset:auto 12px 16%;display:grid;justify-items:center;pointer-events:none}
+.dy-phone-message span{padding:4px 9px;background:#111d;color:#fff;text-align:center;border-radius:9px;font-size:12px}
 .dy-photo-frame .dy-phone-screen{inset:2.9% 2.1% 2.9% 2%;border-radius:7% / 10%}
 .dy-phone-right .dy-photo-frame .dy-phone-screen{inset:2.9% 4.1% 3.35% 4.9%;border-radius:1% 13% 13% 1% / 1% 9% 9% 1%}
 .dy-phone-caption{display:flex;gap:8px;align-items:baseline;justify-content:space-between;line-height:1.35}
 .dy-phone-caption strong{font-size:clamp(14px,1.9vw,20px)}
 .dy-phone-caption span{font-size:12px;color:var(--wb-muted)}
 .dy-phone-caption .dy-action{min-height:35px;padding:5px 10px;white-space:nowrap}
-.dy-phone-left .dy-works{padding-block-start:7px}
-.dy-phone-left .dy-offer{gap:9px}
-.dy-phone-left .dy-offer .dy-action{white-space:normal;min-width:0}
-@media(max-width:699px){
- .dy-phones{width:100%;grid-template-columns:1fr;gap:18px}
- .dy-phone-right{grid-column:1;grid-row:1;justify-self:center;width:min(94%,300px,calc(38dvh - 29px))}
- .dy-phone-left{grid-column:1;grid-row:2;width:calc(100% + 14px)}
- .dy-phone-caption{align-items:center;gap:6px}.dy-phone-caption strong{display:block}
+.dy-service-ads{display:grid;gap:11px;min-width:0}
+.dy-service-ads h3{margin:0;font-size:15px;line-height:1.2}
+.dy-service-ad-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:11px}
+.dy-videos button.dy-service-ad{display:grid!important;grid-template-columns:clamp(65px,8vw,110px) minmax(0,1fr);align-items:center;justify-content:stretch;gap:13px;min-width:0;padding:9px!important;border:0;border-radius:15px;overflow:hidden;background:var(--wb-surface,transparent);color:inherit;box-shadow:var(--wb-raised,0 1px 5px #0002);font:inherit;text-align:left!important;cursor:pointer}
+.dy-service-ad:active{box-shadow:inset 0 2px 6px #0004}
+.dy-service-ad:focus-visible{outline:2px solid #3db9c6;outline-offset:2px}
+.dy-service-art{display:block;aspect-ratio:1.7;background:var(--wb-surface);border-radius:9px;overflow:hidden}
+.dy-service-art img{display:block;width:100%;height:100%;object-fit:cover}
+.dy-service-art.is-library{background:var(--jiu-asset-offline-art) center/contain no-repeat,var(--wb-surface)}
+.dy-service-ad-copy{display:grid;gap:3px;min-width:0}
+.dy-service-ad strong{font-size:14px;line-height:1.2;overflow-wrap:anywhere}
+.dy-service-ad small{color:var(--wb-muted);line-height:1.35;overflow-wrap:anywhere}
+@media(min-height:520px){
+ #wbDouyin:has(.dy-showcase){container-type:size}
+ .dy-showcase{box-sizing:border-box;block-size:100cqh;grid-template-rows:minmax(0,1fr) auto;padding-block-end:12px}
+ .dy-phones{container-type:size;min-height:0}
+ .dy-phone-pair{
+  /* The row already excludes the actual ad block and the workbench dock inset. */
+  --caption-space:clamp(50px,calc(190px - 11vw),86px);
+  --phone-height:min(calc((100cqw - var(--phone-gap))/var(--combined-width)),max(0px,calc(100cqh - var(--caption-space))))
+ }
+}
+@container (max-width:720px){
+ .dy-phone-caption{align-items:start;gap:6px}
+ .dy-phone-caption strong{display:block}
+ .dy-videos button.dy-service-ad{grid-template-columns:minmax(0,1fr);gap:6px;align-content:start}
+ .dy-service-art{width:min(94px,100%)}
 }
 """
 SCRIPT = r"""
-function OADouyinVideoDesk({ui,action,showcase,avatar,accountLabel,choose,settings,openLink}){
+function OADouyinVideoDesk({ui,action,showcase,avatar,accountLabel,settings,openLink,openCanvas,openLunify,openAssets}){
  const root=document.createElement('section');root.className='dy-videos';root.setAttribute('aria-label','抖音作品');
- let account=null,accounts=[],generation=0,previewUrl='',remoteFailed=false;
+ let account=null,generation=0,previewUrl='',remoteFailed=false;
  let list=null,busy=false;
  const showcaseUrls=[];
  const text=(tag,value,cls)=>{const n=document.createElement(tag);if(value)n.textContent=value;if(cls)n.className=cls;return n;};
@@ -110,15 +151,20 @@ function OADouyinVideoDesk({ui,action,showcase,avatar,accountLabel,choose,settin
    root.replaceChildren();
  }
  const accountKey=()=>account?.connection_id||'';
- const read=(operation,args={})=>action(operation,{connection_id:accountKey(),...args});
+ const read=(operation,args={})=>{
+   const stamp=generation;
+   const independent=['LIST','WORKS','WORK_METRICS','WORK_COMMENTS','WORK_REPLIES'].includes(operation);
+   return action(operation,{connection_id:accountKey(),...args},independent?()=>stamp===generation:undefined);
+ };
  const date=value=>Number.isSafeInteger(value)&&value>0?new Intl.DateTimeFormat('zh-CN',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Shanghai'}).format(value*1000):'';
  const dateRange=sample=>sample?.period_start&&sample?.period_end?sample.period_start+' 至 '+sample.period_end:'近30天';
  const localeNumber=value=>new Intl.NumberFormat('zh-CN').format(value);
 
- async function demoMedia(media_id,type){
+ async function demoMedia(media_id,type,stamp){
    const chunks=[];let offset=0,total=1,digest='';
    while(offset<total){
      const item=await showcase(media_id,offset);
+     if(stamp!==generation)return '';
      if(item.offset!==offset||item.next<=offset||item.mime!==type||item.media_id!==media_id||
         (digest&&item.sha256!==digest))throw Error('INVALID_SHOWCASE');
      total=item.total;digest=item.sha256;offset=item.next;
@@ -128,66 +174,58 @@ function OADouyinVideoDesk({ui,action,showcase,avatar,accountLabel,choose,settin
    const value=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer())),
      c=>c.toString(16).padStart(2,'0')).join('');
    if(blob.size!==total||value!==digest)throw Error('INVALID_SHOWCASE');
-   return URL.createObjectURL(blob);
- }
- async function preparePhone(video,poster,screen,stamp){
-   try{
-     const still=await demoMedia(poster,'image/jpeg');
-     if(stamp!==generation){URL.revokeObjectURL(still);return;}
-     showcaseUrls.push(still);screen.poster=still;
-   }catch(_){}
-   if(stamp!==generation)return;
-   try{
-     const buffer=await demoMedia(video,'video/mp4');
-     if(stamp!==generation){URL.revokeObjectURL(buffer);return;}
-     showcaseUrls.push(buffer);screen.src=buffer;
-   }catch(_){screen.setAttribute('aria-label','作品暂时无法播放');}
- }
- async function addPhonePhoto(frame,media,stamp){
-   try{
-     const photo=await demoMedia(media,'image/png');
-     if(stamp!==generation){URL.revokeObjectURL(photo);return;}
-     showcaseUrls.push(photo);
-     const matte=text('img',null,'dy-frame-art');matte.src=photo;matte.alt='';
-     await matte.decode();
-     if(stamp!==generation)return;
-     frame.append(matte);frame.classList.add('dy-photo-frame');
-   }catch(_){}
+   if(stamp!==generation)return '';
+   const url=URL.createObjectURL(blob);
+   showcaseUrls.push(url);
+   return url;
  }
  function makePhone({title,orientation,video,poster,photo},stamp){
    const section=text('section',null,'dy-phone-column dy-phone-'+(orientation==='横屏'?'left':'right'));
-   const frame=text('div',null,'dy-physical-phone'),opening=text('div',null,'dy-phone-screen'),screen=text('video');
-   screen.controls=true;screen.playsInline=true;screen.preload='metadata';screen.setAttribute('aria-label',title);
+   const frame=text('div',null,'dy-physical-phone dy-photo-frame'),opening=text('div',null,'dy-phone-screen'),screen=text('video');
+   const matte=text('img',null,'dy-frame-art');matte.src=dyPlatformArt[photo];matte.alt='';
+   screen.controls=true;screen.playsInline=true;screen.preload='metadata';screen.poster=dyPlatformArt[poster];
+   screen.setAttribute('aria-label',title);
    const caption=text('p',null,'dy-phone-caption');
    const details=text('div');details.append(text('strong',title),text('span',' · Jiusera '+orientation+'示范'));
+   const message=text('p',null,'dy-phone-message'),messageText=text('span','正在读取示范视频…');
+   message.append(messageText);
+   message.setAttribute('role','status');
    const play=make('播放',()=>{if(screen.paused)void screen.play().catch(()=>{});else screen.pause();});
    play.setAttribute('aria-label','播放 '+title);play.disabled=true;
-   screen.addEventListener('loadedmetadata',()=>{play.disabled=false;});
+   screen.addEventListener('loadedmetadata',()=>{play.disabled=false;message.hidden=true;});
+   const unavailable=()=>{play.disabled=true;message.hidden=false;
+     messageText.textContent='示范视频暂不可播放';};
+   screen.addEventListener('error',unavailable);
    const feedback=()=>{play.textContent=screen.paused?'播放':'暂停';
      play.setAttribute('aria-label',play.textContent+' '+title);};
    for(const event of ['play','pause','ended'])screen.addEventListener(event,feedback);
    caption.append(details,play);
-   opening.append(screen);frame.append(opening);section.append(frame,caption);
-   void preparePhone(video,poster,screen,stamp);
-   void addPhonePhoto(frame,photo,stamp);
+   opening.append(screen,message);frame.append(opening,matte);section.append(frame,caption);
+   void demoMedia(video,'video/mp4',stamp).then(url=>{if(url)screen.src=url;})
+     .catch(()=>{if(stamp===generation)unavailable();});
    return section;
  }
  function platform(){
    clear();
    const stamp=generation,platform=text('div',null,'dy-showcase'),phones=text('div',null,'dy-phones');
-   const left=makePhone({title:'龟爷爷夜间电台',orientation:'横屏',photo:'dy-iphone-duo-open',video:'clip-v1',poster:'thumb-video'},stamp);
-   const right=makePhone({title:'把复杂信息讲清楚',orientation:'竖屏',photo:'dy-iphone-duo-folded',video:'dy-vertical',poster:'dy-vertical-poster'},stamp);
-   const offer=text('section',null,'dy-works');offer.append(text('h3','Jiusera 可提供'));
-   const items=text('div',null,'dy-offer');
-   const showAccounts=()=>document.querySelector('#obDouyinPage .oa-account-rail-toggle:not([hidden])')?.click();
-   for(const [title,detail,run] of [
-     ['视频画布','制作与登记成片',()=>choose('canvas')],
-     ['作品审看','审核本号待发视频',()=>accounts.length===1?choose(accounts[0].connection_id):showAccounts()||document.querySelector('#douyinAccountList button')?.focus()],
-     ['官方投稿','在抖音 App 确认',()=>settings()]
-   ]){
-     const button=make('',run);button.append(text('strong',title),text('small',detail));items.append(button);
+   const pair=text('div',null,'dy-phone-pair');
+   const left=makePhone({title:'龟爷爷夜间电台',orientation:'横屏',photo:'open',video:'clip-v1',poster:'horizontal'},stamp);
+   const right=makePhone({title:'把复杂信息讲清楚',orientation:'竖屏',photo:'folded',video:'dy-vertical',poster:'vertical'},stamp);
+   const ads=text('section',null,'dy-service-ads');ads.append(text('h3','Jiusera 服务'));
+   const items=text('div',null,'dy-service-ad-grid');
+   const adMedia=[
+     ['canvas','画布成片','分镜、制作与登记成片',openCanvas],
+     ['music','L-unify 音乐','制作歌曲与视频配乐',openLunify],
+     ['library','创作资产','查看人物、图片与视频',openAssets],
+   ];
+   for(const [media,title,detail,run] of adMedia){
+     const button=make('',run);button.className='dy-service-ad';
+     const art=text('span',null,'dy-service-art'),copy=text('span',null,'dy-service-ad-copy');
+     if(media==='library')art.classList.add('is-library');
+     else{const image=text('img');image.alt='';image.src=dyPlatformArt[media];art.append(image);}
+     copy.append(text('strong',title),text('small',detail));button.append(art,copy);items.append(button);
    }
-   offer.append(items);left.append(offer);phones.append(left,right);platform.append(phones);
+   ads.append(items);pair.append(left,right);phones.append(pair);platform.append(phones,ads);
    root.append(platform);
  }
  function audienceMetrics(sample){
@@ -612,13 +650,13 @@ function OADouyinVideoDesk({ui,action,showcase,avatar,accountLabel,choose,settin
  }
  return {
    node:root,
-   show(next,rows){
+   show(next){
      const changed=(next?.connection_id||'')!==accountKey();
-     accounts=rows;account=next;
+     account=next;
      if(changed){list=null;remoteFailed=false;}
      if(changed||!root.firstChild){if(account)showAccount();else platform();}
    },
-   hide(){clear();account=null;accounts=[];list=null;},
+   hide(){clear();account=null;list=null;},
  };
 }
 """

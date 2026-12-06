@@ -336,7 +336,9 @@ SCRIPT = r'''
  }
  function discardLateRead(group='install-status'){
    const id=lateReads.get(group);
-   if(id!==undefined)pending.delete(id);
+   if(pending.get(id)?.late){
+     const previous=pending.get(id);pending.delete(id);previous.reject(Error('VIEW_CLOSED'));
+   }
    lateReads.delete(group);
  }
  function rpc(method,params,timeout=35000,onProgress,onLateResult,group='install-status'){return new Promise((resolve,reject)=>{
@@ -344,14 +346,14 @@ SCRIPT = r'''
    if(onLateResult)discardLateRead(group);
    const id=++counter,timer=setTimeout(()=>{
      pending.delete(id);
-     if(onLateResult){
+     if(onLateResult&&lateReads.get(group)===id){
        // Retain only the current expired read per independent UI surface.
-       lateReads.set(group,id);
-       pending.set(id,{resolve:onLateResult,reject:error=>onLateResult(undefined,error),group});
+       pending.set(id,{resolve:onLateResult,reject:error=>onLateResult(undefined,error),group,late:true});
      }
      reject(new Error('HOST_TIMEOUT'));
    },timeout);
-   pending.set(id,{resolve,reject,timer,onProgress});
+   if(onLateResult)lateReads.set(group,id);
+   pending.set(id,{resolve,reject,timer,onProgress,group:onLateResult?group:undefined});
    if(onProgress)params={...params,_meta:{...params._meta,progressToken:id}};
    bridge.postMessage({jsonrpc:'2.0',id,method,params},'*');
  });}
@@ -399,6 +401,24 @@ SCRIPT = r'''
    return rpc('tools/call',{name,arguments:args},imageGeneration?240000:credits?70000:analyticsRead?55000:35000,imageGeneration?onProgress:undefined,onLateResult,lateGroup);
  }
  function content(result){if(result?.isError||!result?.structuredContent)throw new Error('MANAGEMENT_READ_FAILED');return result.structuredContent;}
+ async function readPanelTool(name,args,current,group){
+   while(!closed&&current()){
+     const result=await new Promise((resolve,reject)=>{
+       const late=(reply,error)=>error?reject(error):resolve(reply);
+       tool(name,args,undefined,late,group).then(resolve,error=>{
+         if(error.message!=='HOST_TIMEOUT'||!current())reject(error);
+       });
+     });
+     if(!current())break;
+     if(result.structuredContent?.state!=='READ_DEFERRED')return result;
+     await new Promise(resolve=>setTimeout(resolve,750));
+   }
+   throw Error('VIEW_CLOSED');
+ }
+ function readWechatPanel(managed,action,args,current,surface){
+   const source=managed?'managed_action':'direct_action';
+   return readPanelTool('wce.ui.wechat.analytics',{...args,[source]:action},current,surface+':'+action);
+ }
  OAWritingRules(async args=>{
    const result=await tool('wce.ui.writing.rules',args);
    if(result?.isError)throw Error(result.structuredContent?.error);
@@ -792,8 +812,9 @@ SCRIPT = r'''
      slot.reason='WECHAT_READ_UNAVAILABLE';
      try{
        if(managed&&grant?.state!=='ACTIVE'){slot.reason='GRANT_CHANGED';return current();}
-       const reply=await tool(managed?'own.wechat.authorized_write':'own.wechat.content',
-         {action:'readers_total',connection_id:row.connection_id});
+       const reply=await readWechatPanel(managed,'readers_total',{connection_id:row.connection_id},
+         ()=>rows.some(candidate=>candidate.platform_id===wechatPlatform&&sameBinding(candidate,row)),
+         'wechat-audience:'+row.connection_id);
        const observed=reply?.structuredContent;
        if(reply?.isError||observed?.state!=='OBSERVED'||observed?.source!=='WECHAT_FOLLOWER_TOTAL'||
          managed&&(observed.connection_id!==row.connection_id||observed.grant_generation!==grant.generation)){
@@ -1037,10 +1058,12 @@ SCRIPT = r'''
  const articleReader=OAWechatArticles(tool,openXLink,()=>setWechatPage('home'),()=>setWechatPage('profile'),cardContext.bind);
  const wechatHome=OAWechatAccountHome(tool,readAnalytics,readWechatAudience,setWechatPage,(id,index,managed)=>{
    setWechatPage('articles');void articleReader.openPublished(id,index,managed);
- },cardContext.bind,name,openXLink);
+ },cardContext.bind,name,openXLink,(managed,action,args,current)=>readWechatPanel(
+   managed,action,args,current,'wechat-home'));
  const accountDesk=OAWechatAccountDesk(tool,openXLink,setWechatPage);
  const openWechatOverview=()=>{wechatRail.collapse();return openView(wechatPlatform,{user:true,focus:true});};
- const wechatOverview=OAWechatOverview(tool,name,async(row,page,article)=>{
+ const wechatOverview=OAWechatOverview((managed,args,current)=>readWechatPanel(
+   managed,'list_published',args,current,'wechat-overview:'+args.connection_id),name,async(row,page,article)=>{
    if(!isWechat()||wechatConnection||!rows.some(item=>key(item)===key(row)&&item.binding_revision===row.binding_revision&&
       item.component_grant?.generation===row.component_grant?.generation&&item.component_grant?.state===row.component_grant?.state))return;
    const committed=await openView(wechatPlatform,{user:true,connection:row.connection_id,page});
@@ -2733,13 +2756,31 @@ SCRIPT = r'''
      return items;
    });
  }
+ const douyinFilmReads=new Map();
+ async function douyinShowcase(media_id,offset){
+   const args={action:'showcase_blob',media_id,offset};
+   const key=media_id+':'+offset;
+   if(!douyinFilmReads.has(key)){
+     const read=new Promise((resolve,reject)=>{
+       const late=(reply,error)=>error?reject(error):resolve(reply);
+       tool('wce.ui.video.director.media',args,undefined,late,'douyin-film:'+media_id)
+         .then(resolve,error=>{if(error.message!=='HOST_TIMEOUT')reject(error);});
+     }).then(content).finally(()=>douyinFilmReads.delete(key));
+     douyinFilmReads.set(key,read);
+   }
+   return douyinFilmReads.get(key);
+ }
  const openAhoyBoard=OAOpenAhoyBoard({
    ui:OAUI,wechatName:name,decorate:(node,id,label,presentation)=>OAPlatformBranding.decorate(node,id,label,OAUI,presentation),
    avatar,manage:manageBoardAccount,detect:openCapabilities,reload:refreshWechatWorkspace,openLink:openXLink,
    accountContext:boardAccountContext,
    openCanvas:()=>openView('jiusera-canvas',{user:true,focus:true}),
-   douyinVideoAction:async(operation,args)=>content(await tool('wce.ui.douyin.video',{operation,...args})),
-   douyinShowcase:async(media_id,offset)=>content(await tool('wce.ui.video.director.media',{action:'showcase_blob',media_id,offset})),
+   openLunify:()=>openView('l-unify-home',{user:true,focus:true}),
+   openAssets:()=>enterStudio('assets',{user:true,focus:true}),
+   douyinVideoAction:async(operation,args,current)=>content(await (current?
+     readPanelTool('wce.ui.douyin.video',{operation,...args},current,'douyin:'+operation):
+     tool('wce.ui.douyin.video',{operation,...args}))),
+   douyinShowcase,
    refreshDouyin:()=>refresh({afterWrite:true}),
    douyinAction:async(operation,args)=>content(await tool('wce.ui.douyin.action',{operation,...args})),
    checkService:async service=>content(await tool('wce.ui.openahoy.mcp.check',{service})),
@@ -2893,11 +2934,12 @@ SCRIPT = r'''
    const epoch=++networkSettingsEpoch;
    const panel=$('openAhoyNetwork'),mode=$('openAhoyNetworkMode'),save=$('openAhoyNetworkSave');
    const status=$('openAhoyNetworkStatus');
-   panel.hidden=![wechatPlatform,douyinPlatform].includes(id);
+   panel.hidden=![wechatPlatform,douyinPlatform,xhsPlatform].includes(id);
    if(panel.hidden)return;
    OAUI.set($('openAhoyNetworkScope'),id===wechatPlatform?
      '用于插件请求公众号受管服务。微信官方扫码网页仍走浏览器；插件原有的腾讯直连接口继续直连。':
-     '用于插件请求抖音受管服务和检测官方 MCP 入口。抖音扫码网页及宿主自身的 MCP 连接由宿主管理。');
+     id===douyinPlatform?'用于插件请求抖音受管服务和检测官方 MCP 入口。抖音扫码网页及宿主自身的 MCP 连接由宿主管理。':
+     '用于插件打开的小红书专用浏览器，不影响其他浏览器。改动在下次打开专用浏览器时生效。');
    let saved='';
    mode.onchange=()=>{save.disabled=mode.disabled||mode.value===saved;};
    async function readOrSave(requested){
@@ -2910,7 +2952,7 @@ SCRIPT = r'''
          throw Error('PLATFORM_NETWORK_NOT_CONFIRMED');
        if(!current())return;
        mode.value=saved=reply.mode;
-       OAUI.set(status,requested?'已保存，下次接口请求生效。':'');
+       OAUI.set(status,requested?(id===xhsPlatform?'已保存，下次打开专用浏览器时生效。':'已保存，下次接口请求生效。'):'');
      }catch(_){
        if(!current())return;
        mode.value=saved;
@@ -2969,8 +3011,9 @@ SCRIPT = r'''
    if(!button||accountDock.hidden||button.parentElement.hidden)return;
    accountDockActions[button.dataset.accountDockAction]?.();
  };
- async function readAnalytics(args){
-   const result=await tool('wce.ui.wechat.analytics',args);
+ async function readAnalytics(args,current=()=>!closed){
+   const result=await readPanelTool('wce.ui.wechat.analytics',args,current,
+     args.summary_only?'wechat-home:direct':'wechat-performance:'+args.connection_id);
    if(result?.isError){
      const code=result.structuredContent?.error||result.content?.[0]?.text;
      throw new Error(typeof code==='string'&&/^[A-Z0-9_]{1,96}$/.test(code)?code:'WECHAT_ANALYTICS_UNAVAILABLE');
@@ -3948,7 +3991,7 @@ def resource():
     from .workflow_guide_ui import STYLE as guide_style, SCRIPT as guide_script
     from .workbench_ui import STYLE as workbench_style, SCRIPT as workbench_script, relief_style, trend_resource
     from .openahoy_board_ui import STYLE as openahoy_board_style, SCRIPT as openahoy_board_script
-    from .douyin_video_desk_ui import STYLE as douyin_style, SCRIPT as douyin_script
+    from .douyin_video_desk_ui import STYLE as douyin_style, SCRIPT as douyin_script, platform_art_script
     from .studio_ui import resource as studio_resource
     from .writing_workflow_ui import SCRIPT as writing_rules_script
     from .own_wechat_management import settings_html, settings_script
@@ -3983,7 +4026,7 @@ def resource():
     from .video_ark_management_ui import STYLE as ark_assets_style, SCRIPT as ark_assets_script
     from .model_overview_ui import image_source
     offline_disk = image_source('management/asset-disk-offline.webp')
-    assets_style += f'\n#directorAssetKinds{{--jiu-asset-offline-art:url("{offline_disk}");}}' + ark_assets_style
+    assets_style += f'\n:root{{--jiu-asset-offline-art:url("{offline_disk}");}}' + ark_assets_style
     from .source_library_ui import STYLE as sources_style, SCRIPT as sources_script
     from .video_frame_player import STYLE as frame_style, SCRIPT as frame_script
     from .x_relations_ui import STYLE as relations_style, SCRIPT as relations_script
@@ -4004,7 +4047,7 @@ def resource():
         + mark_chrome(native_page_body(LOGO, settings_html(templates=True) + x_html + xhs_html + project_html, x_home_html=x_home_html, capability_html=capability_html))
         + '<style>' + wechat_desk_style + relations_style + wechat_content_style + wechat_operator_style + wechat_home_style + wechat_recovery_style + pressure_style + result_style + '</style>'
         + '<style id="jiusera-select-style">' + capability_style + select_style + '</style>'
-        + '<script>' + pressure_script + WORKSPACE_THEME + locale_script() + platform_branding_script() + wechat_recovery_script + settings_script(compact=True) + credential_seal_script + wechat_articles_script + wechat_home_script + wechat_overview_script + wechat_operator_script + wechat_desk_script + video_script + frame_script + provider_script + vidmuse_script + audio_script + stats_script + monitor_script + canvas_script + review_script + director_script + character_turntable_script + characters_script + assets_script + ark_assets_script + sources_script + relations_script + x_operations_script + x_collections_script + x_script + xhs_script + schedule_script + operating_script + project_script + interaction_script + guide_script + trend_resource('js') + workbench_script + douyin_script + openahoy_board_script + writing_rules_script + card_motion_script + studio_resource('js') + model_layout_script + capability_script + profile_script + result_script + SCRIPT + '</script></body></html>')
+        + '<script>' + pressure_script + WORKSPACE_THEME + locale_script() + platform_branding_script() + wechat_recovery_script + settings_script(compact=True) + credential_seal_script + wechat_articles_script + wechat_home_script + wechat_overview_script + wechat_operator_script + wechat_desk_script + video_script + frame_script + provider_script + vidmuse_script + audio_script + stats_script + monitor_script + canvas_script + review_script + director_script + character_turntable_script + characters_script + assets_script + ark_assets_script + sources_script + relations_script + x_operations_script + x_collections_script + x_script + xhs_script + schedule_script + operating_script + project_script + interaction_script + guide_script + trend_resource('js') + workbench_script + platform_art_script() + douyin_script + openahoy_board_script + writing_rules_script + card_motion_script + studio_resource('js') + model_layout_script + capability_script + profile_script + result_script + SCRIPT + '</script></body></html>')
     return {'contents': [{'uri': RESOURCE, 'mimeType': MIME, 'text': html,
         '_meta': {'ui': {'csp': {'connectDomains': [], 'resourceDomains': ['https://pbs.twimg.com', 'https://wx.qlogo.cn', 'https://thirdwx.qlogo.cn', 'https://mmbiz.qpic.cn', 'https://mmbiz.qlogo.cn', 'https://cdn1.suno.ai',
                                                                  'https://cdn2.suno.ai', 'https://suno-data-uploads.s3.amazonaws.com', 'https://acemusic.ai'], 'frameDomains': []}},

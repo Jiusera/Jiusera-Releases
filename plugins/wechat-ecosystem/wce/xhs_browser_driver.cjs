@@ -344,7 +344,8 @@ class Adapter {
 module.exports={Adapter,idFrom};
 if(require.main===module) void (async()=>{
   process.umask(0o077);
-  const [entry,browser,profile]=process.argv.slice(2);
+  const [entry,browser,profile,mode]=process.argv.slice(2);
+  if(!['DIRECT','SYSTEM'].includes(mode))fail('XHS_INVALID_REQUEST');
   let context=null,adapter=null;
   const rl=readline.createInterface({input:process.stdin,crlfDelay:Infinity});
   let activeRequestId=null;
@@ -362,7 +363,14 @@ if(require.main===module) void (async()=>{
       activeRequestId=a.request_id;
       try{
         if(a.op==='CLOSE'){await close();emit({result:{state:'CLOSED'}});return;}
-        if(!context){const {chromium}=require(entry);context=await chromium.launchPersistentContext(profile,{executablePath:browser,headless:false});context.setDefaultTimeout(15000);adapter=new Adapter(context);}
+        if(!context){
+          const {chromium}=require(entry);
+          // Affect only the Chromium process that owns this private profile.
+          // SYSTEM leaves Chromium's normal platform proxy discovery intact.
+          const args=mode==='DIRECT'?['--no-proxy-server']:[];
+          context=await chromium.launchPersistentContext(profile,{executablePath:browser,headless:false,args});
+          context.setDefaultTimeout(15000);adapter=new Adapter(context);
+        }
         let result;
         if(a.op==='BEGIN')result=await adapter.begin();
         else if(a.op==='POLL')result=await adapter.identity();
