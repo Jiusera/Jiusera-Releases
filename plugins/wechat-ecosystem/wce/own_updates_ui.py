@@ -78,6 +78,7 @@ UPDATE_HTML = """
  <div><dt>最新稳定版</dt><dd class="oa-update-latest"></dd></div>
 </dl>
 <p class="oa-update-status" role="status">正在连接更新检查…</p>
+<p class="oa-update-checked" hidden></p>
 <details class="oa-update-history" hidden><summary>更新历史</summary><span></span></details>
 """
 
@@ -105,7 +106,7 @@ window.OASoftwareUpdates={mount(rpc,installed,discardLateRead){
  const slot=document.getElementById('softwareUpdateSlot');if(!slot)throw new Error('UPDATE_VIEW_UNAVAILABLE');slot.append(box);ui.scan?.(box);
  const node=suffix=>box.querySelector('.oa-update-'+suffix);
  const status=node('status'),checkButton=node('check');
- const stable=node('latest'),installedRow=node('installed-row');
+ const stable=node('latest'),checked=node('checked'),installedRow=node('installed-row');
  const home=document.getElementById('wbHomeUpdate'),homeStatus=document.getElementById('wbHomeUpdateStatus');
  const face=home?.querySelector('.wb-update-face');
  const feedback=document.createElement('section');feedback.id='wbUpdateFeedback';feedback.hidden=true;
@@ -126,7 +127,7 @@ window.OASoftwareUpdates={mount(rpc,installed,discardLateRead){
  let ready=false,closed=false,checking=false,starting=false,reading=false,latest=null,job='STATUS_UNAVAILABLE',pollTimer;
  let discoveryRead=0;
  let pendingRequest=null,canOpenLinks=false,blurred=false,lastCheckAt=null,lastStable=null,automatic=false;
- let jobHelp=false,readJob=false,stableCheckedAt=0,percent=null,manualCheck=false;
+ let jobHelp=false,readJob=false,stableCheckedAt=0,verifiedHere=false,percent=null,manualCheck=false;
  let feedbackAction=null,jobMessage=null,checkMessage=null,verifiedRepository=repository,statusRead=0;
  const officialAddress=/^(Jiusera|OpenAhoy)\/(Jiusera|OpenAhoy)-Releases$/i;
  try{
@@ -167,9 +168,12 @@ window.OASoftwareUpdates={mount(rpc,installed,discardLateRead){
   home?.setAttribute('aria-expanded',String(open));
   if(focus)(open?(operation.hidden||operation.disabled?close:operation):home)?.focus();
  }
+ function hasFreshUpdate(){
+  return Boolean(latest)&&verifiedHere&&Date.now()-stableCheckedAt<recheckAfter;
+ }
  function canStart(){
   return ready&&!closed&&!checking&&!reading&&!starting&&!active.has(job)&&
-   !terminal.has(job)&&!pendingRequest&&Boolean(latest);
+   !terminal.has(job)&&!pendingRequest&&hasFreshUpdate();
  }
  function buttons(){
   checkButton.disabled=!ready||closed||checking;
@@ -184,9 +188,9 @@ window.OASoftwareUpdates={mount(rpc,installed,discardLateRead){
   }else if(checking&&(manualCheck||issueStates.has(job))){
    state='checking';label=ui.message('正在检查…');
   }else if(issueStates.has(job)||box.dataset.discovery==='CHECK_UNAVAILABLE'){
-   state='error';label=ui.message('检查失败');action=latest?'retry':'check';
+   state='error';label=ui.message('检查失败');action=hasFreshUpdate()?'retry':'check';
    if(issueStates.has(job))label=ui.message('升级未完成。');
-  }else if(latest){
+  }else if(hasFreshUpdate()){
    state='available';label=ui.message('有更新');
   }
   const visible=ready&&!closed&&state!=='current';
@@ -254,22 +258,44 @@ window.OASoftwareUpdates={mount(rpc,installed,discardLateRead){
   INVALID_TAG_RESPONSE:'版本标签响应不完整',GIT_UNAVAILABLE:'本机 Git 不可用',GIT_FAILED:'Git 更新查询失败',
   CARRIER_LIMIT:'更新响应过大',INVALID_VERSION:'已安装版本信息无效',PROCESS_TIMEOUT:'本机更新查询超时',
   RELEASE_CHANNEL_UNAVAILABLE:'暂时无法读取公开稳定发行',
+  RELEASE_IDENTITY_MISMATCH:'更新源仓库身份未通过核验',
+  RELEASE_HTTP_TRANSIENT:'发行源暂时无法响应',
+  RELEASE_RATE_LIMITED:'发行源暂时限制查询频率',
+  NON_SUCCESS_HTTP:'发行源返回错误',
   RELEASE_CHANNEL_INVALID:'公开稳定发行的文件信息未通过校验',
   RELEASE_CHANNEL_CHANGED:'公开发行与版本标签正在同步，请稍后检查',
   LOCAL_PROCESS_ERROR:'本机更新进程不可用',UNAVAILABLE:'更新查询暂不可用'
  };
- function checkUnavailable(code){
+ const phases=new Set(['SOURCE_CHECK','RELEASE_READ','TAG_READ','MANIFEST_READ','RATE_LIMIT_WAIT']);
+ const timeText=stamp=>new Date(stamp).toLocaleString();
+ function showChecked(fresh){
+  checked.hidden=!stableCheckedAt;
+  if(stableCheckedAt)ui.set(checked,fresh?'本次已核实 · {0}':'上次核实 · {0} · 本次未核实',timeText(stableCheckedAt));
+ }
+ function checkUnavailable(diagnostic){
   latest=null;
+  const code=diagnostic?.code;
   const known=typeof code==='string'&&Object.hasOwn(checkErrors,code);
   if(lastStable)ui.set(stable,'{0}（上次查到）',lastStable);
   else ui.set(stable,'暂不可获取');
   box.dataset.discovery='CHECK_UNAVAILABLE';
   checkMessage=ui.message(known?checkErrors[code]:'暂时无法检查更新，请稍后重试。');
-  ui.set(status,'检查失败');
-  detail(checkDetail,known?code:'UPDATE_CHECK_FAILED');
+  showChecked(false);
+  const retryAt=diagnostic?.retry_at;
+  if(Number.isSafeInteger(retryAt)&&retryAt>Date.now()/1000&&retryAt<=8640000000000)
+   ui.set(status,'本次未核实，可在 {0} 后重试',timeText(retryAt*1000));
+  else ui.set(status,known?checkErrors[code]:'检查失败');
+  const phase=phases.has(diagnostic?.phase)?diagnostic.phase:null;
+  const http=Number.isInteger(diagnostic?.http_status)&&diagnostic.http_status>=100&&diagnostic.http_status<=599
+   ? 'HTTP '+diagnostic.http_status : '';
+  detail(checkDetail,[phase,known?code:'UPDATE_CHECK_FAILED',http].filter(Boolean).join(' · '));
  }
  function showDiscovery(value){
+  const receiptTime=Number.isSafeInteger(value.checked_at)&&value.checked_at>0&&value.checked_at<=Math.ceil(Date.now()/1000)
+   ? value.checked_at*1000 : Date.now();
+  stableCheckedAt=receiptTime;verifiedHere=true;
   checkMessage=null;lastStable=value.latest_version;ui.raw(stable,lastStable);detail(checkDetail,null);
+  showChecked(true);
   latest=value.state==='UPDATE_AVAILABLE'?value:null;
   if(typeof value.verified_repository==='string'&&officialAddress.test(value.verified_repository)){
     verifiedRepository=value.verified_repository;
@@ -284,18 +310,17 @@ window.OASoftwareUpdates={mount(rpc,installed,discardLateRead){
   else ui.set(status,value.state==='UP_TO_DATE'?'当前已是最新版本':'当前运行的是较新的开发版本。');
  }
  function restoreDiscovery(raw){
-  if(!raw||checking||closed)return false;
+  if(!raw||checking||closed||verifiedHere)return false;
   try{
    const {checkedAt,value}=JSON.parse(raw),age=Date.now()-checkedAt;
-   if(!Number.isSafeInteger(checkedAt)||age<0||age>=recheckAfter||checkedAt<=stableCheckedAt||
-      !valid(value)||value.state==='CHECK_UNAVAILABLE'||(lastStable&&compare(value.latest_version,lastStable)<0))return false;
-   stableCheckedAt=lastCheckAt=checkedAt;
-   showDiscovery(value);buttons();
+   if(!Number.isSafeInteger(checkedAt)||age<0||checkedAt<=stableCheckedAt||
+      !valid(value)||value.state==='CHECK_UNAVAILABLE')return false;
+   stableCheckedAt=checkedAt;lastStable=value.latest_version;
+   ui.set(stable,'{0}（上次查到）',lastStable);showChecked(false);buttons();
    return true;
   }catch(_){return false;}
  }
  function cacheDiscovery(value){
-  stableCheckedAt=Date.now();
   const {state,latest_version,tag,advertised_revision}=value;
   const snapshot={state,latest_version,tag,advertised_revision,repository,installed_version:installed};
   try{localStorage.setItem(discoveryKey,JSON.stringify({checkedAt:stableCheckedAt,value:snapshot}));}catch(_){}
@@ -305,21 +330,21 @@ window.OASoftwareUpdates={mount(rpc,installed,discardLateRead){
  }
  async function check(showOnDock=false){
   if(!ready||closed||checking)return;
-  const sequence=++discoveryRead, knownAt=stableCheckedAt;
+  const sequence=++discoveryRead;
   checking=true;manualCheck=showOnDock;lastCheckAt=Date.now();latest=null;
   box.dataset.discovery='CHECKING';
-  ui.set(status,'正在检查稳定版本…');buttons();
-  function accept(reply,late=false){
-   if(closed||sequence!==discoveryRead||late&&stableCheckedAt!==knownAt)return;
+  if(lastStable)ui.set(stable,'{0}（上次查到）',lastStable);
+  showChecked(false);ui.set(status,'正在检查稳定版本…');buttons();
+  function accept(reply){
+   if(closed||sequence!==discoveryRead)return;
    const value=reply?.structuredContent;
    if(reply?.isError||!valid(value)){checkUnavailable();buttons();return;}
-   if(value.state==='CHECK_UNAVAILABLE'){checkUnavailable(value.diagnostic?.code);buttons();return;}
-   if(lastStable&&compare(value.latest_version,lastStable)<0){if(!late)checkUnavailable('RELEASE_CHANNEL_CHANGED');return;}
+   if(value.state==='CHECK_UNAVAILABLE'){checkUnavailable(value.diagnostic);buttons();return;}
    showDiscovery(value);cacheDiscovery(value);buttons();
   }
   try{
    accept(await rpc('tools/call',{name:'wce.ui.updates.check',arguments:{}},35000,undefined,
-      reply=>accept(reply,true),'update-discovery'));
+      accept,'update-discovery'));
   }catch(error){
    if(!closed&&error.message==='HOST_TIMEOUT'){
     box.dataset.discovery='CHECKING_LATE';ui.set(status,'仍在等待稳定版本结果…');

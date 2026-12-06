@@ -1806,7 +1806,9 @@ SCRIPT = r'''
    const list=$('xHomePendingRows');
    list.replaceChildren();
    const states={REJECTED:'X 已明确拒绝',RESULT_UNKNOWN:'结果未知，只查原任务',RUNNING:'正在制作',
-     UNKNOWN:'定时结果未知，只查原任务',FAILED:'定时未完成'};
+     UNKNOWN:'定时结果未知，只查原任务',FAILED:'定时未完成',
+     MEDIA_RESULT_UNKNOWN:'上传待核 · 帖子未提交',MEDIA_PROCESSING:'X 正在处理素材',
+     MEDIA_UPLOADING:'可继续原素材上传',MEDIA_EXPIRED:'原媒体已过期'};
    for(const attempt of attempts){
      const title=states[attempt.state];
      if(!title||!/^[A-Za-z0-9_-]{1,128}$/.test(attempt.attempt_id||''))continue;
@@ -1816,7 +1818,8 @@ SCRIPT = r'''
      button.title=attempt.attempt_id;
      button.disabled=row.state!=='BOUND_IDLE';
      button.onclick=event=>{if(event.isTrusted)xHomeOpenOriginal(row,{connection_id:row.connection_id,
-       post_attempt_id:attempt.attempt_id,upload_attempt_id:attempt.upload_attempt_id});};
+       post_attempt_id:attempt.attempt_id,upload_attempt_id:attempt.upload_attempt_id,
+       upload_attempt_ids:attempt.upload_attempt_ids});};
      item.append(button);
      const detail=document.createElement('small');
      OAUI.raw(detail,xHomeTime(attempt.recorded_at));

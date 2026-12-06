@@ -51,6 +51,7 @@ X_STREAM_PATHS = frozenset(('/2/tweets/search/stream','/2/tweets/sample/stream',
 
 
 X_RESPONSE_ERROR_KINDS = frozenset({'TIMEOUT', 'TRANSPORT_ERROR', 'RESPONSE_DECODE_ERROR'})
+MEDIA_SEND_BLOCK = 64 * 1024
 READ_PROBLEMS = {
     'not-authorized-for-resource': 'X_READ_PERMISSION_DENIED',
     'client-forbidden': 'X_READ_PERMISSION_DENIED',
@@ -178,9 +179,21 @@ class XHTTP:
         elif body is not None:
             raw = (urlencode(body) if form else json.dumps(body, ensure_ascii=False)).encode()
             headers['Content-Type'] = 'application/x-www-form-urlencoded' if form else 'application/json'
+        media_request = path.startswith('/2/media/upload')
+        media_body = media_request and method == 'POST' and raw is not None and (
+            path == '/2/media/upload' or multipart is not None)
+        if media_body:
+            # HTTPConnection sends each iterable block separately. Preserve
+            # the original fixed-length entity and let successful socket
+            # writes advance it instead of timing one sendall for the body.
+            headers['Content-Length'] = str(len(raw))
+            view = memoryview(raw)
+            raw = (view[offset:offset+MEDIA_SEND_BLOCK]
+                   for offset in range(0, len(view), MEDIA_SEND_BLOCK))
         refreshing = path == '/2/oauth2/token' and form and isinstance(body, dict) and body.get('grant_type') == 'refresh_token'
         try:
-            with self.opener.open(Request(url, raw, headers, method=method), timeout=30) as response:
+            with self.opener.open(Request(url, raw, headers, method=method),
+                                  timeout=None if media_request else 30) as response:
                 response_raw=response.read()
                 value = {} if not response_raw and path.endswith('/append') else json.loads(response_raw)
             if type(value) is not dict or (value.get('errors') and not (collection_write or article_write or user_post_read or relation_list or operations_read)):

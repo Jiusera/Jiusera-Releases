@@ -8,7 +8,8 @@ from .own_connection_registry import MembershipProofError
 from .prepared_contracts import strict_validate
 from .tools import schema
 from .support_feedback import Support
-from .support_diagnostics import RESULTS, CODES, PRESERVATION_FIELDS, OPERATION_PHASES, UPDATE_CACHE_CODES
+from .support_diagnostics import (RESULTS, CODES, PRESERVATION_FIELDS, OPERATION_PHASES,
+                                  UPDATE_CACHE_CODES, UPDATE_DISCOVERY_STAGES)
 from .openai_gif_api import TRANSPORT_PHASES as GIF_TRANSPORT_PHASES
 from .video_relay import (RELAY_MODEL, RESULT_DIAGNOSTIC_CODES, SUBMIT_DIAGNOSTIC_CODES, TRANSPORT_PHASES,
                           safe_download_details)
@@ -88,6 +89,7 @@ class SupportRouter:
         effect='NONE' if name in getattr(self,'readonly_tools',()) and not catalog_refresh else 'POSSIBLE'
         kind=None;details={}
         start=time.monotonic();state='RETURNED';code=None;site=None;http_status=None;wechat_code=None
+        log_module, log_stage = 'mcp', 'TOOL_CALL'
         try:
             original=invoke()
             value=original.get('structuredContent') if protocol_result and type(original)is dict else original
@@ -98,10 +100,15 @@ class SupportRouter:
                     effect = 'NONE'
                 if type(value.get('state'))is str and value['state']in RESULTS:state=value['state']
                 diagnostic=value.get('diagnostic')
+                if name == 'wce.ui.updates.check' and diagnostic is None:
+                    diagnostic = value.get('retry_diagnostic')
                 if type(diagnostic)is dict:
                     candidate=diagnostic.get('code')or diagnostic.get('reason')
                     if type(candidate)is str and candidate in CODES:code=candidate
                     http_status=diagnostic.get('http_status');wechat_code=diagnostic.get('wechat_code')
+                    phase = diagnostic.get('phase')
+                    if name == 'wce.ui.updates.check' and type(phase) is str and phase in UPDATE_DISCOVERY_STAGES:
+                        log_module, log_stage = 'updates', phase
             if type(value)is dict:
                 transport_phase=None
                 relay_response=None
@@ -196,7 +203,7 @@ class SupportRouter:
             if code=='X_HTTP_402':
                 http_status=402
             try:
-                self.support.logs.emit('mcp','TOOL_CALL',state,
+                self.support.logs.emit(log_module,log_stage,state,
                     tool=name if name in self.tool_names else None,code=code,
                     elapsed_ms=min(3600000,int((time.monotonic()-start)*1000)),site=site,http_status=http_status,wechat_code=wechat_code,error_kind=kind,possible_side_effect=effect,**details)
             except Exception:

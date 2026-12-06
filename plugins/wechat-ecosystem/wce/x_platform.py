@@ -652,6 +652,8 @@ class XPlatform:
                         'receipt_revision':revision}
             attempts=[]
             items=self._home_post_items(snapshot,{cid:account},attempts)
+            from .x_production import local_media_attempts
+            attempts.extend(local_media_attempts(self,cid,snapshot,account))
             feed=self._bound_home_feed(cid,binding_revision)
             profile={k:v for k,v in account['profile'].items() if k in ('id','name','username','profile_image_url','followers_count','read_at')}
             return {'state':'OBSERVED','connection_id':cid,'binding_revision':binding_revision,
@@ -958,6 +960,8 @@ class XPlatform:
                 return old
             if kind == 'upload':
                 self.require_upload_publication(cid, attempt_id, publication_media)
+                from .x_media import require_no_unknown_copy
+                require_no_unknown_copy(self,cid,attempt_id,content['sha256'])
             else:
                 self.require_publication_intent(cid, attempt_id, production_post)
                 if re.fullmatch(r'x-scheduled-[a-f0-9]{32}-post', attempt_id):
@@ -967,8 +971,13 @@ class XPlatform:
                        'state': 'RESULT_UNKNOWN', 'created_at': self.clock(), 'input': content,
                        'application_scope': state['connections'][cid]['credential_scope']}
             atomic_write(path, receipt, maximum=None)
-            with x_spending.request(self.api, 'media' if kind == 'upload' else 'post'):
-                return self._send_receipt(path, receipt, send, token)
+            if kind != 'upload':
+                with x_spending.request(self.api, 'post'):
+                    return self._send_receipt(path, receipt, send, token)
+        # This upload attempt is already reserved. Remote socket I/O must
+        # not hold the account registry lock or prevent reading its receipt.
+        with x_spending.request(self.api, 'media'):
+            return self._send_receipt(path, receipt, send, token)
 
     @staticmethod
     def _send_receipt(path, receipt, send, token, *, result_state=None):
@@ -1272,6 +1281,17 @@ class XPlatform:
 
     def status(self, cid, kind, attempt_id, *, readback=False, poll_media=False, binding_revision=None,
                publication_media=False):
+        if kind=='upload' and poll_media:
+            with locked(self.root / 'connection.lock'):
+                snapshot=self._load()
+                account=self._connection(cid,snapshot,binding_revision=binding_revision,local=True)
+                self._native_attempt_owner(snapshot,cid,kind,attempt_id)
+                _,receipt=self._receipt(cid,kind,attempt_id)
+                binding_revision=self._binding_revision(account)
+            if receipt and receipt.get('media_protocol')=='X_V2_CHUNKED':
+                from .x_media import poll_original
+                return poll_original(self,cid,attempt_id,binding_revision=binding_revision,
+                                     publication_media=publication_media)
         if cid not in self._load()['connections']:
             raise WCEError('X_CONNECTION_NOT_FOUND')
         with locked(self.root / 'connection.lock'):
@@ -1283,9 +1303,6 @@ class XPlatform:
             path, receipt = self._receipt(cid, kind, attempt_id)
             if receipt is None:
                 return {'state': 'NOT_FOUND', 'attempt_id': attempt_id, 'connection_id': cid}
-            if kind=='upload' and poll_media and receipt.get('media_protocol')=='X_V2_CHUNKED':
-                from .x_media import poll
-                return poll(self,cid,path,receipt,publication_media=publication_media)
             if kind != 'post' or not readback or receipt['state'] == 'REJECTED':
                 return receipt
             native = binding_revision is not None

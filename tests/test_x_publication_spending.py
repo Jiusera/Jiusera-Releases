@@ -250,6 +250,7 @@ class TestPublicationSpending(TestCase):
                      media=[{'path':str(self.image)}])
         self.assertEqual(done['state'],'MATCHED',done)
         self.assertEqual(len(self.opener.calls),3)
+
         self.assertTrue(all(r[3]=='Bearer fixture-123' for r in self.opener.calls))
         self.error('x.posts.create','X_ORIGINAL_ACCOUNT_MISMATCH',connection_id=B,
                    attempt_id=done['post_attempt_id'],text='Original topic')
@@ -265,6 +266,187 @@ class TestPublicationSpending(TestCase):
         self.change(B,True)
         self.assertTrue(self.ui('PUBLICATION_SPENDING',connection_id=B,binding_revision=self.rev[B])['enabled'])
         self.assertFalse(self.ui('PUBLICATION_SPENDING',connection_id=A,binding_revision=self.rev[A])['enabled'])
+
+    def test_media_unknown_keeps_exact_original_and_admits_independent_draft(self):
+        for parent in ('0.7.136','0.7.138','candidate'):
+            with self.subTest(parent=parent):
+                text='Original workshop '+parent
+                self.image.write_bytes(b'\x89PNG\r\n\x1a\n'+parent.encode())
+                args={'connection_id':A,'action':'start','text':text,'media':[{'path':str(self.image)}]}
+                self.opener.queue('POST','/2/media/upload',TimeoutError())
+                old=self.ok('own.x.production',**args)
+                original=old['production_id']
+                self.assertEqual((old['state'],old['stage'],old['post_submission']),
+                                 ('RESULT_UNKNOWN','media','NOT_SUBMITTED'))
+                self.assertEqual(old['uploads'][0]['recovery'],'NO_VERIFIABLE_MEDIA_ID')
+                receipt=self.x._attempt_path(A,'upload',old['uploads'][0]['attempt_id'])
+                original_bytes=receipt.read_bytes()
+                if parent!='candidate':
+                    from wce.own_account_metadata import read_metadata
+                    path=self.x.root/('production-request-'+fingerprint(original)+'.json')
+                    intent=read_metadata(path)
+                    self.assertNotIn('reuse_uploads',intent)
+                    atomic_write(path,intent)
+                    atomic_write(self.x.root/('production-current-'+fingerprint(A)+'.json'),{'production_id':original})
+                count=len(self.opener.calls)
+                self.x=XPlatform(root=self.x.root,api=self.api,keychain=self.keychain,clock=lambda:NOW)
+                self.make_server()
+                for action in ('status','verify'):
+                    checked=self.ok('own.x.production',connection_id=A,action=action,production_id=original)
+                    self.assertEqual(checked['state'],'NOT_SUBMITTED')
+                    self.assertEqual(checked['uploads'][0]['state'],'RESULT_UNKNOWN')
+                self.assertEqual(self.ok('own.x.production',**args)['state'],'RESULT_UNKNOWN')
+                self.assertEqual(self.ok('own.x.production',**(args|{'text':text+' copy'}))['state'],
+                                 'ORIGINAL_REQUEST_PENDING')
+                saved=self.ok('own.x.production',connection_id=A,action='publish',post_attempt_id='moved-'+parent.replace('.',''),
+                              upload_attempt_id='moved-media-'+parent.replace('.',''),text=text,
+                              media=args['media'],prior_submission='NOT_SUBMITTED')
+                self.assertEqual(saved['error'],'X_ORIGINAL_MEDIA_RESULT_UNKNOWN')
+                replacement=self.root/('new-'+parent+'.png')
+                replacement.write_bytes(b'\x89PNG\r\n\x1a\n'+b'independent'+parent.encode())
+                self.assertEqual(len(self.opener.calls),count)
+                # A distinct authorized edition can use the same copy.
+                self.queue_post(text,media=True)
+                fresh=self.ok('own.x.production',**(args|{'media':[{'path':str(replacement)}]}))
+                self.assertEqual(fresh['state'],'MATCHED',fresh)
+                self.assertNotEqual(fresh['production_id'],original)
+                self.assertEqual(len(self.opener.calls),count+3)
+                self.assertEqual(receipt.read_bytes(),original_bytes)
+                home=self.ui('HOME_LOCAL_POSTS',connection_id=A,binding_revision=self.rev[A])
+                self.assertIn(old['post_attempt_id'],[row['attempt_id'] for row in home['attempts']])
+                cross=self.ok('own.x.production',connection_id=B,action='status',production_id=original)
+                self.assertEqual(cross['error'],'X_ORIGINAL_ACCOUNT_MISMATCH')
+        self.change(B,True)
+        self.opener.queue('POST','/2/media/upload',TimeoutError())
+        other=self.ok('own.x.production',connection_id=B,action='start',text='Distinct account',
+                      media=[{'path':str(self.image)}])
+        self.assertEqual(other['state'],'RESULT_UNKNOWN')
+        self.assertEqual(self.opener.calls[-1][3],'Bearer fixture-456')
+
+    def test_concurrent_retries_and_unknown_post_keep_old_gate(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from wce.x_production import execute
+        args={'connection_id':A,'action':'start','text':'Concurrent workshop','media':[{'path':str(self.image)}]}
+        self.opener.queue('POST','/2/media/upload',TimeoutError())
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            rows=list(pool.map(lambda _:execute(self.x,self.x.schedules,**args),range(2)))
+        self.assertEqual([row['state'] for row in rows],['RESULT_UNKNOWN']*2)
+        self.assertEqual(rows[0]['production_id'],rows[1]['production_id'])
+        self.assertEqual(len(self.opener.calls),1)
+        self.opener.queue('POST','/2/tweets',OSError('response closed'))
+        launched=self.ok('own.x.production',connection_id=A,action='start',text='Independently authorized plain post')
+        self.assertEqual((launched['state'],launched['stage']),('RESULT_UNKNOWN','post'))
+        left=self.ok('own.x.production',connection_id=A,action='start',text='Another article')
+        self.assertEqual((left['state'],left['stage'],left['production_id']),
+                         ('ORIGINAL_REQUEST_PENDING','post',launched['production_id']))
+        self.assertEqual(self.ok('own.x.production',connection_id=A,action='start',
+                                 text='Independently authorized plain post')['state'],'RESULT_UNKNOWN')
+        self.assertEqual([item[:2] for item in self.opener.calls],
+                         [('POST','/2/media/upload'),('POST','/2/tweets')])
+
+    def test_old_partial_group_allows_text_and_confirmed_media_reuse(self):
+        sources=[self.image]
+        for name in ('unknown','not-sent'):
+            path=self.root/(name+'.png')
+            path.write_bytes(b'\x89PNG\r\n\x1a\n'+name.encode())
+            sources.append(path)
+        self.opener.queue('POST','/2/media/upload',
+                          {'data':{'id':'888','media_key':'3_888','expires_after_secs':900}})
+        self.opener.queue('POST','/2/media/upload',OSError('returned response lost'))
+        original=self.ok('own.x.production',connection_id=A,action='start',text='Old three-attachment article',
+                         media=[{'path':str(path)} for path in sources])
+        self.assertEqual([row['state'] for row in original['uploads']],['SUCCEEDED','RESULT_UNKNOWN'])
+        atomic_write(self.x.root/('production-current-'+fingerprint(A)+'.json'),
+                     {'production_id':original['production_id']})
+        pending_path=self.x._attempt_path(A,'upload',original['uploads'][1]['attempt_id'])
+        original_bytes=pending_path.read_bytes()
+        text='Independently chosen text-only item'
+        self.queue_post(text)
+        plain=self.ok('own.x.production',connection_id=A,action='start',text=text)
+        self.assertEqual(plain['state'],'MATCHED',plain)
+        confirmed=original['uploads'][0]['attempt_id']
+        refused=self.ok('own.x.production',connection_id=A,action='start',text='Unconfirmed reuse',
+                        media=[{'attempt_id':original['uploads'][1]['attempt_id']}])
+        self.assertEqual(refused['error'],'X_ORIGINAL_MEDIA_UNAVAILABLE')
+        switched=self.ok('own.x.production',connection_id=B,action='start',text='Wrong owner',
+                         media=[{'attempt_id':confirmed}])
+        self.assertEqual(switched['error'],'X_ORIGINAL_ACCOUNT_MISMATCH')
+        text='Another edition with only the confirmed photo'
+        self.opener.queue('POST','/2/tweets',{'data':{'id':'90002'}})
+        self.opener.queue('GET','/2/tweets/90002',{'data':{'id':'90002','author_id':'123','text':text,
+                          'attachments':{'media_keys':['3_888']}},
+                          'includes':{'media':[{'media_key':'3_888','type':'photo','url':'https://pbs.twimg.com/media/fixture.jpg'}]}})
+        linked=self.ok('own.x.production',connection_id=A,action='start',text=text,media=[{'attempt_id':confirmed}])
+        self.assertEqual(linked['state'],'MATCHED',linked)
+        self.assertEqual(pending_path.read_bytes(),original_bytes)
+        self.assertEqual([r[1] for r in self.opener.calls],
+                         ['/2/media/upload','/2/media/upload','/2/tweets','/2/tweets/90001',
+                          '/2/tweets','/2/tweets/90002'])
+
+    def test_scheduled_original_resumes_confirmed_bytes_from_private_capture(self):
+        from wce import x_media
+        source=self.root/'captured.gif'
+        from base64 import b64decode
+        source.write_bytes(b64decode('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=='))
+        request='x-scheduled-'+'4'*32
+        schedule={'last_run':{'run_id':request,'state':'RUNNING','post_attempt_id':request+'-post',
+                              'upload_attempt_id':request+'-media','automation_id':'old-task'},
+                  'tasks':[{'id':'old-task','status':'ACTIVE'}],
+                  'observed':{'binding_marker':self.x.automation_binding(A)}}
+        args={'connection_id':A,'action':'publish','production_id':request,'text':'Confirmed segment'}
+        self.queue_post(args['text'],media=True,chunked=True)
+        class WorkerStopped(BaseException):
+            pass
+        save=x_media.save
+        def save_then_stop(path,row):
+            save(path,row)
+            if row['state']=='UPLOADING' and row.get('confirmed_bytes'):
+                raise WorkerStopped()
+            return row
+        with patch.object(self.x.schedules,'read',return_value=schedule):
+            with patch.object(x_media,'save',save_then_stop), self.assertRaises(WorkerStopped):
+                self.ok('own.x.production',**args,media=[{'path':str(source)}])
+            outcome=self.ok('own.x.production',connection_id=A,action='status',production_id=request)
+            self.assertEqual((outcome['uploads'][0]['state'],outcome['uploads'][0]['confirmed_bytes']),
+                             ('UPLOADING',source.stat().st_size))
+            source.unlink()
+            result=self.ok('own.x.production',**args)
+        self.assertEqual(result['state'],'MATCHED',result)
+        self.assertEqual([r[1] for r in self.opener.calls],
+            ['/2/media/upload/initialize','/2/media/upload/888/append','/2/media/upload/888/finalize',
+             '/2/tweets','/2/tweets/90001'])
+
+    def test_known_media_finalize_is_verified_without_a_repeat_or_post(self):
+        from base64 import b64decode
+        image=self.root/'finalize.gif'
+        image.write_bytes(b64decode('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=='))
+        for suffix,expected in [('append','SEGMENT_UNCONFIRMED'),('finalize','VERIFY_ORIGINAL_MEDIA')]:
+            with self.subTest(phase=suffix):
+                path=self.root/(suffix+'.gif')
+                path.write_bytes(image.read_bytes()+suffix.encode())
+                self.opener.queue('POST','/2/media/upload/initialize',
+                                  {'data':{'id':'888','media_key':'3_888','expires_after_secs':900}})
+                if suffix=='finalize':
+                    self.opener.queue('POST','/2/media/upload/888/append',{})
+                self.opener.queue('POST','/2/media/upload/888/'+suffix,TimeoutError())
+                result=self.ok('own.x.production',connection_id=A,action='publish',text='Media '+suffix,
+                               post_attempt_id='original-'+suffix,upload_attempt_id='original-media-'+suffix,
+                               media=[{'path':str(path)}],prior_submission='NOT_SUBMITTED')
+                self.assertEqual(result['uploads'][0]['recovery'],expected)
+                before=len(self.opener.calls)
+                if suffix=='finalize':
+                    self.opener.queue('GET','/2/media/upload',{'data':{'id':'888','processing_info':{'state':'succeeded'}}})
+                verified=self.ok('own.x.production',connection_id=A,action='verify',
+                                 post_attempt_id=result['post_attempt_id'],upload_attempt_id=result['uploads'][0]['attempt_id'])
+                self.assertEqual(verified['state'],'NOT_SUBMITTED')
+                tail=self.opener.calls[before:]
+                if suffix=='finalize':
+                    self.assertEqual([r[:2] for r in tail],[('GET','/2/media/upload')])
+                    self.assertEqual(tail[0][2],{'media_id':['888'],'command':['STATUS']})
+                    self.assertEqual(verified['uploads'][0]['state'],'SUCCEEDED')
+                else:
+                    self.assertEqual(tail,[])
+
     def test_reporting_local_history_and_missing_vs_zero(self):
         self.local_receipt(A,'original-a','post',{'text':'Earlier post'},{'post_id':'101'})
         self.local_receipt(A,'reply-a','reply',{'text':'Reply by A'},{'post_id':'202'})

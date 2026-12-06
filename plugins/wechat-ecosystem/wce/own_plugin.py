@@ -232,6 +232,7 @@ class PersonalStdioServer(OperatorStdioServer):
         self._product_session = product_session
         account_routers = XHSRouter(XPlatformRouter(DisplayNameRouter(SettingsRouter(router, settings_manager))),
                                    registry=router.registry)
+        self._production_platform = account_routers.x
         accounts = DouyinRouter(account_routers, router.registry)
         support=SupportRouter(TemplateRouter(ProjectContextRouter(UpdateRouter(accounts), registry=router.registry), registry=router.registry), registry=router.registry, instrument=False)
         from .video_director_protocol import DirectorRouter
@@ -345,6 +346,8 @@ class PersonalStdioServer(OperatorStdioServer):
         # by comparing the process FD table. Preserve that proof, and keep
         # release discovery and artwork off the request path as well.
         spawn = get_context('spawn')
+        self._production_lock = threading.Lock()
+        self._production_active = set()
         try:
             with ProcessPoolExecutor(max_workers=1, mp_context=spawn) as home, \
                  ProcessPoolExecutor(max_workers=1, mp_context=spawn) as cover, \
@@ -388,6 +391,15 @@ class PersonalStdioServer(OperatorStdioServer):
                     # host context. Stable release discovery has no user scope.
                     key = digest(params if lane != 'release' else [name, arguments])
                     return self._read_independently(message, send, key, *slot)
+                if (_is_x_media_operation(name,arguments) and hasattr(self,'_production_active')
+                        and type(params.get('_meta',{})) is dict and type(message.get('_meta',{})) is dict):
+                    cid=arguments.get('connection_id')
+                    try:
+                        known=type(cid) is str and cid in self._production_platform._load()['connections']
+                    except (WCEError,OSError):
+                        known=False  # The normal dispatcher returns the specific local error.
+                    if known:
+                        return self._start_x_independently(message,send,cid)
             if (type(params) is dict and params.get('name') in ('own.writing.ark','image.ark.canvas')
                     and type(params.get('_meta')) is dict and type(message.get('id')) in (int,str)):
                 token=params['_meta'].get('progressToken')
@@ -410,6 +422,32 @@ class PersonalStdioServer(OperatorStdioServer):
                     return {'jsonrpc': '2.0', 'id': message['id'], 'result': result}
                 return None
         return super().handle_frame(message, send)
+
+    def _start_x_independently(self,message,send,cid):
+        with self._production_lock:
+            if cid in self._production_active:
+                row={'state':'ORIGINAL_OPERATION_IN_PROGRESS','connection_id':cid}
+                return {'jsonrpc':'2.0','id':message['id'],'result':{
+                    'structuredContent':row,'content':[{'type':'text','text':json.dumps(row)}],'isError':False}}
+            self._production_active.add(cid)
+
+        def run():
+            try:
+                try:
+                    reply=_x_publication_response(self._wechat_registry,message)
+                except Exception:
+                    reply={'jsonrpc':'2.0','id':message['id'],
+                           'error':{'code':-32603,'message':'Original operation result unavailable'}}
+                if reply is not None:
+                    send(reply)
+            except (OSError, ValueError):
+                pass  # The private original receipt survives a lost host.
+            finally:
+                with self._production_lock:
+                    self._production_active.discard(cid)
+
+        threading.Thread(target=run,daemon=True).start()
+        return None
 
     def _read_independently(self, message, send, key, executor, accepted, capacity):
         request_id = message['id']
@@ -586,6 +624,30 @@ def _read_lane(name, arguments):
     if name == 'wce.ui.wechat.analytics':
         return 'wechat_analytics'
     return None
+
+
+def _is_x_media_operation(name,arguments):
+    return ((name=='own.x.production' and arguments.get('action') in ('start','publish','verify'))
+            or name=='x.media.upload'
+            or (name=='x.attempt.status' and arguments.get('kind')=='upload'
+                and arguments.get('poll_media') is True))
+
+
+def _x_publication_response(registry,message):
+    from .own_connection_tools import ConnectionRouter
+    # A private dispatcher per in-flight account keeps tool context and
+    # mutable router state isolated from the primary stdio request loop.
+    launcher=Path(__file__).resolve().parents[1]/'scripts/wce_connection.py'
+    worker=PersonalStdioServer(ConnectionRouter(registry=registry,launcher=launcher))
+    worker.initialized=worker.ready=True
+    try:
+        return worker.dispatch(message)
+    finally:
+        worker._character_form.close()
+        try:
+            worker.router.live.close()
+        finally:
+            worker._close_services()
 
 
 def _independent_response(registry, message):

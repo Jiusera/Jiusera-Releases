@@ -1,4 +1,5 @@
 """Continue one authorized X production occurrence with its original receipts."""
+from contextlib import nullcontext
 from datetime import datetime, timezone
 from hashlib import sha256
 import re
@@ -9,8 +10,9 @@ from .contracts import WCEError
 from . import x_spending
 from .own_account_metadata import read_metadata
 from .own_connection_policy import atomic_write, locked
+from .x_api import identifier
 from .x_discovery import post_page_read, references
-from .x_media import gif_category, media_type, source_bytes
+from .x_media import gif_category, media_type, recovery, resume, source_bytes
 from .x_platform import fingerprint, require
 
 TOOL = 'own.x.production'
@@ -164,7 +166,10 @@ def _receipt(x, cid, kind, attempt, binding, **options):
 
 def _safe(row):
     public = {key:row[key] for key in ('attempt_id','state','phase','error','readback_state',
-                                    'native_readback','check_after_secs','next_check_at') if key in row}
+                                    'native_readback','check_after_secs','next_check_at','confirmed_bytes',
+                                    'error_kind','query_error','query_error_kind') if key in row}
+    if row.get('kind') == 'upload' and (step := recovery(row)):
+        public['recovery'] = step
     if row.get('result',{}).get('post_id'):
         public['post_id'] = row['result']['post_id']
     if row.get('readback_state')=='MATCHED' and row.get('native_readback')=='MATCHED' and row.get('url'):
@@ -180,6 +185,104 @@ def _file_digest(source):
     except OSError:
         raise WCEError('X_ORIGINAL_MEDIA_UNAVAILABLE') from None
     return digest.hexdigest()
+
+
+def _confirmed_media(x,cid,snapshot,account,key):
+    x._native_attempt_owner(snapshot,cid,'upload',key)
+    row=x._receipt(cid,'upload',key)[1]
+    require(row and row['state']=='SUCCEEDED'
+            and x._receipt_scope(snapshot,cid,row)==account['credential_scope'],
+            'X_ORIGINAL_MEDIA_UNAVAILABLE')
+    data=row.get('result',{})
+    require(data.get('expires_at',0)>x.clock() and data.get('media_id') and data.get('media_key')
+            and re.fullmatch(r'[a-f0-9]{64}',row.get('input',{}).get('sha256','')),
+            'X_ORIGINAL_MEDIA_UNAVAILABLE')
+    identifier(data['media_id'])
+    return row
+
+
+def _reuse_media(x,cid,binding,key,source,digest):
+    with locked(x.root/'connection.lock'):
+        snapshot=x._load()
+        account=x._connection(cid,snapshot,binding_revision=binding)
+        x_spending.require_enabled(x,account)
+        row=_confirmed_media(x,cid,snapshot,account,source)
+        require(row['input']['sha256']==digest,'X_ATTEMPT_CONFLICT')
+        x._native_attempt_owner(snapshot,cid,'upload',key)
+        path,stored=x._receipt(cid,'upload',key)
+        if stored is not None:
+            return stored
+        alias={name:row[name] for name in ('connection_id','kind','state','input','result')}
+        if 'media_category' in row:
+            alias['media_category']=row['media_category']
+        alias.update(attempt_id=key,reused_upload_attempt_id=source,application_scope=account['credential_scope'],
+                     created_at=x.clock(),fingerprint=fingerprint(row['input']))
+        atomic_write(path,alias,maximum=None)
+        return alias
+
+
+def local_media_attempts(x,cid,snapshot,account):
+    current=read_metadata(x.root/('production-current-'+fingerprint(cid)+'.json'))
+    if not current:
+        return []
+    items=[]
+    for request in dict.fromkeys([current['production_id'],*current.get('isolated_media',[])]):
+        if not re.fullmatch(REQUEST_PATTERN,request):
+            continue
+        intent=read_metadata(x.root/('production-request-'+fingerprint(request)+'.json'))
+        if (not intent or intent.get('connection_id')!=cid
+                or intent.get('binding_revision')!=x._binding_revision(account)):
+            continue
+        post_key=request+'-post'
+        if x._receipt(cid,'post',post_key)[1]:
+            continue
+        rows=[row for key in _keys(request) if (row:=x._receipt(cid,'upload',key)[1])
+              and x._receipt_scope(snapshot,cid,row)==account['credential_scope']]
+        pending=[row for row in rows if row['state'] in ('RESULT_UNKNOWN','PROCESSING','UPLOADING','EXPIRED')]
+        if pending:
+            row=pending[-1]
+            items.append({'state':'MEDIA_'+row['state'],'attempt_id':post_key,
+                          'upload_attempt_ids':[record['attempt_id'] for record in rows],
+                          'recorded_at':row['created_at']})
+    return items
+
+
+def _pending_original(x,cid,account,request,new_uploads):
+    path=x.root/('production-request-'+fingerprint(request)+'.json')
+    binding=x._binding_revision(account)
+    with locked(path.with_suffix('.lock')), locked(x.root/'connection.lock'):
+        snapshot=x._load()
+        x._connection(cid,snapshot,binding_revision=binding,local=True)
+        x._native_attempt_owner(snapshot,cid,'post',request+'-post')
+        if post := x._receipt(cid,'post',request+'-post')[1]:
+            if post['state'] in ('SUCCEEDED','REJECTED'):
+                return None
+            return {'stage':'post','post_submission':post['state']}
+        intent=read_metadata(path)
+        uploads=[]
+        for key in _keys(request):
+            x._native_attempt_owner(snapshot,cid,'upload',key)
+            if media := x._receipt(cid,'upload',key)[1]:
+                uploads.append(media)
+        if (not isinstance(intent,dict) or intent.get('connection_id')!=cid
+                or intent.get('binding_revision')!=binding
+                or not re.fullmatch(r'[a-f0-9]{64}',intent.get('fingerprint',''))
+                or not uploads
+                or any(x._receipt_scope(snapshot,cid,row)!=account['credential_scope']
+                       or not re.fullmatch(r'[a-f0-9]{64}',row.get('input',{}).get('sha256',''))
+                       for row in uploads)):
+            return {'stage':'media','recovery':'CHECK_ORIGINAL_RECEIPT'}
+        result={'stage':'media','post_submission':'NOT_SUBMITTED','uploads':[_safe(row) for row in uploads]}
+        blocked=[row for row in uploads if row['state']!='SUCCEEDED']
+        if (not blocked or any(row['state']!='RESULT_UNKNOWN' or row.get('phase') not in
+                (None,'INIT_UNKNOWN','APPEND_UNKNOWN') for row in blocked)):
+            return result | {'recovery':'CHECK_ORIGINAL_RECEIPT'}
+
+        # Draft identity comes from the original request. A distinct
+        # authorized operation can proceed; only dispatch of the unresolved
+        # media itself is unsafe. Already-confirmed media is reusable.
+        unknown={row['input']['sha256'] for row in blocked}
+        return result | {'recovery':'CHECK_ORIGINAL_RECEIPT' if unknown & new_uploads else 'MEDIA_ISOLATED'}
 
 
 def _finish(x, cid, attempt, binding, prior):
@@ -201,7 +304,7 @@ def _finish(x, cid, attempt, binding, prior):
 
 
 def _run(x, schedules, cid, request, action, text, media, binding_revision, *,
-         post_attempt=None, upload_attempt=None, prior_submission=None, starting=False, starting_digests=None,
+         post_attempt=None, upload_attempt=None, prior_submission=None, starting=False, starting_digests=None, starting_reuse=None,
          topic_guard=None, made_with_ai=None):
     legacy = request is None
     if legacy:
@@ -216,7 +319,7 @@ def _run(x, schedules, cid, request, action, text, media, binding_revision, *,
         media_keys = _keys(request)
         path = x.root/('production-request-'+fingerprint(request)+'.json')
     require(action!='publish' or isinstance(text,str), 'INVALID_TOOL_ARGUMENTS')
-    with locked(path.with_suffix('.lock')):
+    with (nullcontext() if action=='status' else locked(path.with_suffix('.lock'))):
         with locked(x.root/'connection.lock'):
             snapshot=x._load()
             account=x._connection(cid,snapshot,binding_revision=binding_revision,local=True)
@@ -246,7 +349,16 @@ def _run(x, schedules, cid, request, action, text, media, binding_revision, *,
         if action!='publish':
             if earlier is None:
                 state = 'NO_LOCAL_RECEIPT' if legacy and intent is None else 'NOT_SUBMITTED'
-                return result|{'state':state,'stage':'media' if uploads else 'post'}
+                if action=='verify' and intent and intent.get('binding_revision')==binding:
+                    result['uploads']=[]
+                    for key,row in uploads.items():
+                        if recovery(row)=='VERIFY_ORIGINAL_MEDIA':
+                            try:
+                                row=_receipt(x,cid,'upload',key,binding,poll_media=True,publication_media=True)
+                            except WCEError as error:
+                                row=row|{'query_error':error.code}
+                        result['uploads'].append(_safe(row))
+                return result|{'state':state,'stage':'media' if uploads else 'post','post_submission':state}
             if action=='verify':
                 return result|_finish(x,cid,post_attempt,binding,earlier)
             return result|{'state':earlier['state'],'stage':'post','post':_safe(earlier)}
@@ -275,8 +387,14 @@ def _run(x, schedules, cid, request, action, text, media, binding_revision, *,
             if 'path' in item:
                 require(Path(item['path']).is_absolute(),'INVALID_LOCAL_FILE')
             requested.append((exact,item.get('path')))
+        reuse=dict((intent or {}).get('reuse_uploads',{}))
+        if starting_reuse:
+            for index,reference in starting_reuse.items():
+                key=requested[index][0]
+                require(reuse.get(key,reference)==reference,'X_ATTEMPT_CONFLICT')
+                reuse[key]=reference
         if not requested:
-            requested=[(key,None) for key in media_keys if key in uploads or legacy]
+            requested=[(key,None) for key in media_keys if key in uploads or key in reuse or legacy]
         selected=[key for key,_ in requested]
         require(len(selected)<=4 and len(selected)==len(set(selected)) and post_attempt not in selected
                 and (legacy or not ({media_keys[0],media_keys[1]}<=set(selected)))
@@ -305,14 +423,20 @@ def _run(x, schedules, cid, request, action, text, media, binding_revision, *,
         require(text.strip() or selected,'INVALID_TOOL_ARGUMENTS')
         digests, categories = {}, []
         for index,(key, source) in enumerate(requested):
-            recorded = uploads.get(key, {}).get('input', {}).get('sha256')
+            confirmed=uploads.get(key)
+            if confirmed is None and key in reuse:
+                with locked(x.root/'connection.lock'):
+                    snapshot=x._load()
+                    account=x._connection(cid,snapshot,binding_revision=binding,local=True)
+                    confirmed=_confirmed_media(x,cid,snapshot,account,reuse[key])
+            recorded = (confirmed or {}).get('input', {}).get('sha256')
             if not source and not recorded:
                 return result|{'state':'NOT_SUBMITTED','stage':'media','error':'X_ORIGINAL_MEDIA_PATH_REQUIRED',
                                'upload_attempt_id':key}
             digest = (starting_digests[index] if starting_digests else _file_digest(source)) if source else recorded
             require(recorded is None or recorded==digest,'X_ATTEMPT_CONFLICT')
             digests[key] = digest
-            category = uploads.get(key, {}).get('media_category')
+            category = (confirmed or {}).get('media_category')
             if category is None and source:
                 stream = source_bytes(Path(source))
                 try:
@@ -341,10 +465,12 @@ def _run(x, schedules, cid, request, action, text, media, binding_revision, *,
             proposed_topic = _phrase(text)
             require(any(term in proposed_topic for term in (guard['topic'],*guard['aliases'])),
                     'X_TOPIC_NOT_IN_ORIGINAL_POST')
-        if intent is None or (guard and not stored_guard):
+        if intent is None or (guard and not stored_guard) or (reuse and (intent or {}).get('reuse_uploads')!=reuse):
             row = intent or {'connection_id':cid,'binding_revision':binding,'fingerprint':intent_fingerprint}
             if legacy:
                 row['media_keys']=selected
+            if reuse:
+                row['reuse_uploads']=reuse
             if guard:
                 row['topic_guard']=guard
             atomic_write(path,row)
@@ -365,8 +491,12 @@ def _run(x, schedules, cid, request, action, text, media, binding_revision, *,
         for key, source in requested:
             row=uploads.get(key)
             try:
-                if row and (row['state']=='PROCESSING' or row.get('phase')=='FINALIZE_UNKNOWN'):
+                if row is None and key in reuse:
+                    row=_reuse_media(x,cid,binding,key,reuse[key],digests[key])
+                elif row and (row['state']=='PROCESSING' or row.get('phase')=='FINALIZE_UNKNOWN'):
                     row=_receipt(x,cid,'upload',key,binding,poll_media=True,publication_media=True)
+                elif row and row['state']=='UPLOADING' and not source:
+                    row=resume(x,cid,key,binding,digests[key])
                 elif row is None or row['state']=='UPLOADING':
                     if not source:
                         return result|{'state':'NOT_SUBMITTED','stage':'media','error':'X_ORIGINAL_MEDIA_PATH_REQUIRED',
@@ -379,7 +509,8 @@ def _run(x, schedules, cid, request, action, text, media, binding_revision, *,
             require(row.get('input', {}).get('sha256')==digests[key],'X_ATTEMPT_CONFLICT')
             result['uploads'].append(_safe(row))
             if row['state']!='SUCCEEDED':
-                return result|{'state':'PLATFORM_REJECTED' if row['state']=='REJECTED' else row['state'],'stage':'media'}
+                return result|{'state':'PLATFORM_REJECTED' if row['state']=='REJECTED' else row['state'],
+                               'stage':'media','post_submission':'NOT_SUBMITTED'}
         try:
             row=x.create(cid,post_attempt,text,upload_attempt_ids=selected or None,binding_revision=binding,
                          made_with_ai=made_with_ai,production_post=True)
@@ -393,28 +524,44 @@ def _run(x, schedules, cid, request, action, text, media, binding_revision, *,
 
 def _start(x, schedules, cid, text, media, binding_revision, topic_guard=None):
     require(text.strip() or media,'INVALID_TOOL_ARGUMENTS')
-    require(all(set(item)=={'path'} and Path(item['path']).is_absolute() for item in media),
-            'X_ORIGINAL_MEDIA_PATH_REQUIRED')
-    digests = [_file_digest(item['path']) for item in media]
+    require(all((set(item)=={'path'} and Path(item['path']).is_absolute())
+                or set(item)=={'attempt_id'} for item in media),'X_ORIGINAL_MEDIA_PATH_REQUIRED')
+    sources=[item if 'path' in item else {} for item in media]
+    digests=[_file_digest(item['path']) if 'path' in item else None for item in media]
+    reuse={index:item['attempt_id'] for index,item in enumerate(media) if 'attempt_id' in item}
+    if reuse:
+        with locked(x.root/'connection.lock'):
+            snapshot=x._load()
+            account=x._connection(cid,snapshot,binding_revision=binding_revision,local=True)
+            binding_revision=x._binding_revision(account)
+            for index,key in reuse.items():
+                digests[index]=_confirmed_media(x,cid,snapshot,account,key)['input']['sha256']
     request = 'x-production-'+fingerprint(['natural',cid,text,digests])[:32]
+    new_uploads={digest for index,digest in enumerate(digests) if index not in reuse}
     current = x.root/('production-current-'+fingerprint(cid)+'.json')
     with locked(current.with_suffix('.lock')):
         account=x._connection(cid,binding_revision=binding_revision)
         binding=x._binding_revision(account)
         saved=read_metadata(current)
-        if saved and saved['production_id']!=request:
-            previous=saved['production_id']
-            last=_receipt(x,cid,'post',previous+'-post',binding)
-            if last['state'] not in ('SUCCEEDED','REJECTED'):
-                return {'state':'ORIGINAL_REQUEST_PENDING','connection_id':cid,
-                        'production_id':previous,'post_attempt_id':previous+'-post'}
+        originals=list(dict.fromkeys(([saved['production_id']] if saved else [])
+                                     + (saved or {}).get('isolated_media',[])))
+        isolated=[]
+        for previous in originals:
+            if previous==request:
+                continue
+            pending=_pending_original(x,cid,account,previous,new_uploads)
+            if pending is not None:
+                if pending.get('recovery')!='MEDIA_ISOLATED':
+                    return {'state':'ORIGINAL_REQUEST_PENDING','connection_id':cid,
+                            'production_id':previous,'post_attempt_id':previous+'-post'}|pending
+                isolated.append(previous)
         if _receipt(x,cid,'post',request+'-post',binding)['state']=='NOT_FOUND':
             x_spending.require_enabled(x,account)
-        # The pointer is durable before even a media upload. An unknown reply
-        # cannot make a retry mint a new original by changing text or images.
-        atomic_write(current,{'production_id':request})
-        return _run(x,schedules,cid,request,'publish',text,media,binding,starting=True,starting_digests=digests,
-                    topic_guard=topic_guard)
+        # Keep prior unknown media originals addressable after admitting a
+        # distinct draft. Unknown post submissions never release the slot.
+        atomic_write(current,{'production_id':request,'isolated_media':isolated},maximum=None)
+        return _run(x,schedules,cid,request,'publish',text,sources,binding,starting=True,starting_digests=digests,
+                    starting_reuse=reuse,topic_guard=topic_guard)
 
 
 def execute(x, schedules, connection_id, action, production_id=None, text=None, media=None, binding_revision=None,

@@ -10,7 +10,7 @@ HTML = '''
 <details id="xNativePublish" class="oa-x-production" hidden>
  <summary>从原稿发帖</summary>
  <p id="xNativePublishAccount" class="help"></p>
- <p class="help">沿用原任务的发帖和媒体编号。先查回执，已受理或结果未知时只核对原帖。</p>
+ <p class="help">沿用原任务。先查本机回执；只有已有明确媒体编号或已确认的上传进度可以继续。</p>
  <div class="oa-x-app-fields">
   <label>原发帖编号<input id="xNativePostId" maxlength="128" placeholder="原 post_attempt_id"></label>
   <label>原媒体编号<input id="xNativeMediaIds" maxlength="520" placeholder="可空，多张以逗号分隔"></label>
@@ -64,7 +64,9 @@ function OAXNativePublish(tool,current,openLink,ui){
   slot.dataset.ids=key;slot.replaceChildren(...values.map((id,index)=>new Option((index+1)+' · '+id,String(index))));
   if([...slot.options].some(opt=>opt.value===previous))slot.value=previous;
  }
- const mediaPhase=v=>v.state==='RESULT_UNKNOWN'&&v.phase==='FINALIZE_UNKNOWN'?'FINALIZE_UNKNOWN':v.state;
+ const mediaPhase=v=>v.state==='RESULT_UNKNOWN'&&v.phase==='FINALIZE_UNKNOWN'?'FINALIZE_UNKNOWN':
+   v.state==='RESULT_UNKNOWN'&&v.phase==='APPEND_UNKNOWN'?'APPEND_UNKNOWN':
+   v.state==='RESULT_UNKNOWN'?'NO_MEDIA_ID':v.state;
 
  const ids=()=>media.value.trim()?media.value.split(/[,，]/).map(v=>v.trim()):[];
  const valid=()=>key(post.value.trim())&&ids().length<=4&&ids().every(key)&&new Set(ids()).size===ids().length;
@@ -78,8 +80,8 @@ function OAXNativePublish(tool,current,openLink,ui){
   check.disabled=!good;read.disabled=!good||!['SUCCEEDED','RESULT_UNKNOWN'].includes(postState);
   const spend=current()?.publication_spending?.enabled===true;
   send.disabled=!good||!spend||!confirm.checked||postState!=='NOT_FOUND'||!text.value.trim()||
-   mediaStates.length!==ids().length||!ids().every((id,i)=>['SUCCEEDED','PROCESSING','FINALIZE_UNKNOWN'].includes(mediaStates[i])||
-      staged.has(id)&&['NOT_FOUND','UPLOADING'].includes(mediaStates[i]));
+   mediaStates.length!==ids().length||!ids().every((id,i)=>['SUCCEEDED','PROCESSING','FINALIZE_UNKNOWN','UPLOADING'].includes(mediaStates[i])||
+      staged.has(id)&&mediaStates[i]==='NOT_FOUND');
   read.disabled=read.disabled||!spend;
   upload.disabled=!good||postState!=='NOT_FOUND'||!ids().length||
    !['NOT_FOUND','UPLOADING'].includes(mediaStates[Number(slot.value)])||!path.value.startsWith('/');
@@ -113,10 +115,15 @@ function OAXNativePublish(tool,current,openLink,ui){
   return value;
  }
  const labels={NOT_FOUND:'无本机记录',SUCCEEDED:'已受理',RESULT_UNKNOWN:'结果未知',REJECTED:'X 已拒绝',
-   UPLOADING:'上传未完成',PROCESSING:'X 处理素材中',FINALIZE_UNKNOWN:'素材完成结果待核',SOURCE_UNAVAILABLE:'原素材不可读'};
+   UPLOADING:'有已确认的上传进度，可继续原稿',PROCESSING:'X 处理素材中',FINALIZE_UNKNOWN:'可查询原媒体处理结果',
+   APPEND_UNKNOWN:'一个分段结果未知，请保留原单，勿重传',
+   NO_MEDIA_ID:'上传结果未知，X 未返回可核对的媒体编号，勿重传',
+   EXPIRED:'原媒体已过期，请保留原单',SOURCE_UNAVAILABLE:'原素材不可读'};
  function paint(){
   const label=value=>labels[value]||value;
-  status.textContent=['原发帖 '+label(postState),...mediaStates.map((value,i)=>'素材 '+(i+1)+' '+label(value))].join(' · ');
+  const postLabel=postState==='NOT_FOUND'&&mediaStates.some(value=>value==='NO_MEDIA_ID'||value==='APPEND_UNKNOWN')
+    ? '帖子尚未提交' : '原发帖 '+label(postState);
+  status.textContent=[postLabel,...mediaStates.map((value,i)=>'素材 '+(i+1)+' '+label(value))].join(' · ');
  }
  async function operate(which){
   sync();if(busy||!scope||!valid()||!boundOwner())return;
@@ -139,6 +146,29 @@ function OAXNativePublish(tool,current,openLink,ui){
    status.textContent=matched?(fresh?'原帖独立读回匹配':'上次独立读回匹配；可再次核对'):
     '原帖当前待核 · '+((fresh?observed.readback_state:observed.native_readback)||labels[postState]||postState);
   }
+  function acceptProduction(reply){
+    if(!live())return;
+    if(reply?.isError||!reply?.structuredContent)throw new Error(reply?.structuredContent?.error||'X_TOOL_UNAVAILABLE');
+    const observed=reply.structuredContent;
+    if(observed.connection_id===row.connection_id&&observed.state==='ORIGINAL_OPERATION_IN_PROGRESS'){
+      postState='';status.textContent='本号已有原操作在等待结果。请查询原请求。';return;
+    }
+    if(observed.connection_id!==row.connection_id||observed.post_attempt_id!==postID)
+      throw new Error('X_ATTEMPT_MISMATCH');
+    if(observed.state==='MATCHED'){
+      paintReadback({...observed.post,url:observed.url},true);return;
+    }
+    postState=observed.post?.state||observed.previous_post?.state||'NOT_FOUND';
+    for(const record of observed.uploads||[]){
+      const idx=uploadIds.indexOf(record.attempt_id);if(idx>=0)mediaStates[idx]=mediaPhase(record);
+    }
+    if(observed.state==='RESULT_UNKNOWN'&&observed.stage==='media'){paint();return;}
+    status.textContent=observed.error==='X_PUBLICATION_SPEND_DISABLED'?'本号未允许发帖产生费用。':
+      observed.error==='X_ORIGINAL_MEDIA_RESULT_UNKNOWN'?'相同素材已有结果未知的上传。请查询原请求，勿重传。':
+      observed.state==='READBACK_UNCONFIRMED'?'已提交，原帖待核。':
+      observed.state==='RESULT_UNKNOWN'?'发帖结果未知，请查询原请求。':
+      labels[observed.state]||observed.error||'原任务待处理。';
+  }
   async function verify(){
    link.textContent='打开原帖历史链接';
    const observed=await call('x.posts.readback',base);
@@ -152,6 +182,14 @@ function OAXNativePublish(tool,current,openLink,ui){
     if(!live())return;postState=known.state;
     if(!text.value&&typeof known.input?.text==='string')text.value=known.input.text;
     mediaStates=[];
+    if(which==='poll'&&postState==='NOT_FOUND'){
+     const reply=await tool('own.x.production',{connection_id:row.connection_id,...revision,action:'verify',
+       post_attempt_id:postID,...(uploadIds.length?{upload_attempt_id:uploadIds[0]}:{})});
+     if(!live())return;
+     if(reply?.isError||!reply?.structuredContent)throw new Error('X_TOOL_UNAVAILABLE');
+     const verified=reply.structuredContent;
+     if(verified.connection_id!==row.connection_id||verified.post_attempt_id!==postID)throw new Error('X_ATTEMPT_MISMATCH');
+    }
     for(const id of uploadIds){
      const knownMedia=await probe('upload',id);
      if(!live())return;mediaStates.push(mediaPhase(knownMedia));
@@ -168,32 +206,21 @@ function OAXNativePublish(tool,current,openLink,ui){
      prior_submission:'NOT_SUBMITTED',text:content,...(uploadIds.length?{media:uploadIds.map(attempt_id=>({
        attempt_id,...(staged.has(attempt_id)?{path:staged.get(attempt_id)}:{})})),
        ...(aiDisclosure?{made_with_ai:true}:{})}:{})};
-    const reply=await tool('own.x.production',args);
-    if(reply?.isError||!reply?.structuredContent)throw new Error(reply?.structuredContent?.error||'X_TOOL_UNAVAILABLE');
-    if(!live())return;
-    const observed=reply.structuredContent;
-    if(observed.connection_id!==args.connection_id||observed.post_attempt_id!==postID)
-      throw new Error('X_ATTEMPT_MISMATCH');
-    if(observed.state==='MATCHED'){
-      paintReadback({...observed.post,url:observed.url},true);
-    }else{
-      postState=observed.post?.state||observed.previous_post?.state||'NOT_FOUND';
-      if(observed.uploads?.length)observed.uploads.forEach(row=>{
-        const idx=uploadIds.indexOf(row.attempt_id);if(idx>=0)mediaStates[idx]=mediaPhase(row);
-      });
-      status.textContent=observed.error==='X_PUBLICATION_SPEND_DISABLED'?'本号未允许发帖产生费用。':
-        observed.state==='READBACK_UNCONFIRMED'?'已提交，原帖待核。':
-        observed.state==='RESULT_UNKNOWN'?'结果未知，请查询原请求。':
-        labels[observed.state]||observed.error||'原任务待处理。';
-    }
-
+    const late=(reply,error)=>{
+      if(!live())return;
+      try{if(error)throw error;acceptProduction(reply);}
+      catch(_){status.textContent='宿主尚未给出完整回执。请查询原请求。';}
+      controls();
+    };
+    acceptProduction(await tool('own.x.production',args,undefined,late,'x-original-production'));
    }
   }catch(error){
    if(!live())return;
    if(which==='send'&&postState==='NOT_FOUND')postState='';
    if(which==='upload')mediaStates=[];
    const refused=hostDenied.has(error.message)||[-32601,-32604].includes(error.rpcCode);
-   status.textContent=refused?'当前宿主未开放这项 X 工具。请从原请求继续，不要另建编号。':
+   status.textContent=error.message==='HOST_TIMEOUT'&&which==='send'?'正在等待原请求回执。可查询原请求，请勿重新上传。':
+    refused?'当前宿主未开放这项 X 工具。请从原请求继续，不要另建编号。':
     error.message==='X_ORIGINAL_ACCOUNT_MISMATCH'?'原任务属于其他账号，请切回原号。':
     error.message==='X_REFRESH_RESULT_UNKNOWN'?'本号续期结果待核。请到本号设置点「重新授权原应用」，完成后按原请求查回。':
     error.message==='X_REFRESH_NOT_SENT'?'本号续期请求未送达。这次发帖尚未提交，可沿原任务再次操作。':

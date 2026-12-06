@@ -8,10 +8,12 @@ import selectors
 import signal
 import subprocess
 import sys
+from threading import Lock
 import time
 from urllib import request
 from urllib.parse import urlsplit
 
+from . import github_repository
 from .github_repository import RELEASE, RepositoryUnavailable
 
 REPOSITORY = RELEASE.preferred
@@ -25,6 +27,10 @@ SHA = re.compile(r'[0-9a-f]{64}')
 VERSION = re.compile(r'(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\Z')
 TAG = re.compile(r'refs/tags/v((?:0|[1-9][0-9]{0,8})\.(?:0|[1-9][0-9]{0,8})\.(?:0|[1-9][0-9]{0,8}))(\^\{\})?\Z')
 OID = re.compile(r'[0-9a-f]{40}(?:[0-9a-f]{24})?\Z')
+DISCOVERY_TIMEOUT = 27
+DISCOVERY_RETRIES = 2
+_release_limit_lock = Lock()
+_release_limit = None
 
 
 class UpdateCheckUnavailable(Exception):
@@ -210,7 +216,7 @@ def pinned_release(version, revision, *, fetch=None):
         raise UpdateCheckUnavailable('RELEASE_CHANNEL_UNAVAILABLE') from None
 
 
-def repository_tag(repository, version, *, fetch=None):
+def repository_tag(repository, version, *, fetch=None, discovery=False):
     _version(version)
     try:
         ref = repository.read('/git/ref/tags/v'+version,fetch=fetch)
@@ -229,7 +235,11 @@ def repository_tag(repository, version, *, fetch=None):
             if tagged.get('sha') != sha:
                 break
             target = tagged.get('object')
-    except (RepositoryUnavailable,ValueError):
+    except RepositoryUnavailable:
+        if discovery:
+            raise
+        raise UpdateCheckUnavailable('RELEASE_CHANNEL_CHANGED') from None
+    except ValueError:
         raise UpdateCheckUnavailable('RELEASE_CHANNEL_CHANGED') from None
     raise UpdateCheckUnavailable('INVALID_TAG_RESPONSE')
 
@@ -246,27 +256,35 @@ def release_asset(release, name, size, checksum):
     return row['id']
 
 
-def official_release(*, version=None, revision=None, fetch=None):
+def official_release(*, version=None, revision=None, fetch=None, observe=None):
     # The path starts with the immutable repository number. No old named URL,
     # redirect, search result, or attachment URL supplies trust.
     from hashlib import sha256
     try:
         canonical = RELEASE.resolve(fetch=fetch)
+        if observe:
+            observe('RELEASE_READ')
         published = RELEASE.read('/releases/latest' if version is None else '/releases/tags/v'+version,fetch=fetch)
         tag = published.get('tag_name')
         if (not isinstance(tag,str) or not tag.startswith('v') or published.get('draft') is not False
                 or published.get('prerelease') is not False or (version is not None and tag!='v'+version)):
             raise UpdateCheckUnavailable('RELEASE_CHANNEL_INVALID')
         version = tag[1:]
-        advertised = repository_tag(RELEASE,version,fetch=fetch)
+        if observe:
+            observe('TAG_READ')
+        advertised = repository_tag(RELEASE,version,fetch=fetch,discovery=observe is not None)
         if revision is not None and advertised != revision:
             raise UpdateCheckUnavailable('RELEASE_CHANNEL_CHANGED')
+        if observe:
+            observe('MANIFEST_READ')
         raw = RELEASE.contents('RELEASE.json',advertised,fetch=fetch)
         metadata = release_metadata(raw,version)
         release_asset(published,'RELEASE.json',len(raw),sha256(raw).hexdigest())
         asset_id = release_asset(published,metadata['asset'],metadata['size'],metadata['sha256'])
         return metadata, advertised, canonical, asset_id
     except RepositoryUnavailable:
+        if observe:
+            raise
         raise UpdateCheckUnavailable('RELEASE_CHANNEL_UNAVAILABLE') from None
 
 
@@ -295,14 +313,72 @@ def _tag_revision(raw, version):
         raise UpdateCheckUnavailable('INVALID_TAG_RESPONSE') from None
 
 
+def _discovery_fetch(fetch, on_retry):
+    deadline = time.monotonic() + DISCOVERY_TIMEOUT
+    retries = DISCOVERY_RETRIES
+
+    def read(endpoint):
+        global _release_limit
+        nonlocal retries
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise UpdateCheckUnavailable('PROCESS_TIMEOUT')
+            try:
+                if fetch is not None:
+                    return fetch(endpoint)
+                return github_repository.api_json(endpoint, timeout=min(8, remaining),
+                                                   authenticated_fallback=False)
+            except RepositoryUnavailable as error:
+                if fetch is None and error.code == 'RELEASE_RATE_LIMITED':
+                    with _release_limit_lock:
+                        if _release_limit is None or error.retry_at >= _release_limit[0]:
+                            _release_limit = error.retry_at, error.http_status
+                delay = max(0.35 * (2 ** (DISCOVERY_RETRIES - retries)),
+                            (error.retry_at or 0) - time.time())
+                if not error.retryable or not retries or delay >= deadline - time.monotonic():
+                    raise
+                retries -= 1
+                on_retry(error)
+                time.sleep(delay)
+
+    return read
+
+
+def _discovery_diagnostic(error, phase, code):
+    diagnostic = {'code': code, 'phase': phase}
+    if isinstance(error, RepositoryUnavailable):
+        if error.http_status is not None:
+            diagnostic['http_status'] = error.http_status
+        if error.retry_at is not None and error.retry_at > time.time():
+            diagnostic['retry_at'] = int(error.retry_at + 0.999)
+    return diagnostic
+
+
 def check(installed_version, *, runner=None, publisher=None, pinned=None, fetch=None):
     base = {'installed_version': installed_version, 'repository': REPOSITORY}
     phase = 'SOURCE_CHECK'
+    recovered = None
+
+    def observe(step):
+        nonlocal phase
+        phase = step
+
+    def on_retry(error):
+        nonlocal recovered
+        recovered = _discovery_diagnostic(error, phase, error.code)
+
     try:
         installed = _version(installed_version)
         if runner is None and publisher is None and pinned is None:
-            phase = 'RELEASE_READ'
-            metadata, advertised, canonical, _ = official_release(fetch=fetch)
+            if fetch is None:
+                with _release_limit_lock:
+                    limit = _release_limit
+                if limit is not None and limit[0] > time.time():
+                    phase = 'RATE_LIMIT_WAIT'
+                    raise RepositoryUnavailable('RELEASE_RATE_LIMITED', http_status=limit[1], retry_at=limit[0])
+            metadata, advertised, canonical, _ = official_release(
+                fetch=_discovery_fetch(fetch, on_retry), observe=observe)
             latest = metadata['version']
             remote_version = _version(latest)
         else:
@@ -324,12 +400,15 @@ def check(installed_version, *, runner=None, publisher=None, pinned=None, fetch=
             canonical = REPOSITORY
         state = ('UPDATE_AVAILABLE' if remote_version > installed else
                  'UP_TO_DATE' if remote_version == installed else 'DEVELOPMENT_AHEAD')
-        return dict(base, state=state, latest_version=latest, tag='v'+latest,
+        result = dict(base, state=state, latest_version=latest, tag='v'+latest,
             advertised_revision=advertised, package_manifest_sha256=metadata['package_manifest_sha256'],
-            verified_repository=canonical)
-    except (UpdateCheckUnavailable, OSError, subprocess.SubprocessError) as error:
+            verified_repository=canonical, checked_at=int(time.time()))
+        if recovered:
+            result['retry_diagnostic'] = recovered
+        return result
+    except (UpdateCheckUnavailable, RepositoryUnavailable, OSError, subprocess.SubprocessError) as error:
         from .support_diagnostics import CODES
-        code = (error.code if isinstance(error, UpdateCheckUnavailable) and error.code in CODES else
+        code = (error.code if isinstance(error, (UpdateCheckUnavailable, RepositoryUnavailable)) and error.code in CODES else
                 'GIT_UNAVAILABLE' if isinstance(error, FileNotFoundError) else
                 'PROCESS_TIMEOUT' if isinstance(error, subprocess.TimeoutExpired) else 'LOCAL_PROCESS_ERROR')
-        return dict(base, state='CHECK_UNAVAILABLE', diagnostic={'code': code, 'phase': phase})
+        return dict(base, state='CHECK_UNAVAILABLE', diagnostic=_discovery_diagnostic(error, phase, code))
