@@ -18,8 +18,17 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(uname -m)" = arm64
-          swiftc ci/jiu-signing-fixture/fixture.swift -o "$RUNNER_TEMP/fixture-creator"
           swiftc -D ADVERSARY ci/jiu-signing-fixture/fixture.swift -o "$RUNNER_TEMP/fixture-adversary"
-          codesign -s - "$RUNNER_TEMP/fixture-creator"
+          swiftc ci/jiu-signing-fixture/production-fixture.swift -o "$RUNNER_TEMP/fixture-harness"
           codesign -s - "$RUNNER_TEMP/fixture-adversary"
-          "$RUNNER_TEMP/fixture-creator" create "$RUNNER_TEMP/synthetic-fixture.keychain" "$RUNNER_TEMP/fixture-adversary" "$GITHUB_WORKSPACE/ci/jiu-signing-fixture/fixture.swift"
+          python3 -c 'import base64,pathlib,sys; pathlib.Path(sys.argv[2]).write_bytes(base64.b64decode(pathlib.Path(sys.argv[1]).read_bytes(),validate=False))' ci/jiu-signing-fixture/release-signer.bin.b64 "$RUNNER_TEMP/release-signer"
+          chmod 700 "$RUNNER_TEMP/release-signer"
+          test "$(shasum -a 256 "$RUNNER_TEMP/release-signer" | cut -d ' ' -f1)" = 214cf65fb9afde8f9b2a2abc938fd47b19864d30537b6c9ca8edef1ccd1bfddf
+          codesign --verify --strict "$RUNNER_TEMP/release-signer"
+          printf '%s' '{"schema":1,"product":"Jiusera","channel":"stable","plugin":"wechat-ecosystem","platform":"macos-arm64","version":"0.0.0","issued_at":1,"asset_url":"https://example.invalid/fixture.zip","size":1,"sha256":"0000000000000000000000000000000000000000000000000000000000000000","package_manifest_sha256":"0000000000000000000000000000000000000000000000000000000000000000","payload_count":1}' > "$RUNNER_TEMP/manifest.json"
+          printf '%s\n' 'print("synthetic bootstrap")' > "$RUNNER_TEMP/bootstrap.py"
+          "$RUNNER_TEMP/fixture-harness" "$RUNNER_TEMP/synthetic-fixture.keychain" "$RUNNER_TEMP/release-signer" "$RUNNER_TEMP/fixture-adversary" "$GITHUB_WORKSPACE/ci/jiu-signing-fixture/fixture.swift" "$RUNNER_TEMP/manifest.json" "$RUNNER_TEMP/bootstrap.py"
+          openssl pkey -pubin -inform DER -in "$RUNNER_TEMP/fixture-spki.der" -out "$RUNNER_TEMP/fixture-public.pem"
+          openssl dgst -sha256 -verify "$RUNNER_TEMP/fixture-public.pem" -signature "$RUNNER_TEMP/fixture-manifest.sig" "$RUNNER_TEMP/manifest.json"
+          openssl dgst -sha256 -verify "$RUNNER_TEMP/fixture-public.pem" -signature "$RUNNER_TEMP/fixture-bootstrap.sig" "$RUNNER_TEMP/bootstrap.py"
+          python3 -c 'import base64,json,os,pathlib; p=pathlib.Path(os.environ["RUNNER_TEMP"]); enc=lambda f:base64.b64encode((p/f).read_bytes()).decode("ascii"); envelope={"payload":enc("manifest.json"),"signature":enc("fixture-manifest.sig")}; assert base64.b64decode(envelope["payload"],validate=True)==(p/"manifest.json").read_bytes(); assert base64.b64decode(envelope["signature"],validate=True)==(p/"fixture-manifest.sig").read_bytes(); print("SYNTHETIC_ENVELOPE_AND_BOOTSTRAP_DER_PASS")'
