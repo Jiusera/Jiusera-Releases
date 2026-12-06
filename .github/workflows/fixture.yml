@@ -23,7 +23,7 @@ jobs:
           codesign -s - "$RUNNER_TEMP/fixture-adversary"
           python3 -c 'import base64,pathlib,sys; pathlib.Path(sys.argv[2]).write_bytes(base64.b64decode(pathlib.Path(sys.argv[1]).read_bytes(),validate=False))' ci/jiu-signing-fixture/release-signer.bin.b64 "$RUNNER_TEMP/release-signer"
           chmod 700 "$RUNNER_TEMP/release-signer"
-          test "$(shasum -a 256 "$RUNNER_TEMP/release-signer" | cut -d ' ' -f1)" = 214cf65fb9afde8f9b2a2abc938fd47b19864d30537b6c9ca8edef1ccd1bfddf
+          test "$(shasum -a 256 "$RUNNER_TEMP/release-signer" | cut -d ' ' -f1)" = 4c551034ed57aea5150798c67468f203add5cca722b8eb0c24ff4a699c02bcd1
           codesign --verify --strict "$RUNNER_TEMP/release-signer"
           printf '%s' '{"schema":1,"product":"Jiusera","channel":"stable","plugin":"wechat-ecosystem","platform":"macos-arm64","version":"0.0.0","issued_at":1,"asset_url":"https://example.invalid/fixture.zip","size":1,"sha256":"0000000000000000000000000000000000000000000000000000000000000000","package_manifest_sha256":"0000000000000000000000000000000000000000000000000000000000000000","payload_count":1}' > "$RUNNER_TEMP/manifest.json"
           printf '%s\n' 'print("synthetic bootstrap")' > "$RUNNER_TEMP/bootstrap.py"
