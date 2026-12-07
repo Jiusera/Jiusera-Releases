@@ -6,7 +6,6 @@ permissions:
   contents: write
 jobs:
   draft:
-    if: ${{ github.event.created == true }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
