@@ -1,0 +1,20 @@
+name: Jiusera 0.7.148 public draft
+on:
+  push:
+    branches: [codex/jiu-release-07148-draft]
+permissions:
+  contents: write
+jobs:
+  draft:
+    if: ${{ github.event.created == true }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify frozen bytes and create public draft
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 ci/jiu-07148/create-draft.py
