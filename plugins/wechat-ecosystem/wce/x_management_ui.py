@@ -25,6 +25,8 @@ HOME_HTML = """<style>
 .oa-x-home-followers span,#xHomeFollowerStatus{font-size:12px;color:var(--muted)}
 .oa-x-home-nav{display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:flex-end}
 .oa-x-home-nav button{min-height:44px;padding-inline:13px}
+.oa-x-home-assignment{grid-column:1/-1;display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap}
+.oa-x-home-assignment p{margin:0;font-size:12px;color:var(--muted)}
 .oa-x-home-work p,.oa-x-home-work h2{margin:0}
 .oa-x-home-work{display:grid;gap:9px;grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr))}
 .oa-x-home-work>.panel{min-width:0;padding:10px 14px}
@@ -73,6 +75,10 @@ HOME_HTML = """<style>
    <button type="button" id="xHomeSchedule">定时发布</button>
    <button type="button" id="xHomeSettings">设置</button>
   </nav>
+  <div id="xHomeAppAssignment" class="oa-x-home-assignment" hidden>
+   <button type="button" id="xHomeAuthorizePayer" aria-describedby="xHomePayerHint" hidden>授权给当前 App</button>
+   <p id="xHomePayerHint" role="status"></p>
+  </div>
  </header>
  <div class="oa-x-home-work">
   <section id="xHomeScheduleNotice" class="panel" aria-labelledby="xHomeScheduleTitle" hidden><h2 id="xHomeScheduleTitle">定时</h2>
@@ -162,6 +168,17 @@ body.oa-management.oa-native.oa-x-workspace:has(#xOverview:not([hidden])):has(#x
  color:var(--wb-ink);font-size:11px;line-height:1.4;pointer-events:none
 }
 #xCreditsRefreshStatus:empty{clip-path:inset(50%);width:1px;height:1px;padding:0;overflow:hidden}
+#xCreditsBindGuide{
+ position:absolute;inset:auto 8px calc(100% + 7px) auto;
+ box-sizing:border-box;inline-size:min(320px,calc(100vw - 36px));padding:8px 10px;
+ border-radius:10px;background:var(--wb-panel);box-shadow:var(--wb-floating);
+ color:var(--wb-ink);font-size:12px;line-height:1.4;white-space:normal
+}
+#xCreditsBindGuide p{margin:0 0 6px}
+#xCreditsBindGuide>div{display:flex;gap:6px;flex-wrap:wrap}
+.oa-native .wb-dock #xCreditsBindGuide button{
+ flex:none;inline-size:auto;block-size:30px;min-block-size:30px;padding-inline:9px;border-radius:999px
+}
 body.oa-management.oa-native.oa-x-workspace:has(#xOverview:not([hidden])) #nativeWorkspace>.oa-account-header,
 .oa-x-workspace:has(#xOverview:not([hidden])) #wechatWorkspaceMain>:not(#xOverview),
 #xOverview>.x-payer-entries{display:none}
@@ -457,7 +474,14 @@ window.OAXManagement = {
     const expected=handle(result?.expected_username)||handle(target?.username),returned=handle(result?.returned_username);
     if(result?.error==='X_AUTHORIZATION_ACCOUNT_MISMATCH'&&expected&&returned)
      say('目标是 @{0}，X 实际授权了 @{1}。原绑定已保留。请切换到目标账号，再发起一次授权。',true,expected,returned);
-    else say(errors[result?.error]||'X 授权未完成，请核对官方应用、权限和 API 资格。',true);
+    else if(result?.diagnostic?.stage==='TOKEN_EXCHANGE'||result?.diagnostic?.stage==='IDENTITY_READ'){
+     const stage=result.diagnostic.stage==='TOKEN_EXCHANGE'?'换取授权令牌':'读取 X 账号身份';
+     const kind={TIMEOUT:'网络超时',TRANSPORT_ERROR:'连接中断',RESPONSE_DECODE_ERROR:'响应无法解码',
+       HTTP_ERROR:'X 返回错误',RESPONSE_INVALID:'响应不完整'}[result.diagnostic.kind]||'结果未确认';
+     const status=result.diagnostic.http_status;
+     say('{0}失败（{1}），本机未保存授权。请核对官方页面后重新发起。',true,stage,
+       Number.isInteger(status)?kind+' · HTTP '+status:kind);
+    }else say(errors[result?.error]||'X 授权未完成，请核对官方应用、权限和 API 资格。',true);
    }
    else if(status==='AWAITING_AUTHORIZATION'&&target?.username)say('请在 X 授权页确认显示 @{0}，再点授权。',false,target.username);
    else if(status==='AWAITING_AUTHORIZATION')say('请在 X 官方页面核对账号并授权，完成后会自动显示账号。');
@@ -636,12 +660,13 @@ window.OAXManagement = {
     }
   }
   $('xSetupAssist').onclick=startSetup;
-  async function authorize(reuseCurrent=false,readScope='',expectedConnection=''){await run(async()=>{
-   if(!target||!sameSetup(target)||waiting||(reuseCurrent?!target.cid:!matchesSaved())||
+  async function authorize(reuseCurrent=false,readScope='',expectedConnection='',assigned=null){await run(async()=>{
+   if(!target||!sameSetup(target)||waiting||(!assigned&&(reuseCurrent?!target.cid:!matchesSaved()))||
       (expectedConnection&&target.cid!==expectedConnection))return;
    const request=target;
    const current=generation;
-   const value=readScope?await action('OPERATIONS_AUTHORIZE',{connection_id:request.cid,scope:readScope})
+   const value=assigned?await action('DESKTOP_ADD',{...assigned,request_id:crypto.randomUUID().replaceAll('-',''),consent:true})
+     :readScope?await action('OPERATIONS_AUTHORIZE',{connection_id:request.cid,scope:readScope})
      :reuseCurrent?await action('AUTHORIZE',{expected_connection_id:request.cid})
      :await action('APP_DRAFT_AUTHORIZE',{...accountArgs(request),revision:saved.revision});
    bindingSelection=request.selection;lastBound='';authorizationHandle=value.authorization_handle;
@@ -650,7 +675,9 @@ window.OAXManagement = {
     await call('CANCEL',{authorization_handle:authorizationHandle});await load();return;
    }
    const u=new URL(value.authorization_url);
-   if(u.origin!=='https://x.com'||u.pathname!=='/i/oauth2/authorize')throw new Error('X_AUTHORIZATION_URL_INVALID');
+   if(u.origin!=='https://x.com'||u.pathname!=='/i/oauth2/authorize'||u.username||u.password||u.hash||
+      (assigned&&(u.searchParams.get('redirect_uri')!==$('xCallback').textContent||
+        u.searchParams.get('code_challenge_method')!=='S256')))throw new Error('X_AUTHORIZATION_URL_INVALID');
    try{await openLink(value.authorization_url);}
    catch(error){await load();throw error;}
    if(!ready||generation!==current)throw new Error('X_VIEW_CLOSED');
@@ -686,7 +713,8 @@ window.OAXManagement = {
   $('xCancel').onclick=()=>run(async()=>{await action('CANCEL',{authorization_handle:authorizationHandle});await load();});
   addEventListener('focus',returned);document.addEventListener('visibilitychange',visibility);
   function deactivate(){generation++;billingEpoch++;billingTarget=null;ready=false;busy=false;waiting=false;readAgain=false;stop();setupTargetChanged();capability.hidden=true;buttons();}
-  return {async activate(){ready=true;capability.hidden=false;buttons();await run(load);},authorize,reauthorize:()=>authorize(true),openAuthorization,startSetup,openBilling,updateBilling,setupTargetChanged,closeAuthorization,deactivate,
+  return {async activate(){ready=true;capability.hidden=false;buttons();await run(load);},authorize,reauthorize:()=>authorize(true),
+   authorizeAssigned:assigned=>authorize(false,'',assigned.connection_id,assigned),openAuthorization,startSetup,openBilling,updateBilling,setupTargetChanged,closeAuthorization,deactivate,
    pendingAuthorization:cid=>authorizationTarget===cid&&waiting,
    dispose(){deactivate();removeEventListener('focus',returned);document.removeEventListener('visibilitychange',visibility);}};
  }
@@ -696,12 +724,13 @@ window.OAXManagement = {
 SCRIPT += PUBLISH_SCRIPT
 
 SCRIPT += r'''
-function OAXOverviewCredits({scope,read,refreshBalance,openBilling,bindDeveloper}){
+function OAXOverviewCredits({scope,read,refreshBalance,openBilling,openDeveloperConsole,bindDeveloper}){
  const dock=document.querySelector('.wb-dock');
  const workspace=document.querySelector('.oa-content');
  const overview=document.getElementById('xOverview'),rail=document.getElementById('platformAccountRail');
  let panel,identity,bindButton,amounts,refreshButton,refreshStatus,settingsButton,snapshot=null,revision=null,request=0,timer=0,disposed=false;
- let confirmedUnbound=false,settingsFocus=null;
+ let confirmedUnbound=false,returnFocus=null,consoleOpened=false,consoleOpening=false;
+ let bindGuide,bindStatus,registerApp;
  const refreshing=new Set();
  function alignTrend(){
    if(!panel?.isConnected)return;
@@ -733,6 +762,27 @@ function OAXOverviewCredits({scope,read,refreshBalance,openBilling,bindDeveloper
    bindButton.hidden=!confirmedUnbound;
    panel.setAttribute('aria-labelledby',confirmedUnbound?bindButton.id:identity.id);
    OAUI.raw(identity,payerLabel());
+   if(!confirmedUnbound){bindGuide.hidden=true;consoleOpened=false;}
+ }
+ async function openDeveloper(){
+   if(consoleOpening)return;
+   if(consoleOpened&&!bindGuide.hidden){registerApp.focus({preventScroll:true});return;}
+   const marker=request;
+   consoleOpening=true;
+   bindButton.setAttribute('aria-busy','true');
+   bindGuide.hidden=false;registerApp.disabled=true;
+   OAUI.set(bindStatus,'正在打开 X Developer Console…');
+   try{
+     await openDeveloperConsole();
+     if(marker!==request||!scope().overview||!confirmedUnbound||bindGuide.hidden)return;
+     consoleOpened=true;
+     OAUI.set(bindStatus,'请在 X 官方页面选择开发者账户。完成后回这里登记该账户的公开 OAuth Client ID。');
+   }catch{
+     if(marker!==request||!scope().overview||!confirmedUnbound||bindGuide.hidden)return;
+     OAUI.set(bindStatus,'宿主未能确认打开 X Developer Console。可重试；已有公开 Client ID 可直接登记。');
+   }finally{
+     consoleOpening=false;registerApp.disabled=false;bindButton.removeAttribute('aria-busy');
+   }
  }
  function paintRefresh(){
    const busy=Boolean(snapshot?.payer&&refreshing.has(snapshot.payer));
@@ -780,12 +830,31 @@ function OAXOverviewCredits({scope,read,refreshBalance,openBilling,bindDeveloper
  function paint(){
    if(!panel){
      panel=document.createElement('aside');panel.id='xCreditsOverview';panel.setAttribute('aria-labelledby','xCreditsCurrentPayer');
-     panel.innerHTML='<span id="xCreditsCurrentPayer"></span><button id="xCreditsBindDeveloper" type="button" aria-haspopup="dialog" hidden></button><dl id="xCreditsAmounts"></dl><button id="xCreditsRefresh" type="button" aria-describedby="xCreditsRefreshHint"></button><span id="xCreditsRefreshHint"></span><span id="xCreditsRefreshStatus" role="status"></span><button id="xCreditsSettings" type="button" aria-controls="xPayerPage" hidden>'''''+icon('gear')+r'''</button>';
+     panel.innerHTML='<span id="xCreditsCurrentPayer"></span><button id="xCreditsBindDeveloper" type="button" aria-describedby="xCreditsBindHint" hidden></button><span id="xCreditsBindHint" hidden></span><div id="xCreditsBindGuide" hidden><p id="xCreditsBindStatus" role="status"></p><div><button id="xCreditsRegisterApp" type="button" aria-controls="xPayerPage"></button><button id="xCreditsBindDismiss" type="button"></button></div></div><dl id="xCreditsAmounts"></dl><button id="xCreditsRefresh" type="button" aria-describedby="xCreditsRefreshHint"></button><span id="xCreditsRefreshHint"></span><span id="xCreditsRefreshStatus" role="status"></span><button id="xCreditsSettings" type="button" aria-controls="xPayerPage" hidden>'''''+icon('gear')+r'''</button>';
      identity=panel.querySelector('#xCreditsCurrentPayer');amounts=panel.querySelector('#xCreditsAmounts');
      bindButton=panel.querySelector('#xCreditsBindDeveloper');
      OAUI.set(bindButton,'绑定');
      bindButton.setAttribute('aria-label',OAUI.format('绑定开发者账户'));
-     bindButton.onclick=event=>{if(event.isTrusted&&confirmedUnbound&&scope().overview)bindDeveloper();};
+     OAUI.set(panel.querySelector('#xCreditsBindHint'),'在浏览器打开 X Developer Console');
+     bindGuide=panel.querySelector('#xCreditsBindGuide');
+     bindStatus=panel.querySelector('#xCreditsBindStatus');
+     registerApp=panel.querySelector('#xCreditsRegisterApp');
+     const dismiss=panel.querySelector('#xCreditsBindDismiss');
+     OAUI.set(registerApp,'登记 App');
+     OAUI.set(dismiss,'取消');
+     bindButton.onclick=event=>{
+       if(event.isTrusted&&event.detail<2&&confirmedUnbound&&scope().overview)void openDeveloper();
+     };
+     registerApp.onclick=event=>{
+       if(event.isTrusted&&confirmedUnbound&&scope().overview&&!bindGuide.hidden&&!consoleOpening){
+         bindGuide.hidden=true;consoleOpened=false;void bindDeveloper(true);
+       }
+     };
+     dismiss.onclick=event=>{
+       if(!event.isTrusted)return;
+       bindGuide.hidden=true;consoleOpened=false;
+       bindButton.focus({preventScroll:true});
+     };
      refreshButton=panel.querySelector('#xCreditsRefresh');
      refreshStatus=panel.querySelector('#xCreditsRefreshStatus');
      const hint='本次仅向 X 查询一次余额，费用归当前配置的 App。X 未单列该接口费率。';
@@ -803,10 +872,7 @@ function OAXOverviewCredits({scope,read,refreshBalance,openBilling,bindDeveloper
    if(!panel.isConnected)dock.prepend(panel);
    paintIdentity();
    refreshButton.hidden=settingsButton.hidden=!snapshot?.payer;paintRefresh();
-   if(settingsFocus){
-     if(!settingsButton.hidden&&document.activeElement===settingsFocus)settingsButton.focus({preventScroll:true});
-     settingsFocus=null;
-   }
+   applyReturnFocus();
    const balance=snapshot?.balance,value=balance?.total_balance;
    const total=metric('total','总余额',money(value,'narrowSymbol'));
    if(Number.isFinite(value)){
@@ -854,9 +920,11 @@ function OAXOverviewCredits({scope,read,refreshBalance,openBilling,bindDeveloper
    if(disposed)return;
    const active=scope();
    if(!active.overview){
-     settingsFocus=null;clearTimeout(timer);
+     returnFocus=null;clearTimeout(timer);
      if(revision!==null){request++;revision=null;snapshot=null;confirmedUnbound=false;}
      if(refreshStatus)OAUI.raw(refreshStatus,'');
+     if(bindGuide)bindGuide.hidden=true;
+     consoleOpened=false;
      panel?.remove();workspace.style.removeProperty('--x-balance-clearance');return;
    }
    if(revision===active.revision)return;
@@ -879,9 +947,18 @@ function OAXOverviewCredits({scope,read,refreshBalance,openBilling,bindDeveloper
    sync();
  }
  document.addEventListener('visibilitychange',schedule);
- function focusSettings(){
-   if(settingsButton?.isConnected&&!settingsButton.hidden)settingsButton.focus({preventScroll:true});
-   else settingsFocus=document.activeElement;
+ function applyReturnFocus(){
+   if(!returnFocus)return;
+   const {binding,previous}=returnFocus;
+   const button=binding?bindButton:settingsButton;
+   if(!button?.isConnected||button.hidden)return;
+   returnFocus=null;
+   if(document.activeElement===previous)button.focus({preventScroll:true});
+   if(binding)OAUI.set(refreshStatus,'已取消登记。');
+ }
+ function focusSettings(binding=false){
+   returnFocus={binding,previous:document.activeElement};
+   applyReturnFocus();
  }
  return {sync,reload,focusSettings,dispose(){
    disposed=true;request++;clearTimeout(timer);document.removeEventListener('visibilitychange',schedule);

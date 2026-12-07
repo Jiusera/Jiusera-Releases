@@ -49,6 +49,7 @@ SCRIPT = r'''
  const accountPanel=$('accountPanel'),accountList=$('accounts'),platformNavigation=$('platformNavigation');
  const addWechatAccount=document.createElement('button'),addXhsAccount=document.createElement('button');
  const addXAccount=$('xPayerBind');
+ const xAuthorizationRows=[$('xDesktopAdd'),$('xDesktopAddNote')];
  const compactAccounts=matchMedia('(max-width:560px)');
  const wechatSide=$('wbWechatTools'),wechatBack=$('wechatWorkspaceBack');
  const wechatActions=$('accountTools').parentElement;
@@ -658,6 +659,14 @@ SCRIPT = r'''
      const developer=document.createElement('button');developer.type='button';
      OAUI.raw(developer,'X Developer Console');
      developer.onclick=()=>{menu.open=false;void openXDeveloper(row);};
+     const assigned=document.createElement('button');assigned.type='button';
+     OAUI.set(assigned,'当前开发者 App 授权');
+     assigned.onclick=event=>{
+       if(!event.isTrusted)return;
+       menu.open=false;
+       void desktopXAuthorization(row,true);
+     };
+     if(row.binding_revision)actions.append(assigned);
      actions.append(developer);
    }
    if(row.platform_id===wechatPlatform){
@@ -1281,7 +1290,8 @@ SCRIPT = r'''
      const duplicate=row.platform_id===wechatPlatform&&visible.some(other=>other!==row&&name(other)===name(row));
      records.set(id,old?.row===row&&old.duplicate===duplicate?old:{row,duplicate,node:accountCard(row,duplicate),audienceRequested:false});
    }
-   const next=[...(addAccount?[addAccount]:[]),...[...records.values()].map(record=>record.node)];
+   const next=[...(addAccount?[addAccount]:[]),...(addAccount===addXAccount?xAuthorizationRows:[]),
+     ...[...records.values()].map(record=>record.node)];
    const emptyNotice=$('platformAccountEmpty');
    emptyNotice.hidden=!(isAccountWorkspace()&&!visible.length);
    if(!visible.length){
@@ -1560,10 +1570,11 @@ SCRIPT = r'''
  const xNativePublish=OAXNativePublish(tool,current,openXLink,OAUI);
  const xPayer=OAXPayer((operation,args)=>tool('x.ui.action',{operation,arguments:args}),current,openXLink,
    ()=>refresh({afterWrite:true}),reset=>xOverviewCredits.reload(reset),desktopXAuthorization,{
+    desktopOverview:()=>ready&&!closed&&isXWorkspace()&&xPage==='overview'&&!$('xOverview').hidden,
     openBilling:()=>openView(xPlatform,{user:true,focus:true,page:'billing'}),
-    backToOverview:async()=>{
+    backToOverview:async(fromDeveloperRegistration=false)=>{
       await openView(xPlatform,{user:true,focus:true});
-      if(isXWorkspace()&&xPage==='overview')xOverviewCredits.focusSettings();
+      if(isXWorkspace()&&xPage==='overview')xOverviewCredits.focusSettings(fromDeveloperRegistration);
     }
    });
  xManagement=OAXManagement.mount((operation,args)=>tool('x.ui.action',{operation,arguments:args}),openXLink,async(cid,original)=>{await refresh({afterWrite:true});if(!closed&&original?.platform==='x'&&activePlatform==='x'&&original.epoch===platformEpoch&&original.intent===selectionIntent){const row=rows.find(r=>r.platform_id==='x'&&r.connection_id===cid);if(row&&platformConnection===cid)await select(key(row));}},{captureSelection:()=>({platform:activePlatform,epoch:platformEpoch,intent:selectionIntent}),selectedAccount:()=>current()?.platform_id==='x'?current().connection_id:null,sendChatRequest,canSendChatRequest:()=>!!hostCapabilities.message?.text,onStatusChange:updateXDeveloper});
@@ -1609,6 +1620,7 @@ SCRIPT = r'''
  document.querySelectorAll('[data-workspace-project]').forEach(button=>button.addEventListener('click',()=>$('contextSettingsTab').click()));
  let xToolsOrigin=null;
  const xOverviewCredits=OAXOverviewCredits({openBilling:xPayer.billing,bindDeveloper:xPayer.bindDeveloper,
+   openDeveloperConsole:()=>openXLink('https://console.x.com/'),
    read:async()=>content(await tool('x.ui.action',{operation:'PAYER_BALANCE_SNAPSHOT',arguments:{}})),
    refreshBalance:async(payer,args)=>{
      const reply=await tool('x.ui.action',{operation:'PAYER_BALANCE_REFRESH',arguments:{payer,...args}});
@@ -1619,7 +1631,7 @@ SCRIPT = r'''
      const active=ready&&!closed&&isXWorkspace()&&xPage==='overview'&&!xBindingOpen;
      return {revision:catalogueChanges,overview:active&&!platformConnection&&!$('xOverview').hidden};
    }});
- let xHomeScope='',xHomeRun=0;
+ let xHomeScope='',xHomeRun=0,xHomePayerTarget=null;
  const xHomeAuthText={REFRESH_DUE:'已绑定，获准发帖时自动续期',REFRESHING:'已绑定，正在续期',
    REFRESH_UNKNOWN:'续期结果待核，原任务仍可查询。',ACTION_REQUIRED:'原授权不可用，请重新授权原应用。',
    RECORDED:''};
@@ -1684,6 +1696,11 @@ SCRIPT = r'''
    if(row)xHomeIdentity(row);
    if(id===xHomeScope)return;
    xHomeScope=id;
+   const payerButton=$('xHomeAuthorizePayer'),payerHint=$('xHomePayerHint');
+   xHomePayerTarget=null;
+   payerButton.hidden=true;payerButton.disabled=false;
+   $('xHomeAppAssignment').hidden=!row;
+   if(row)OAUI.set(payerHint,'正在核对当前开发者 App…');
    if(!row)OAUI.raw($('xHomeFollowerNumber'),'—');
    $('xHomeScheduleNotice').hidden=true;$('xHomePendingNotice').hidden=true;
    const run=++xHomeRun;
@@ -1692,6 +1709,25 @@ SCRIPT = r'''
    OAUI.set($('xHomePendingState'),row?'正在读取本机任务回执…':'');
    if(!row)return;
    const current=()=>run===xHomeRun&&xHomeKey(xHomeAccount())===id;
+   const target={connection_id:row.connection_id,binding_revision:row.binding_revision};
+   void xPanelRead('DESKTOP_PAYER_TARGET',target).then(result=>{
+     if(!current())return;
+     if(result.connection_id!==target.connection_id||result.binding_revision!==target.binding_revision||
+        !/^[a-f0-9]{64}$/.test(result.route_id||''))throw Error('X_BINDING_CHANGED');
+     xHomePayerTarget={...target,route_id:result.route_id};
+     OAUI.set(payerButton,result.switch_application?'迁移到当前 App':'续授当前 App');
+     OAUI.set(payerHint,result.switch_application
+       ? '@{0} · {1}（{2}）。身份核对可能计费，旧回执保留。迁移后需重新启用本号发帖。'
+       : '@{0} · {1}（{2}）。身份核对可能计费，原发帖设置保留。',result.username,result.application,result.payer);
+     payerButton.hidden=false;
+   }).catch(error=>{
+     if(!current())return;
+     OAUI.set(payerHint,{
+       X_DESKTOP_APP_REQUIRED:'请先在开发者账单登记 Native App。',
+       X_PAYER_SELECTION_REQUIRED:'请先在开发者账单选择当前开发者账户。',
+       X_DESKTOP_APP_AMBIGUOUS:'当前开发者账户有多个 App，暂不能确定授权目标。',
+     }[error.message]||'当前开发者 App 暂无法核实。');
+   });
    let attempts=[],scheduled=null,hasAttempts=false;
    const updatePending=()=>{
      if(!current()||!hasAttempts&&!scheduled)return;
@@ -1894,9 +1930,10 @@ SCRIPT = r'''
      if(focus)$('xHomeSettings').focus({preventScroll:true});
    }else{
      void editors.get(xPlatform)?.loadAccountScope(row.connection_id);
-     void xManagement.activate();
+     const activation=xManagement.activate();
      if(page==='tools'||page==='drafts')openXWorkspaceTools(page);
      else if(focus)$('xWorkspaceHome').focus({preventScroll:true});
+     return activation;
    }
  }
  $('xPlatformOverviewBack').onclick=()=>{
@@ -1908,6 +1945,20 @@ SCRIPT = r'''
  };
  $('xWorkspaceHome').onclick=()=>openXWorkspacePage('home',{focus:true});
  $('xHomeSettings').onclick=()=>openXWorkspacePage('settings',{focus:true});
+ $('xHomeAuthorizePayer').onclick=async event=>{
+   if(!event.isTrusted||!xHomePayerTarget||event.currentTarget.disabled)return;
+   const target=xHomePayerTarget;
+   if(target.connection_id!==xHomeAccount()?.connection_id||target.binding_revision!==xHomeAccount()?.binding_revision)return;
+   event.currentTarget.disabled=true;
+   await openXWorkspacePage('settings');
+   const stillSelected=()=>isXWorkspace()&&xPage==='settings'&&
+     current()?.connection_id===target.connection_id&&current()?.binding_revision===target.binding_revision;
+   if(!stillSelected())return;
+   OAUI.set($('xWorkspaceBack'),'返回内容配置');
+   document.body.classList.add('oa-x-tools');
+   await xManagement.openAuthorization(true,true);
+   if(stillSelected())await xManagement.authorizeAssigned(target);
+ };
  function openXPublish(){
    openXWorkspacePage('tools');
    const panel=$('xNativePublish');panel.open=true;panel.querySelector('summary').focus({preventScroll:true});
@@ -2125,14 +2176,17 @@ SCRIPT = r'''
  });
  $('contextSettingsTab').addEventListener('click',()=>{closeXTools();contextOpen=true;showSettings(activePlatform);xManagement.deactivate();xhsManagement.deactivate();$('xCapabilities').hidden=activePlatform!=='x';projectContext.activate();});
  $('platformSettingsTab').addEventListener('click',()=>{contextOpen=false;projectContext.deactivate();showSettings(activePlatform);if(activePlatform==='x')xManagement.activate();if(activePlatform==='xiaohongshu')xhsManagement.activate();});
- async function desktopXAuthorization(target){
+ async function desktopXAuthorization(target,assigned=false){
    if(!isXWorkspace())return;
    if(!target){await openXAuthorization(false);return;}
    const row=rows.find(candidate=>candidate.platform_id===xPlatform&&
      candidate.connection_id===target.connection_id&&candidate.binding_revision===target.binding_revision);
    if(!row)return;
    await openView(xPlatform,{user:true,connection:row.connection_id,page:'home'});
-   if(xHomeKey(xHomeAccount())===xHomeKey(row))await openXAuthorization(true);
+   if(xHomeKey(xHomeAccount())===xHomeKey(row)){
+     if(assigned)$('xHomeAppAssignment').scrollIntoView({block:'nearest'});
+     else await openXAuthorization(true);
+   }
  }
  async function openXAuthorization(existing){
    if(current())openXWorkspacePage('settings');

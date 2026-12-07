@@ -144,11 +144,14 @@ class PhoneBindings:
             return saved['payer'] if saved['payer'] in names else None
         return next(iter(names)) if len(names)==1 else None
 
-    def activate_payer(self, payer, expected_payer=None):
+    def activate_payer(self, payer, expected_payer=None, expected_route_id=None):
         self.platform._prepare()
         with locked(self.directory/'phone-flow.lock'), locked(self.directory/'connection.lock'):
             routes=self.routes()
             require(any(row['payer']==payer for row in routes.values()),'X_PAYER_NOT_REGISTERED')
+            assigned = [key for key,row in routes.items() if row['payer']==payer]
+            if expected_route_id is not None:
+                require(assigned==[expected_route_id], 'X_PAYER_SELECTION_CHANGED')
             current=self.current_payer(routes)
             if current!=payer:
                 require(current==expected_payer,'X_PAYER_SELECTION_CHANGED')
@@ -159,7 +162,13 @@ class PhoneBindings:
                             (active['state'] not in LIVE or active['deadline']<=self.platform.clock()),
                             'X_PHONE_AUTHORIZATION_IN_PROGRESS')
             atomic_write(self.directory/'phone-current-payer.json',{'payer':payer})
+            if len(assigned)==1:
+                # Keep the older payer file byte contract for software rollback.
+                atomic_write(self.directory/'phone-current-explicit-app.json',{'route_id':assigned[0]})
         return {'payer':payer}
+
+    def app_explicitly_selected(self, route_id):
+        return read_optional(self.directory/'phone-current-explicit-app.json') == {'route_id':route_id}
 
     def require_current_app(self, account):
         routes=self.routes()

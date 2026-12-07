@@ -165,6 +165,10 @@ UI_SPEC = {'oneOf': [schema({'operation': {'type': 'string', 'const': op},
     ('APP_DRAFT_SAVE', schema({'application_name': APP_NAME, 'client_id': CLIENT},
                               {'connection_id': CID, 'expected_user_id': POST})),
     ('APP_DRAFT_AUTHORIZE', schema({'revision': APP_SELECTION}, {'connection_id': CID})),
+    ('DESKTOP_PAYER_TARGET', schema(APP_BEARER_TARGET)),
+    ('DESKTOP_ADD', schema({'request_id':PHONE_REQUEST,'consent':CONFIRM_COST},
+                          APP_BEARER_TARGET|{'resume':CONFIRM_COST,'route_id':APP_SELECTION})),
+    ('DESKTOP_ADD_CANCEL', schema({'request_id':PHONE_REQUEST})),
     ('SETUP_BEGIN', schema({}, {'connection_id': CID})),
     ('SETUP_READ', schema({'panel_key': SETUP_KEY}, {'connection_id': CID})),
     ('SETUP_CANCEL', schema({'panel_key': SETUP_KEY})),
@@ -193,7 +197,8 @@ UI_SPEC = {'oneOf': [schema({'operation': {'type': 'string', 'const': op},
     ('PHONE_CANCEL',schema({'request_id':PHONE_REQUEST})),
     ('PAYER_DIRECTORY',schema({'period':{'type':'string','enum':['CURRENT','PREVIOUS']}})),
     ('PAYER_BALANCE_SNAPSHOT',schema({}, {'period':{'type':'string','enum':['CURRENT','PREVIOUS']}})),
-    ('PAYER_ACTIVATE',schema({'payer':APP_NAME,'confirm':CONFIRM_COST},{'expected_payer':APP_NAME})),
+    ('PAYER_ACTIVATE',schema({'payer':APP_NAME,'confirm':CONFIRM_COST},
+                             {'expected_payer':APP_NAME,'expected_route_id':APP_SELECTION})),
     ('PAYER_REFRESH_SETTINGS',{'oneOf':[
         schema({'payer':APP_NAME}),
         schema({'payer':APP_NAME,'enabled':{'type':'boolean'},
@@ -472,6 +477,12 @@ class XPlatformRouter:
                                                      a.get('connection_id'), a.get('expected_user_id'))
             if op == 'APP_DRAFT_AUTHORIZE':
                 return self.x.authorize_saved_application(a['revision'], a.get('connection_id'))
+            if op == 'DESKTOP_ADD':
+                return self.x.desktop_add(**a)
+            if op == 'DESKTOP_PAYER_TARGET':
+                return self.x.desktop_payer_target(**a)
+            if op == 'DESKTOP_ADD_CANCEL':
+                return self.x.cancel_desktop_add(a['request_id'])
             if op == 'AUTHORIZE':
                 if ('client_id' in a) != ('application_name' in a) or ('client_id' not in a and 'expected_connection_id' not in a):
                     raise WCEError('X_OWN_CLIENT_ID_REQUIRED')

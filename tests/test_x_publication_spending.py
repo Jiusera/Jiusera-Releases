@@ -1,4 +1,5 @@
 """Exercise the installed normal MCP router and real XHTTP with only an isolated opener."""
+from contextlib import closing
 from datetime import datetime, timezone
 from io import BytesIO
 import json
@@ -7,7 +8,7 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase, main
 from unittest.mock import patch
 from urllib.error import HTTPError
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 from wce.contracts import Secret, WCEError
 from wce.own_connection_policy import atomic_write
@@ -42,7 +43,7 @@ class Opener:
         verb = request.get_method()
         query = parse_qs(url.query)
         owner = request.get_header('Authorization')
-        assert owner in ('Bearer fixture-123','Bearer fixture-456',None)
+        assert owner in (None,*('Bearer fixture-'+prefix+uid for prefix in ('','shared-') for uid in ('123','456','789')))
         self.calls.append((verb,url.path,query,owner))
         if not self.pending:
             raise AssertionError(f'Unexpected X request: {verb} {url.path}')
@@ -154,6 +155,310 @@ class TestPublicationSpending(TestCase):
                             expected_application=self.x._connection(cid)['credential_scope'])
             self.assertEqual(credits.get('reason'),'X_CREDITS_FREE_UNVERIFIED')
         self.assertEqual(self.opener.calls,[])
+    def test_desktop_add_uses_current_payer_and_resumes_one_loopback_flow(self):
+        from http.server import ThreadingHTTPServer
+        from functools import partial
+        from wce.x_api import CALLBACK
+        from wce.x_oauth import OAuthFlow
+        self.x.flow_factory = partial(OAuthFlow, server_factory=lambda address, handler:
+                                      ThreadingHTTPServer(('127.0.0.1', 0), handler))
+        self.addCleanup(self.x.close)
+        self.ui('PHONE_APP_SAVE',client_id='fixture-client-a',name='Payer A App',payer='Payer A',
+                purpose='Desk A',confirm=True)
+        self.ui('PHONE_APP_SAVE',client_id='fixture-client-b',name='Payer B App',payer='Payer B',
+                purpose='Desk B',confirm=True)
+        before = self.x._load()
+        args = {'request_id':'a'*32,'consent':True}
+        started = self.ui('DESKTOP_ADD',**args)
+        self.assertEqual(started['state'],'AWAITING_AUTHORIZATION')
+        url = urlsplit(started['authorization_url'])
+        self.assertEqual((url.scheme,url.netloc,url.path),('https','x.com','/i/oauth2/authorize'))
+        query = parse_qs(url.query)
+        self.assertEqual(query['client_id'],['fixture-client-a'])
+        self.assertEqual(query['redirect_uri'],[CALLBACK])
+        self.assertEqual(query['code_challenge_method'],['S256'])
+        self.assertEqual(self.ui('DESKTOP_ADD',**args),started)
+        self.assertEqual(self.ui('DESKTOP_ADD',resume=True,**args),started)
+        self.error('x.ui.action','X_DESKTOP_SESSION_UNAVAILABLE',operation='DESKTOP_ADD',
+                   arguments=args|{'request_id':'b'*32,'resume':True})
+        self.error('x.ui.action','X_AUTHORIZATION_IN_PROGRESS',operation='DESKTOP_ADD',
+                   arguments=args|{'request_id':'b'*32})
+        self.assertEqual(self.opener.calls,[])
+        self.assertEqual(self.x._load(),before)
+        self.opener.queue('POST','/2/oauth2/token',{'access_token':'fixture-123','refresh_token':'fixture-refresh',
+                          'token_type':'bearer','expires_in':7200,'scope':' '.join(SCOPES)})
+        self.opener.queue('GET','/2/users/me',{'data':{'id':'789','username':'fixture_new','name':'New fixture'}})
+        self.assertTrue(self.x.flow.consume({'state':query['state'],'code':['synthetic-approval']}))
+        self.assertFalse(self.x.flow.consume({'state':query['state'],'code':['synthetic-approval']}))
+        result = self.ui('DESKTOP_ADD',resume=True,**args)
+        self.assertEqual((result['state'],result['result']['connection_id']),('BOUND','x-789'))
+        connected = self.x._load()['connections']
+        self.assertEqual(connected[A],before['connections'][A])
+        self.assertEqual(connected[B],before['connections'][B])
+        self.assertEqual(connected['x-789']['payer_route'],fingerprint(['x-phone-app','fixture-client-a']))
+        self.assertFalse(self.x._spending_view(connected['x-789'])['enabled'])
+        self.assertEqual([(call[0],call[1]) for call in self.opener.calls],
+                         [('POST','/2/oauth2/token'),('GET','/2/users/me')])
+
+    def assigned_desktop(self, cid, request_id):
+        from functools import partial
+        from http.server import ThreadingHTTPServer
+        from wce.x_oauth import OAuthFlow
+        self.x.flow_factory = partial(OAuthFlow, server_factory=lambda address, handler:
+                                      ThreadingHTTPServer(('127.0.0.1',0),handler))
+        target=self.ui('DESKTOP_PAYER_TARGET',connection_id=cid,binding_revision=self.rev[cid])
+        args={key:target[key] for key in ('connection_id','binding_revision','route_id')}
+        args.update(request_id=request_id,consent=True)
+        started=self.ui('DESKTOP_ADD',**args)
+        return target,args,started
+
+    def assigned_callback(self, started, **query):
+        from http.client import HTTPConnection
+        from wce.x_api import CALLBACK
+        parsed=urlsplit(started['authorization_url'])
+        fields=parse_qs(parsed.query)
+        self.assertEqual((parsed.scheme,parsed.netloc,parsed.path),('https','x.com','/i/oauth2/authorize'))
+        self.assertEqual(fields['redirect_uri'],[CALLBACK])
+        self.assertEqual(fields['code_challenge_method'],['S256'])
+        with closing(HTTPConnection('127.0.0.1',self.x.flow.server.server_port,timeout=2)) as http:
+            http.request('GET','/x/callback?'+urlencode({'state':fields['state'][0],**query}),
+                         headers={'Host':'127.0.0.1:62197'})
+            reply=http.getresponse()
+            self.assertEqual(reply.status,303)
+            reply.read()
+        return parse_qs(parsed.query)['client_id'][0]
+
+    def queue_assigned_identity(self, uid):
+        self.opener.queue('POST','/2/oauth2/token',{'access_token':'fixture-shared-'+uid,
+            'refresh_token':'fixture-refresh','token_type':'bearer','expires_in':7200,'scope':' '.join(SCOPES)})
+        self.opener.queue('GET','/2/users/me',{'data':{'id':uid,'username':'fixture_'+uid,'name':'Fixture '+uid}})
+
+    def test_desktop_moves_three_existing_accounts_to_one_app_without_replaying_old_work(self):
+        self.addCleanup(self.x.close)
+        original=self.x._load()
+        C='x-789'
+        third=original['connections'][A]|{'connection_id':C,'client_id':'fixture-client-c',
+            'application_name':'Original C','profile':{'id':'789','name':'Fixture C','username':'fixture_c'},
+            'credential_scope':fingerprint(['x','fixture-client-c','789']),
+            'binding_revision':fingerprint([C,'binding'])}
+        original['connections'][C]=third
+        self.rev[C]=third['binding_revision']
+        self.x._save(original)
+        self.keychain.put(third['credential_scope'],Secret(json.dumps({'access_token':'fixture-789','refresh_token':'fixture-refresh'})))
+        target_app='fixture-shared-app'
+        self.ui('PHONE_APP_SAVE',client_id=target_app,name='Shared Native App',payer='Selected payer',
+                purpose='Original workbench',confirm=True)
+        self.ui('PAYER_ACTIVATE',payer='Selected payer',confirm=True)
+        for idx,cid in enumerate((A,B,C),1):
+            uid=cid[2:]
+            before=self.x._load()['connections'][cid]
+            posted='older-success-'+uid
+            self.local_receipt(cid,posted,'post',{'text':'Previous post'}, {'post_id':'910'+uid})
+            saved=self.x._attempt_path(cid,'post',posted)
+            old_bytes=saved.read_bytes()
+            unknown='older-unknown-'+uid
+            self.local_receipt(cid,unknown,'post',{'text':'Previous unknown'}, {})
+            old_path=self.x._attempt_path(cid,'post',unknown)
+            old_receipt=json.loads(old_path.read_bytes())|{'state':'RESULT_UNKNOWN'}
+            atomic_write(old_path,old_receipt)
+            unknown_bytes=old_path.read_bytes()
+            draft='older-draft-'+uid
+            draft_path=self.x.root/('production-original-post-'+fingerprint(draft)+'.json')
+            draft_intent={'connection_id':cid,'binding_revision':self.rev[cid],'media_keys':[],
+                           'fingerprint':fingerprint(['Unsubmitted original draft',[]])}
+            atomic_write(draft_path,draft_intent)
+            draft_bytes=draft_path.read_bytes()
+            target,args,started=self.assigned_desktop(cid,str(idx)*32)
+            self.assertTrue(target['switch_application'])
+            self.assertEqual(target['payer'],'Selected payer')
+            self.queue_assigned_identity(uid)
+            self.assertEqual(self.assigned_callback(started,code='fixture-grant'),target_app)
+            result=self.ui('READ',authorization_handle=started['authorization_handle'])['authorization']
+            self.assertEqual((result['state'],result['result']['connection_id']),('BOUND',cid))
+            after=self.x._load()
+            live=after['connections'][cid]
+            self.assertEqual((live['client_id'],live['payer_route']),(target_app,target['route_id']))
+            self.assertEqual(after['retired'][cid][before['credential_scope']],before)
+            self.assertIsNotNone(self.keychain.load(before['credential_scope']))
+            self.assertNotEqual(self.rev[cid],live['binding_revision'])
+            self.rev[cid]=live['binding_revision']
+            self.assertFalse(self.x._spending_view(live)['enabled'])
+            for key,expected in ((posted,'SUCCEEDED'),(unknown,'RESULT_UNKNOWN')):
+                read=self.ok('own.x.production',connection_id=cid,action='status',post_attempt_id=key)
+                self.assertEqual(read['state'],expected)
+            result=self.ok('own.x.production',connection_id=cid,action='start',text='New work '+uid)
+            self.assertEqual(result['error'],DISABLED)
+            self.change(cid,True)
+            result=self.ok('own.x.production',connection_id=cid,action='publish',post_attempt_id=draft,
+                           text='Unsubmitted original draft',prior_submission='NOT_SUBMITTED')
+            self.assertEqual(result['error'],'X_BINDING_CHANGED')
+            result=self.ok('own.x.production',connection_id=cid,action='verify',post_attempt_id=posted)
+            self.assertEqual(result['error'],'X_ORIGINAL_APPLICATION_UNAVAILABLE')
+            result=self.ok('own.x.production',connection_id=cid,action='publish',post_attempt_id=unknown,
+                           text='Previous unknown',prior_submission='UNKNOWN')
+            self.assertEqual(result['state'],'RESULT_UNKNOWN')
+            self.assertEqual(saved.read_bytes(),old_bytes)
+            self.assertEqual(old_path.read_bytes(),unknown_bytes)
+            self.assertEqual(draft_path.read_bytes(),draft_bytes)
+            start=len(self.opener.calls)
+            text='New work '+uid
+            post_id='920'+uid
+            self.opener.queue('POST','/2/tweets',{'data':{'id':post_id}})
+            self.opener.queue('GET','/2/tweets/'+post_id,{'data':{'id':post_id,'author_id':uid,'text':text,
+                              'created_at':'2026-12-03T01:59:42Z'}})
+            new=self.ok('own.x.production',connection_id=cid,action='start',text=text)
+            self.assertEqual(new['state'],'MATCHED')
+            receipt=self.x._receipt(cid,'post',new['post_attempt_id'])[1]
+            self.assertEqual(receipt['payer_route'],target['route_id'])
+            self.assertEqual(receipt['application_scope'],live['credential_scope'])
+            self.assertEqual([row[3] for row in self.opener.calls[start:]],['Bearer fixture-shared-'+uid]*2)
+        self.assertEqual([row[:2] for row in self.opener.calls],
+             [('POST','/2/oauth2/token'),('GET','/2/users/me'),('POST','/2/tweets'),('GET','/2/tweets/920123'),
+              ('POST','/2/oauth2/token'),('GET','/2/users/me'),('POST','/2/tweets'),('GET','/2/tweets/920456'),
+              ('POST','/2/oauth2/token'),('GET','/2/users/me'),('POST','/2/tweets'),('GET','/2/tweets/920789')])
+
+    def test_desktop_assigned_preserves_same_app_and_rejects_conflicting_callbacks(self):
+        self.addCleanup(self.x.close)
+        self.ui('PHONE_APP_SAVE',client_id='fixture-client-a',name='Original A',payer='Current payer',purpose='Same App',confirm=True)
+        self.ui('PHONE_APP_SAVE',client_id='fixture-different-app',name='Different',payer='Other payer',purpose='Other App',confirm=True)
+        original=self.x._load()
+        app,args,started=self.assigned_desktop(A,'a'*32)
+        self.assertFalse(app['switch_application'])
+        self.error('x.ui.action','X_AUTHORIZATION_SESSION_MISMATCH',operation='DESKTOP_ADD',
+                   arguments=args|{'connection_id':B})
+        self.queue_assigned_identity('456')
+        self.assigned_callback(started,code='wrong-user')
+        failed=self.ui('READ',authorization_handle=started['authorization_handle'])['authorization']
+        self.assertEqual(failed['result']['error'],'X_AUTHORIZATION_ACCOUNT_MISMATCH')
+        self.assertEqual(self.x._load(),original)
+        _,_,started=self.assigned_desktop(A,'b'*32)
+        self.assigned_callback(started,error='access_denied')
+        self.assertEqual(self.ui('READ',authorization_handle=started['authorization_handle'])['authorization']['state'],'DENIED')
+        self.assertEqual(self.x._load(),original)
+        _,_,started=self.assigned_desktop(A,'c'*32)
+        self.ui('PAYER_ACTIVATE',payer='Other payer',expected_payer='Current payer',confirm=True)
+        self.opener.queue('POST','/2/oauth2/token',{'access_token':'fixture-shared-123',
+                          'refresh_token':'fixture-refresh','scope':' '.join(SCOPES),'token_type':'bearer','expires_in':7200})
+        self.assigned_callback(started,code='changed-payer')
+        failed=self.ui('READ',authorization_handle=started['authorization_handle'])['authorization']
+        self.assertEqual(failed['result']['error'],'X_PAYER_SELECTION_CHANGED')
+        self.assertEqual(self.x._load(),original)
+        self.ui('PAYER_ACTIVATE',payer='Current payer',expected_payer='Other payer',confirm=True)
+        _,_,started=self.assigned_desktop(A,'d'*32)
+        self.queue_assigned_identity('123')
+        revision=fingerprint([A,'concurrent-change'])
+        original_profile=self.api.profile
+        def change_while_checking(*args,**kwargs):
+            result=original_profile(*args,**kwargs)
+            saved=self.x._load()
+            saved['connections'][A]['binding_revision']=revision
+            self.x._save(saved)
+            return result
+        with patch.object(self.api,'profile',side_effect=change_while_checking):
+            self.assigned_callback(started,code='racing-binding')
+        failed=self.ui('READ',authorization_handle=started['authorization_handle'])['authorization']
+        self.assertEqual(failed['result']['error'],'X_BINDING_CHANGED')
+        self.assertEqual(self.x._load()['connections'][A],original['connections'][A]|{'binding_revision':revision})
+        self.rev[A]=revision
+        _,_,started=self.assigned_desktop(A,'e'*32)
+        self.queue_assigned_identity('123')
+        self.assigned_callback(started,code='same-app')
+        self.assertEqual(self.ui('READ',authorization_handle=started['authorization_handle'])['authorization']['state'],'BOUND')
+        row=self.x._load()['connections'][A]
+        self.assertEqual(row['binding_revision'],self.rev[A])
+        self.assertTrue(self.x._spending_view(row)['enabled'])
+
+    def test_desktop_callback_diagnostics_distinguish_exchange_and_identity_failures(self):
+        self.addCleanup(self.x.close)
+        self.ui('PHONE_APP_SAVE',client_id='fixture-shared-app',name='Shared App',payer='Payer',purpose='Fixture',confirm=True)
+        original=self.x._load()
+        _,_,started=self.assigned_desktop(A,'a'*32)
+        self.opener.queue('POST','/2/oauth2/token',OSError('synthetic exchange link lost'))
+        self.assigned_callback(started,code='exchange')
+        self.assertEqual(self.ui('READ',authorization_handle=started['authorization_handle'])['authorization'],
+             {'state':'FAILED','result':{'error':'X_RESPONSE_UNKNOWN',
+                                        'diagnostic':{'stage':'TOKEN_EXCHANGE','kind':'TRANSPORT_ERROR'}}})
+        _,_,started=self.assigned_desktop(A,'b'*32)
+        self.opener.queue('POST','/2/oauth2/token',{'access_token':'fixture-shared-123',
+                          'refresh_token':'fixture-refresh','scope':' '.join(SCOPES),'token_type':'bearer','expires_in':7200})
+        self.opener.queue('GET','/2/users/me',{},503)
+        self.assigned_callback(started,code='identity')
+        self.assertEqual(self.ui('READ',authorization_handle=started['authorization_handle'])['authorization'],
+             {'state':'FAILED','result':{'error':'X_HTTP_503',
+                                        'diagnostic':{'stage':'IDENTITY_READ','kind':'HTTP_ERROR','http_status':503}}})
+        self.assertEqual(self.x._load(),original)
+
+    def test_desktop_add_checks_payer_again_before_identity_read(self):
+        from http.server import ThreadingHTTPServer
+        from functools import partial
+        from wce.x_oauth import OAuthFlow
+        self.x.flow_factory = partial(OAuthFlow, server_factory=lambda address, handler:
+                                      ThreadingHTTPServer(('127.0.0.1', 0), handler))
+        self.addCleanup(self.x.close)
+        self.ui('PHONE_APP_SAVE',client_id='fixture-client-a',name='First App',payer='Payer A',
+                purpose='Desk A',confirm=True)
+        self.ui('PHONE_APP_SAVE',client_id='fixture-client-b',name='Second App',payer='Payer B',
+                purpose='Desk B',confirm=True)
+        args = {'request_id':'a'*32,'consent':True}
+        started = self.ui('DESKTOP_ADD',**args)
+        self.ui('PAYER_ACTIVATE',payer='Payer B',expected_payer='Payer A',confirm=True)
+        query = parse_qs(urlsplit(started['authorization_url']).query)
+        self.opener.queue('POST','/2/oauth2/token',{'access_token':'fixture-123','refresh_token':'fixture-refresh',
+                          'token_type':'bearer','expires_in':7200,'scope':' '.join(SCOPES)})
+        self.assertTrue(self.x.flow.consume({'state':query['state'],'code':['synthetic-approval']}))
+        result = self.ui('DESKTOP_ADD',resume=True,**args)
+        self.assertEqual(result,{'state':'FAILED','result':{'error':'X_PAYER_SELECTION_CHANGED'}})
+        self.assertEqual([(call[0],call[1]) for call in self.opener.calls],[('POST','/2/oauth2/token')])
+
+    def test_desktop_add_rejects_unresolved_application_configuration_without_wire(self):
+        args = {'request_id':'a'*32,'consent':True}
+        self.error('x.ui.action','X_DESKTOP_APP_REQUIRED',operation='DESKTOP_ADD',arguments=args)
+        self.ui('PHONE_APP_SAVE',client_id='fixture-client-a',name='Payer A App',payer='Payer A',
+                purpose='Desk A',confirm=True)
+        self.ui('APP_DRAFT_SAVE',client_id='fixture-client-other',application_name='Other draft')
+        self.error('x.ui.action','X_DESKTOP_APP_DRAFT_CONFLICT',operation='DESKTOP_ADD',arguments=args)
+        self.ui('PHONE_APP_SAVE',client_id='fixture-client-b',name='Second App',payer='Payer A',
+                purpose='Desk B',confirm=True)
+        self.error('x.ui.action','X_DESKTOP_APP_AMBIGUOUS',operation='DESKTOP_ADD',arguments=args)
+        self.ui('PHONE_APP_SAVE',client_id='fixture-client-c',name='Other App',payer='Payer B',
+                purpose='Desk C',confirm=True)
+        (self.x.root/'phone-current-payer.json').unlink()
+        self.error('x.ui.action','X_PAYER_SELECTION_REQUIRED',operation='DESKTOP_ADD',arguments=args)
+        self.assertEqual(self.opener.calls,[])
+        self.assertIsNone(self.x.flow)
+
+    def test_explicit_current_app_does_not_import_the_other_saved_draft_identity(self):
+        from functools import partial
+        from http.server import ThreadingHTTPServer
+        from wce.x_oauth import OAuthFlow
+        self.addCleanup(self.x.close)
+        self.x.flow_factory = partial(OAuthFlow, server_factory=lambda address,handler:
+                                      ThreadingHTTPServer(('127.0.0.1',0),handler))
+        self.ui('APP_DRAFT_SAVE',client_id='fixture-old-draft-app',application_name='Old draft',expected_user_id='123')
+        old=self.ui('APP_DRAFT_READ')
+        route=self.ui('PHONE_APP_SAVE',client_id='fixture-shared-app',name='New App',payer='New payer',
+                      purpose='Current operating app',confirm=True)
+        args={'request_id':'a'*32,'consent':True}
+        self.error('x.ui.action','X_DESKTOP_APP_DRAFT_CONFLICT',operation='DESKTOP_ADD',arguments=args)
+        self.error('x.ui.action','X_PAYER_SELECTION_CHANGED',operation='PAYER_ACTIVATE',arguments={
+            'payer':'New payer','confirm':True,'expected_route_id':'f'*64})
+        self.ui('PAYER_ACTIVATE',payer='New payer',confirm=True,expected_route_id=route['route_id'])
+        # The public .144 reader still accepts the original-format payer file.
+        self.assertEqual(json.loads((self.x.root/'phone-current-payer.json').read_bytes()),{'payer':'New payer'})
+        begun=self.ui('DESKTOP_ADD',**args)
+        self.queue_assigned_identity('789')
+        self.assertEqual(self.assigned_callback(begun,code='correct-new-user'),'fixture-shared-app')
+        read=self.ui('DESKTOP_ADD',**args,resume=True)
+        self.assertEqual((read['state'],read['result']['connection_id']),('BOUND','x-789'))
+        self.assertEqual(self.ui('APP_DRAFT_READ'),old)
+        self.ui('APP_DRAFT_SAVE',client_id='fixture-shared-app',application_name='Same App draft',expected_user_id='123')
+        args['request_id']='b'*32
+        begun=self.ui('DESKTOP_ADD',**args)
+        self.queue_assigned_identity('789')
+        self.assigned_callback(begun,code='wrong-for-same-app-draft')
+        read=self.ui('DESKTOP_ADD',**args,resume=True)
+        self.assertEqual(read['result']['error'],'X_AUTHORIZATION_ACCOUNT_MISMATCH')
+
     def test_restore_original_application_from_unknown_renewal(self):
         from http.server import ThreadingHTTPServer
         from functools import partial

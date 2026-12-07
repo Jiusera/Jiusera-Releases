@@ -12,7 +12,28 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 
 from .contracts import WCEError
 from . import x_spending
-from .x_api import CALLBACK, SCOPES
+from .x_api import CALLBACK, SCOPES, XResponseUnknown
+
+
+def oauth_diagnostic(error, stage):
+    details = {'stage':stage}
+    if isinstance(error,XResponseUnknown):
+        details['kind'] = error.kind
+    elif isinstance(error,WCEError):
+        match = re.fullmatch(r'X_HTTP_([1-5][0-9]{2})', error.code)
+        if match:
+            details.update(kind='HTTP_ERROR', http_status=int(match[1]))
+        else:
+            details['kind'] = 'RESPONSE_INVALID'
+    else:
+        details['kind'] = 'RESPONSE_INVALID'
+    return details
+
+
+class OAuthIdentityError(WCEError):
+    def __init__(self, error):
+        super().__init__(error.code if isinstance(error,WCEError) else 'X_PROFILE_INVALID')
+        self.diagnostic = oauth_diagnostic(error,'IDENTITY_READ')
 
 
 class AuthorizationAccountMismatch(WCEError):
@@ -63,8 +84,12 @@ class OAuthFlow:
                     snapshot=flow.snapshot()
                     saved=own_result and snapshot['state']=='BOUND' and flow._committed
                     nonce=secrets.token_urlsafe(18)
-                    raw=result_page(nonce,title='Jiusera · X',saved=saved,
-                        failure='本次授权没有确认保存。请返回 Jiusera 查看原账号状态。')
+                    diagnostic=(snapshot['result'] or {}).get('diagnostic',{}) if own_result else {}
+                    failure={
+                        'TOKEN_EXCHANGE':'换取授权令牌失败，本机未保存授权。请返回 Jiusera 查看原因。',
+                        'IDENTITY_READ':'读取 X 账号身份失败，本机未保存授权。请返回 Jiusera 查看原因。',
+                    }.get(diagnostic.get('stage'),'本次授权没有确认保存。请返回 Jiusera 查看原账号状态。')
+                    raw=result_page(nonce,title='Jiusera · X',saved=saved,failure=failure)
                     self.send_response(200)
                     self.send_header('Content-Type', 'text/html; charset=utf-8')
                     self.send_header('Content-Length', str(len(raw)))
@@ -122,20 +147,29 @@ class OAuthFlow:
             self.state = 'EXCHANGING'
             verifier = self._verifier
         result, state = None, 'FAILED'
+        exchange = False
         try:
             if 'error' in values:
                 result, state = {'error': 'X_AUTHORIZATION_DENIED'}, 'DENIED'
             else:
+                exchange = True
                 with x_spending.request(self.api, 'authorization_code', self.client_id):
                     tokens = self.api.exchange(self.client_id, values['code'][0], verifier)
+                exchange = False
                 result = self.finish(self.client_id, tokens, self.commit_guard)
                 state = 'BOUND'
         except AuthorizationAccountMismatch as error:
             result = {'error':error.code, **error.handles}
+        except OAuthIdentityError as error:
+            result = {'error':error.code,'diagnostic':error.diagnostic}
         except WCEError as error:
             result = {'error': error.code}
-        except Exception:
+            if exchange:
+                result['diagnostic'] = oauth_diagnostic(error,'TOKEN_EXCHANGE')
+        except Exception as error:
             result = {'error': 'X_AUTHORIZATION_RESULT_UNKNOWN'}
+            if exchange:
+                result['diagnostic'] = oauth_diagnostic(error,'TOKEN_EXCHANGE')
         finally:
             verifier = ''
             with self.lock:

@@ -24,7 +24,7 @@ from .x_operations import OPTIONAL_READ_SCOPES
 from .x_application import CLIENT_ID
 from . import x_spending
 from .x_cost_policy import post_choice, require_cost
-from .x_oauth import AuthorizationAccountMismatch, OAuthFlow
+from .x_oauth import AuthorizationAccountMismatch, OAuthFlow, OAuthIdentityError
 from .x_discovery import (DISCOVERY_TYPES, home_feed, post_data, post_display_media, post_page_read, references, reply_matches, require,
                           search_options, single_post_read)
 
@@ -101,6 +101,8 @@ class XPlatform:
         self.flow_factory, self.clock = flow_factory, clock
         self.flow = None
         self.flow_handle = None
+        self.desktop_add_request = None
+        self.desktop_add_target = None
         self.schedules = None
         # .141 reads the whole registry strictly and predates a read-only
         # follows grant. Keep new grants paused while .141 is the rollback.
@@ -401,6 +403,89 @@ class XPlatform:
             raise WCEError('X_APPLICATION_DRAFT_CHANGED')
         return self.begin(cid, **saved['draft'])
 
+    def _desktop_payer_app(self):
+        phone = self.phone_bindings
+        routes = phone.routes()
+        require(routes, 'X_DESKTOP_APP_REQUIRED')
+        payer = phone.current_payer(routes)
+        require(payer is not None, 'X_PAYER_SELECTION_REQUIRED')
+        assigned = [(key, row) for key, row in routes.items() if row['payer'] == payer]
+        require(len(assigned) == 1, 'X_DESKTOP_APP_AMBIGUOUS')
+        route_id, route = assigned[0]
+        require(route['client_id'] != CLIENT_ID, 'X_OWN_CLIENT_ID_REQUIRED')
+        return route_id, route
+
+    def _desktop_add_assignment(self):
+        route_id, route = self._desktop_payer_app()
+        draft = self.application_draft()['draft']
+        if draft and draft['client_id'] != route['client_id']:
+            require(self.phone_bindings.app_explicitly_selected(route_id), 'X_DESKTOP_APP_DRAFT_CONFLICT')
+            draft = None
+        return route_id, route, draft
+
+    def desktop_payer_target(self, connection_id, binding_revision):
+        with locked(self.root / 'connection.lock'):
+            value = self._load()
+            account = self._connection(connection_id, value, binding_revision=binding_revision, local=True)
+            route_id, route = self._desktop_payer_app()
+            return {'connection_id':connection_id, 'binding_revision':binding_revision,
+                    'route_id':route_id, 'payer':route['payer'], 'application':route['name'],
+                    'username':account['profile']['username'],
+                    'switch_application':account.get('client_id',value['client_id']) != route['client_id']}
+
+    def desktop_add(self, request_id, *, consent, resume=False, connection_id=None, binding_revision=None, route_id=None):
+        from .x_phone_binding import LIVE, opaque
+        require(consent is True and opaque(request_id), 'X_PHONE_CONSENT_REQUIRED')
+        target = (connection_id,binding_revision,route_id)
+        require(all(target) or not any(target), 'X_BINDING_CHANGED')
+        self._prepare()
+        phone = self.phone_bindings
+        with phone.lock, locked(self.root / 'phone-flow.lock'):
+            if self.flow and self.desktop_add_request == request_id:
+                require(self.desktop_add_target==target, 'X_AUTHORIZATION_SESSION_MISMATCH')
+                with self.flow.lock:
+                    result = self.flow.snapshot()
+                    if result['state'] == 'AWAITING_AUTHORIZATION':
+                        result['authorization_url'] = self.flow.authorization_url()
+                        if connection_id is not None:
+                            result['authorization_handle'] = self.flow_handle
+                    return result
+            require(not resume, 'X_DESKTOP_SESSION_UNAVAILABLE')
+            require(phone.recent()['state'] not in LIVE | {'SESSION_ON_ORIGINAL_PROCESS'},
+                    'X_PHONE_AUTHORIZATION_IN_PROGRESS')
+            with locked(self.root / 'connection.lock'):
+                value = self._load()
+                switching = False
+                if connection_id is not None:
+                    original = self._connection(connection_id,value,binding_revision=binding_revision,local=True)
+                    selected_route, route = self._desktop_payer_app()
+                    require(route_id==selected_route, 'X_PAYER_SELECTION_CHANGED')
+                    require_cost(self,original,'legacy_identity')
+                    assignment = (selected_route,route,None)
+                    switching = original.get('client_id',value['client_id']) != route['client_id']
+                    scopes = SCOPES if switching else tuple(original['scope'])
+                    expected_user = original['profile']['id']
+                else:
+                    assignment = self._desktop_add_assignment()
+                    selected_route, route, draft = assignment
+                    scopes = SCOPES
+                    expected_user = (draft or {}).get('expected_user_id')
+                marks = {cid: c['removal_marker'] for cid, c in value['connections'].items()
+                         if 'removal_marker' in c}
+            def finish(client, tokens, guard=nullcontext):
+                require(self.desktop_add_request == request_id and self.flow.snapshot()['state'] == 'EXCHANGING',
+                        'X_AUTHORIZATION_CANCELLED_OR_EXPIRED')
+                return self._finish(client, tokens, guard, application_name=route['name'],
+                                    expected_connection_id=connection_id, expected_user_id=expected_user,
+                                    expected_binding=binding_revision, switch_application=switching,
+                                    removal_markers=marks, payer_route=selected_route,
+                                    desktop_assignment=assignment, scopes=scopes)
+            started = self._start_oauth(route['client_id'], finish, scopes)
+            self.desktop_add_request = request_id
+            self.desktop_add_target = target
+            return {'state': started['state'], 'result': None, 'authorization_url': started['authorization_url'],
+                    **({'authorization_handle':self.flow_handle} if connection_id is not None else {})}
+
     def begin(self, expected_connection_id=None, *, client_id=None, application_name=None, expected_user_id=None,
               relations=None, read_scope=None, follower_grant_revision=None):
         value = self._load()
@@ -454,11 +539,6 @@ class XPlatform:
             raise WCEError('X_BINDING_IDENTITY_FREE_UNVERIFIED')
         if follower_grant_revision is None:
             require_cost(self,prior,'legacy_identity')
-        # All host processes share this OS lock for the fixed callback listener.
-        if self.flow:
-            if self.flow.snapshot()['state'] in {'AWAITING_AUTHORIZATION', 'EXCHANGING'}:
-                raise WCEError('X_AUTHORIZATION_IN_PROGRESS')
-            self.flow.close()
         removal_markers = {cid: c['removal_marker'] for cid,c in value['connections'].items()
                            if 'removal_marker' in c}
         def finish(client, tokens, guard=nullcontext):
@@ -469,13 +549,22 @@ class XPlatform:
                                 payer_route=prior.get('payer_route') if same_application else None,
                                 expected_binding=follower_grant_revision,
                                 follower_grant=follower_grant_revision is not None)
-        self.flow = self.flow_factory(client_id, self.api, finish, **({'scopes': scopes} if scopes != SCOPES else {}))
-        self.flow_handle='x-auth-'+secrets.token_hex(24)
-        result = {'state':'AWAITING_AUTHORIZATION', 'authorization_handle':self.flow_handle,
-                  'authorization_url':self.flow.authorization_url()}
+        result = self._start_oauth(client_id, finish, scopes)
         if prior:
             result['expected_username'] = prior['profile'].get('username')
         return result
+
+    def _start_oauth(self, client_id, finish, scopes):
+        # The fixed callback listener also excludes other host processes.
+        if self.flow:
+            if self.flow.snapshot()['state'] in {'AWAITING_AUTHORIZATION', 'EXCHANGING'}:
+                raise WCEError('X_AUTHORIZATION_IN_PROGRESS')
+            self.flow.close()
+        self.flow = self.flow_factory(client_id, self.api, finish, **({'scopes': scopes} if scopes != SCOPES else {}))
+        self.desktop_add_request = None
+        self.flow_handle='x-auth-'+secrets.token_hex(24)
+        return {'state':'AWAITING_AUTHORIZATION', 'authorization_handle':self.flow_handle,
+                'authorization_url':self.flow.authorization_url()}
 
     def billing(self, cid, expected_application, binding_revision=None):
         c = self._connection(cid, binding_revision=binding_revision, local=True)
@@ -490,7 +579,18 @@ class XPlatform:
     def _finish(self, client_id, token_value, guard=nullcontext, *, expected_connection_id=None,
                 application_name=None, expected_scope=None, expected_user_id=None, removal_markers=None,
                 scopes=SCOPES, report_legacy_scopes=False, verified_profile=None, payer_route=None,
-                expected_binding=None, follower_grant=False, switch_application=False):
+                expected_binding=None, follower_grant=False, switch_application=False, desktop_assignment=None):
+        def check_desktop_assignment():
+            if expected_connection_id is not None:
+                self._connection(expected_connection_id,binding_revision=expected_binding,local=True)
+                current = (*self._desktop_payer_app(),None)
+            else:
+                current = self._desktop_add_assignment()
+            require(current == desktop_assignment, 'X_PAYER_SELECTION_CHANGED')
+
+        if desktop_assignment is not None:
+            with locked(self.root / 'connection.lock'):
+                check_desktop_assignment()
         secret = credential(token_value, scopes=scopes)
         expires_at = _credential_expiry(token_value, self.clock())
         tokens = json.loads(secret.reveal_for_adapter())
@@ -501,8 +601,11 @@ class XPlatform:
                     require(original and self._binding_revision(original)==expected_binding,'X_BINDING_CHANGED')
                 if original is not None:
                     require_cost(self,original,'followers_list' if follower_grant else 'legacy_identity')
-            with x_spending.request(self.api, 'phone_profile' if follower_grant else 'binding_identity'):
-                profile = self.api.profile(Secret(tokens['access_token']),phone=True) if follower_grant else self.api.profile(Secret(tokens['access_token']))
+            try:
+                with x_spending.request(self.api, 'phone_profile' if follower_grant else 'binding_identity'):
+                    profile = self.api.profile(Secret(tokens['access_token']),phone=True) if follower_grant else self.api.profile(Secret(tokens['access_token']))
+            except (WCEError, KeyError, TypeError, AttributeError) as error:
+                raise OAuthIdentityError(error) from None
             if follower_grant:
                 profile['read_at']=self.clock()
         else:
@@ -514,6 +617,8 @@ class XPlatform:
             raise AuthorizationAccountMismatch(original.get('profile', {}).get('username'), profile.get('username'))
         self._prepare()
         with locked(self.root / 'connection.lock'), guard():
+            if desktop_assignment is not None:
+                check_desktop_assignment()
             value = self._load()
             if application_name is None and value['client_id'] != client_id:
                 raise WCEError('X_APPLICATION_CHANGED')
@@ -540,7 +645,8 @@ class XPlatform:
             c = {'connection_id': 'x-' + profile['id'], 'profile': profile, 'scope': list(scopes),
                  'expires_at': expires_at,
                  'state': 'BOUND', 'credential_scope': scope, 'binding_revision': secrets.token_hex(32)}
-            if (expected_connection_id==cid and previous and previous['state'] in ('REFRESH_UNKNOWN','REFRESHING','AUTHORIZATION_INVALID')
+            if (expected_connection_id==cid and previous and (desktop_assignment is not None or
+                    previous['state'] in ('REFRESH_UNKNOWN','REFRESHING','AUTHORIZATION_INVALID'))
                     and previous['credential_scope']==scope and set(previous['scope'])==set(scopes)):
                 # Same grant owner, application and permissions. Unsent work still
                 # references this binding; its original attempt receipts remain authoritative.
@@ -583,6 +689,11 @@ class XPlatform:
             raise WCEError('X_AUTHORIZATION_SESSION_MISMATCH')
         state = self.flow.close()
         return {'state': state or 'CANCELLED'}
+
+    def cancel_desktop_add(self, request_id):
+        with self.phone_bindings.lock, locked(self.root / 'phone-flow.lock'):
+            require(self.flow and self.desktop_add_request == request_id, 'X_DESKTOP_SESSION_UNAVAILABLE')
+            return self.cancel(self.flow_handle)
 
     def close(self):
         if self._phone_bindings is not None:
