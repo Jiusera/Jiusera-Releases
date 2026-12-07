@@ -797,6 +797,6 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,desktopAuthorize)
  bind('xPayerAllProfiles',allProfiles);
  bind('xPayerReport',()=>reportPanel(selected()));
  bind('xPayerActivity',()=>notificationPanel(selected()));
- return {auto,billing,manualBalance};
+ return {auto,billing,manualBalance,bindDeveloper:()=>setup(null)};
 }
 '''

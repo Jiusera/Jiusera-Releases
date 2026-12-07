@@ -4,6 +4,7 @@ from .x_operating_ui import HTML as OPERATING_HTML
 from .x_publish_ui import HTML as PUBLISH_HTML, SCRIPT as PUBLISH_SCRIPT
 
 from .management_locale import FALLBACK
+from .own_management_ui import icon
 
 HOME_HTML = """<style>
 .oa-x-workspace:has(#xHome:not([hidden])) #xAccountEvidence{display:none}
@@ -118,23 +119,66 @@ body.oa-management.oa-native.oa-x-workspace:has(#xOverview:not([hidden])):has(#x
  padding-block-end:var(--x-balance-clearance,calc(var(--wb-dock) + 66px));
  scroll-padding-block-end:var(--x-balance-clearance,calc(var(--wb-dock) + 66px))}
 .oa-native .wb-dock>#xCreditsOverview{
+ --x-credit-height:36px;
  position:absolute;inset:auto auto calc(100% + var(--wb-dock-gap) + 2px) 50%;transform:translateX(-50%);
  box-sizing:border-box;inline-size:max-content;max-inline-size:calc(100vw - 20px);min-inline-size:0;
- display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:6px 10px;
+ display:flex;justify-content:center;align-items:center;gap:6px 10px;
  padding:6px 10px 6px 13px;border-radius:20px;
  background:var(--wb-panel);box-shadow:var(--wb-floating)}
+.oa-native .wb-dock>#xCreditsOverview:has(#xCreditsSettings:not([hidden])){
+ column-gap:6px;padding-inline:10px}
 .oa-native .wb-dock-wrap:has(#wbDockTip:not([hidden])) #xCreditsOverview{inset-block-end:calc(100% + 36px)}
 #xCreditsCurrentPayer{font-size:11px;font-weight:650;white-space:nowrap;max-inline-size:min(20em,55vw);
- overflow:hidden;text-overflow:ellipsis}
-#xCreditsAmounts{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:3px 12px;
- min-inline-size:0;margin:0;font-size:11px}
-#xCreditsAmounts>div{display:flex;align-items:baseline;gap:4px;white-space:nowrap}
-#xCreditsAmounts dt{color:var(--muted)}
+ min-inline-size:0;overflow:hidden;text-overflow:ellipsis}
+body.oa-management.oa-native.oa-x-workspace:has(#xOverview:not([hidden])){
+ --x-lens-glint:#f9fdff;--x-lens-edge:#c3dff3;--x-lens-clear:#edf3f8;
+ --x-lens-well:#bacbd8;
+}
+body.oa-management.oa-native.oa-x-workspace[data-color-scheme=dark]:has(#xOverview:not([hidden])){
+ --x-lens-glint:#deeefe;--x-lens-edge:#8bb6d2;--x-lens-clear:#35424f;
+ --x-lens-well:#4e6171;
+}
+.oa-x-workspace:has(#xOverview:not([hidden])) :is(#xCreditsAmounts>div,#platformAccountRail #accounts>.oa-x-account-card)::after{
+ content:"";position:absolute;inset:0;z-index:2;pointer-events:none;border-radius:inherit;padding:4px;
+ background:
+  radial-gradient(ellipse 66% 41% at 31% 1%,color-mix(in oklab,var(--x-lens-glint) 88%,transparent),transparent 100%),
+  radial-gradient(ellipse 59% 37% at 78% 102%,color-mix(in oklab,var(--x-lens-edge) 75%,transparent),transparent 100%),
+  linear-gradient(133deg,color-mix(in oklab,var(--x-lens-glint) 61%,transparent),transparent 36% 73%,
+   color-mix(in oklab,var(--x-lens-edge) 62%,transparent));
+ mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);
+ mask-composite:exclude;
+}
+#xCreditsAmounts{
+ --x-credit-blue:#75aee6;--x-credit-green:#55c889;--x-credit-red:#f26479;
+ --x-credit-surface:#eef3f8;
+ display:grid;grid-template-columns:repeat(3,minmax(114px,1fr));gap:6px;
+ inline-size:min(408px,max(356px,calc(100vw - 244px)));min-inline-size:0;margin:-4px 0;padding-block:4px;
+ overflow-x:auto;scrollbar-width:none;font-size:11px}
+body[data-color-scheme=dark] #xCreditsAmounts{
+ --x-credit-blue:#629adc;--x-credit-green:#52bf87;--x-credit-red:#eb6479;
+ --x-credit-surface:#26313e}
+#xCreditsAmounts>div{
+ --x-credit-tint:var(--x-credit-blue);
+ position:relative;isolation:isolate;box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;gap:4px;
+ block-size:var(--x-credit-height);padding-inline:9px;border-radius:999px;
+ background:
+  radial-gradient(ellipse 77% 94% at 18% -42%,color-mix(in oklab,var(--x-lens-glint) 51%,transparent),transparent 100%),
+  radial-gradient(ellipse 77% 82% at 78% 124%,color-mix(in oklab,var(--x-credit-tint) 55%,transparent),transparent 100%),
+  color-mix(in oklab,var(--x-credit-tint) 37%,var(--x-credit-surface));
+ box-shadow:0 2px 5px color-mix(in oklab,var(--x-credit-tint) 21%,transparent);
+ color:var(--wb-ink);line-height:1;white-space:nowrap}
 #xCreditsAmounts dd{margin:0;font-weight:680;font-variant-numeric:tabular-nums}
-#xCreditsAmounts [data-field=total] dd{color:var(--wb-active)}
-#xCreditsAmounts time{color:var(--muted);font-size:10px}
-.oa-management.oa-native[data-workbench] .wb-dock #xCreditsRefresh{
- inline-size:auto;gap:6px;padding-inline:10px;border-radius:999px}
+#xCreditsAmounts time{position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip-path:inset(50%)}
+.oa-management.oa-native[data-workbench] .wb-dock :is(#xCreditsRefresh,#xCreditsBindDeveloper){
+ flex:none;inline-size:auto;block-size:var(--x-credit-height);min-block-size:var(--x-credit-height);
+ gap:6px;padding-inline:10px;border-radius:999px}
+#xCreditsOverview:has(#xCreditsSettings:not([hidden])) #xCreditsAmounts{
+ flex-shrink:0;inline-size:min(408px,max(356px,calc(100vw - 264px)));
+ max-inline-size:calc(100vw - 145px)}
+.oa-management.oa-native[data-workbench] .wb-dock #xCreditsSettings{
+ flex:none;inline-size:var(--x-credit-height);block-size:var(--x-credit-height);
+ min-block-size:var(--x-credit-height);margin-inline-start:-1px;padding:0;border-radius:50%}
+#xCreditsSettings .oa-icon{inline-size:15px;block-size:15px}
 #xCreditDetails{inline-size:min(320px,calc(100% - 28px));box-sizing:border-box;
  background:var(--wb-panel);color:inherit;border:0;
  border-radius:16px;padding:16px;box-shadow:var(--wb-floating)}
@@ -246,6 +290,13 @@ body.oa-management.oa-native.oa-x-workspace:has(#xOverview:not([hidden])) #platf
  & #accounts>.account{
   display:block;position:relative;align-self:start;isolation:isolate;
   min-height:0;border:0;border-radius:12px;background:var(--account-face);box-shadow:var(--account-shadow);
+ }
+ & #accounts>.oa-x-account-card{
+  background:
+   radial-gradient(ellipse 85% 94% at 15% -37%,color-mix(in oklab,var(--x-lens-glint) 48%,transparent),transparent 100%),
+   radial-gradient(ellipse 90% 77% at 87% 123%,color-mix(in oklab,var(--x-lens-edge) 38%,transparent),transparent 100%),
+   color-mix(in oklab,var(--x-lens-clear) 53%,transparent);
+  box-shadow:0 2px 6px color-mix(in oklab,var(--x-lens-well) 24%,transparent);
  }
  & #accounts>.account>.account-select{
   position:relative;width:100%;min-height:var(--account-head);gap:9px;
@@ -763,11 +814,12 @@ window.OAXManagement = {
 SCRIPT += PUBLISH_SCRIPT
 
 SCRIPT += r'''
-function OAXOverviewCredits({scope,read,autoRefresh,manualRefresh,openConsole,openBilling}){
+function OAXOverviewCredits({scope,read,autoRefresh,manualRefresh,openConsole,openBilling,bindDeveloper}){
  const dock=document.querySelector('.wb-dock');
  const workspace=document.querySelector('.oa-content');
  const overview=document.getElementById('xOverview'),rail=document.getElementById('platformAccountRail');
- let panel,identity,amounts,refreshButton,details,snapshot=null,revision=null,request=0,timer=0,disposed=false;
+ let panel,identity,bindButton,amounts,refreshButton,settingsButton,details,snapshot=null,revision=null,request=0,timer=0,disposed=false;
+ let confirmedUnbound=false;
  const refreshing=new Set();
  function alignTrend(){
    if(!panel?.isConnected)return;
@@ -781,8 +833,8 @@ function OAXOverviewCredits({scope,read,autoRefresh,manualRefresh,openConsole,op
  dockSize.observe(dock);
  dockSize.observe(workspace);
  const unknown=()=>OAUI.format('未知');
- const money=value=>Number.isFinite(value)?new Intl.NumberFormat(document.documentElement.lang,{
-   style:'currency',currency:'USD',currencyDisplay:'code',maximumFractionDigits:6
+ const money=(value,currencyDisplay='code')=>Number.isFinite(value)?new Intl.NumberFormat(document.documentElement.lang,{
+   style:'currency',currency:'USD',currencyDisplay,maximumFractionDigits:6
  }).format(value):unknown();
  const date=value=>new Intl.DateTimeFormat(document.documentElement.lang,{
    dateStyle:'medium',timeZone:'Asia/Shanghai'
@@ -794,7 +846,14 @@ function OAXOverviewCredits({scope,read,autoRefresh,manualRefresh,openConsole,op
  function payerLabel(){
    if(snapshot?.payer)return snapshot.payer;
    if(snapshot?.state==='SELECT_REQUIRED')return OAUI.format('请选择开发者账户');
-   return OAUI.format(snapshot?.state==='NOT_CONFIGURED'?'未绑定开发者账户':'开发者账户未知');
+   return OAUI.format('开发者账户未知');
+ }
+ function paintIdentity(){
+   if(!panel?.isConnected)return;
+   identity.hidden=confirmedUnbound;
+   bindButton.hidden=!confirmedUnbound;
+   panel.setAttribute('aria-labelledby',confirmedUnbound?bindButton.id:identity.id);
+   OAUI.raw(identity,payerLabel());
  }
  function grantRows(){
    return (snapshot?.balance?.free_grants||[]).filter(row=>row.expires_at&&
@@ -820,13 +879,23 @@ function OAXOverviewCredits({scope,read,autoRefresh,manualRefresh,openConsole,op
  function paint(){
    if(!panel){
      panel=document.createElement('aside');panel.id='xCreditsOverview';panel.setAttribute('aria-labelledby','xCreditsCurrentPayer');
-     panel.innerHTML='<span id="xCreditsCurrentPayer"></span><dl id="xCreditsAmounts"></dl><button id="xCreditsRefresh" type="button" aria-haspopup="dialog"></button><dialog id="xCreditDetails" aria-labelledby="xCreditDetailsTitle"><h2 id="xCreditDetailsTitle"></h2><time></time><dl></dl><p data-credit-note></p><p data-credit-link-error role="status"></p><button type="button" data-credit-console></button> <button type="button" data-credit-billing></button><form method="dialog"><button type="submit"></button></form></dialog>';
+     panel.innerHTML='<span id="xCreditsCurrentPayer"></span><button id="xCreditsBindDeveloper" type="button" aria-haspopup="dialog" hidden></button><dl id="xCreditsAmounts"></dl><button id="xCreditsRefresh" type="button" aria-haspopup="dialog"></button><button id="xCreditsSettings" type="button" aria-haspopup="dialog" aria-controls="xPayerDialog" hidden>'''''+icon('gear')+r'''</button><dialog id="xCreditDetails" aria-labelledby="xCreditDetailsTitle"><h2 id="xCreditDetailsTitle"></h2><time></time><dl></dl><p data-credit-note></p><p data-credit-link-error role="status"></p><button type="button" data-credit-console></button> <button type="button" data-credit-billing></button><form method="dialog"><button type="submit"></button></form></dialog>';
      identity=panel.querySelector('#xCreditsCurrentPayer');amounts=panel.querySelector('#xCreditsAmounts');
+     bindButton=panel.querySelector('#xCreditsBindDeveloper');
+     OAUI.set(bindButton,'绑定');
+     bindButton.setAttribute('aria-label',OAUI.format('绑定开发者账户'));
+     bindButton.onclick=event=>{if(event.isTrusted&&confirmedUnbound&&scope().overview)bindDeveloper();};
      refreshButton=panel.querySelector('#xCreditsRefresh');
      OAUI.set(refreshButton,'立即刷新');
      refreshButton.onclick=event=>{if(event.isTrusted&&snapshot?.payer)void manualRefresh(snapshot.payer,()=>{
        OAUI.raw(details.querySelector('[data-credit-link-error]'),'');paintDetails();details.showModal();
      });};
+     settingsButton=panel.querySelector('#xCreditsSettings');
+     OAUI.attr(settingsButton,'aria-label','开发者账户设置');
+     OAUI.attr(settingsButton,'title','开发者账户设置');
+     settingsButton.onclick=event=>{
+       if(event.isTrusted&&snapshot?.payer&&scope().overview)void openBilling();
+     };
      details=panel.querySelector('dialog');
      const consoleButton=details.querySelector('[data-credit-console]');
      OAUI.set(consoleButton,'打开 X 开发者控制台');
@@ -843,19 +912,27 @@ function OAXOverviewCredits({scope,read,autoRefresh,manualRefresh,openConsole,op
      dockSize.observe(panel);
    }
    if(!panel.isConnected)dock.prepend(panel);
-   OAUI.raw(identity,payerLabel());
-   refreshButton.hidden=!snapshot?.payer;
-   const balance=snapshot?.balance,total=metric('total','总余额',money(balance?.total_balance));
+   paintIdentity();
+   refreshButton.hidden=settingsButton.hidden=!snapshot?.payer;
+   const balance=snapshot?.balance,value=balance?.total_balance;
+   const total=metric('total','总余额',money(value,'narrowSymbol'));
+   if(Number.isFinite(value)){
+     const green=Math.max(0,Math.min(1,value))*100;
+     total.style.setProperty('--x-credit-tint',
+       'color-mix(in oklab,var(--x-credit-green) '+green+'%,var(--x-credit-red))');
+   }
    if(balance){
      const time=document.createElement('time'),checked=new Date(balance.observed_at*1000);
      time.dateTime=checked.toISOString();
      const stamp=new Intl.DateTimeFormat(document.documentElement.lang,{
        month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',timeZone:'Asia/Shanghai'
      }).format(checked);
-     OAUI.set(time,'上次核到 {0}',stamp);total.lastElementChild.append(' ',time);
+     OAUI.set(time,'上次核到 {0}',stamp);
+     total.title=time.textContent;
+     total.lastElementChild.append(time);
    }
-   amounts.replaceChildren(total,metric('daily','今日消费',money(snapshot?.official_today)),
-     metric('monthly','本月消费',money(snapshot?.official_total)));
+   amounts.replaceChildren(total,metric('daily','今日消费',money(snapshot?.official_today,'narrowSymbol')),
+     metric('monthly','本月消费',money(snapshot?.official_total,'narrowSymbol')));
    history.update(snapshot?.history);
    alignTrend();
    if(details.open)paintDetails();
@@ -886,24 +963,26 @@ function OAXOverviewCredits({scope,read,autoRefresh,manualRefresh,openConsole,op
    const active=scope();
    if(!active.overview){
      clearTimeout(timer);
-     if(revision!==null){request++;revision=null;snapshot=null;}
+     if(revision!==null){request++;revision=null;snapshot=null;confirmedUnbound=false;}
      if(details?.open)details.close();
      panel?.remove();workspace.style.removeProperty('--x-balance-clearance');return;
    }
    if(revision===active.revision)return;
-   revision=active.revision;
-   if(!panel?.isConnected)paint();
+   revision=active.revision;confirmedUnbound=false;
+   if(!panel?.isConnected)paint();else paintIdentity();
    const wanted=++request;
    void read().then(value=>{
      if(wanted!==request||disposed||!scope().overview)return;
-     snapshot=value?.currency==='USD'?value:null;paint();schedule();
+     snapshot=value?.currency==='USD'?value:null;
+     confirmedUnbound=snapshot?.state==='NOT_CONFIGURED'&&snapshot.payer===null;
+     paint();schedule();
    },()=>{
      if(wanted!==request||disposed||!scope().overview)return;
      paint();
    });
  }
  function reload(reset=false){
-   revision=null;request++;clearTimeout(timer);
+   revision=null;request++;clearTimeout(timer);confirmedUnbound=false;
    if(reset){snapshot=null;if(panel?.isConnected)paint();}
    sync();
  }

@@ -99,6 +99,10 @@ class GifJobs:
                 if old['state'] in ('RESULT_RECEIVED', 'SAVE_PENDING') and os.path.lexists(artifact):
                     self.finish_copy(old, receipt, artifact)
                 return self.project_row(old)
+            prior = read_optional(claim)
+            if prior is not None:
+                self.same_request(prior, project_id, request_hash)
+                return self.project_row(prior)
             if os.path.lexists(artifact):
                 raise WCEError('GIF_ARTIFACT_CONFLICT')
             project = self.project(project_id)
@@ -109,11 +113,7 @@ class GifJobs:
             row = {'schema': 1, 'generation_attempt_id': attempt, 'project_id': project_id, 'model': MODEL,
                    'state': 'SUBMIT_UNKNOWN', 'request_sha256': request_hash,
                    'created_at': int(time.time()), 'root_identity': root_id}
-            prior = read_optional(claim)
-            if prior is None:
-                atomic_write(claim, row)
-            else:
-                self.same_request(prior, project_id, request_hash)
+            atomic_write(claim, row)
             atomic_write(receipt, row)
             lease = owner.pop_all()
             try:
@@ -234,6 +234,14 @@ class GifJobs:
                                       'provider_request_id', 'diagnostic', 'asset') if k in row}
         if row['state'] in ('SUBMIT_UNKNOWN', 'RESULT_RECEIVED', 'SAVE_PENDING') and active:
             result['state'] = 'PROCESSING'
+        if result['state'] == 'SUBMIT_UNKNOWN':
+            result['recovery'] = {'action': 'KEEP_ORIGINAL_CONTACT_SUPPORT', 'billing': 'UNKNOWN'}
+        elif result['state'] in ('RESULT_RECEIVED', 'SAVE_PENDING'):
+            size = row.get('asset', {}).get('bytes')
+            if type(size) is int and self.source_present(row['generation_attempt_id'], size):
+                result['recovery'] = {'action': 'FINISH_LOCAL_COPY_SAME_INPUT'}
+            else:
+                result['recovery'] = {'action': 'KEEP_ORIGINAL_NO_LOCAL_ARTIFACT'}
         if row['state'] == 'ASSET_READY':
             project = project or self.project(row['project_id'])
             name = self.filename(row)
@@ -262,7 +270,7 @@ class GifJobs:
             return None, False
         try:
             with locked(lock, existing=True, readonly=True, shared=True, nonblocking=True):
-                row = read(receipt)
+                row = read(receipt if os.path.lexists(receipt) else receipt.with_suffix('.claim'))
                 if row and row.get('state') == 'RESULT_RECEIVED' and os.path.lexists(artifact):
                     row['state'] = 'SAVE_PENDING'
         except WCEError as error:

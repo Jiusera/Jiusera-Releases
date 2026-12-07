@@ -267,25 +267,32 @@ def _pending_original(x,cid,account,request,new_uploads):
             x._native_attempt_owner(snapshot,cid,'upload',key)
             if media := x._receipt(cid,'upload',key)[1]:
                 uploads.append(media)
-        if (not isinstance(intent,dict) or intent.get('connection_id')!=cid
-                or intent.get('binding_revision')!=binding
-                or not re.fullmatch(r'[a-f0-9]{64}',intent.get('fingerprint',''))
-                or not uploads
-                or any(x._receipt_scope(snapshot,cid,row)!=account['credential_scope']
-                       or not re.fullmatch(r'[a-f0-9]{64}',row.get('input',{}).get('sha256',''))
-                       for row in uploads)):
-            return {'stage':'media','recovery':'CHECK_ORIGINAL_RECEIPT'}
-        result={'stage':'media','post_submission':'NOT_SUBMITTED','uploads':[_safe(row) for row in uploads]}
-        blocked=[row for row in uploads if row['state']!='SUCCEEDED']
-        if (not blocked or any(row['state']!='RESULT_UNKNOWN' or row.get('phase') not in
-                (None,'INIT_UNKNOWN','APPEND_UNKNOWN') for row in blocked)):
-            return result | {'recovery':'CHECK_ORIGINAL_RECEIPT'}
+        held = {'stage':'media','recovery':'CHECK_ORIGINAL_RECEIPT'}
+        if intent is None:
+            # Older receipts can outlive their draft intent. The per-request
+            # claim and same-application media receipts must still establish ownership.
+            claim = read_metadata(x._production_claim(request))
+            if not uploads or claim != {'production_id':request,'connection_id':cid}:
+                return held
+        elif (not isinstance(intent,dict) or intent.get('connection_id')!=cid
+              or intent.get('binding_revision')!=binding
+              or not re.fullmatch(r'[a-f0-9]{64}',intent.get('fingerprint',''))):
+            return held
+        if any(x._receipt_scope(snapshot,cid,row)!=account['credential_scope'] for row in uploads):
+            return held
 
-        # Draft identity comes from the original request. A distinct
-        # authorized operation can proceed; only dispatch of the unresolved
-        # media itself is unsafe. Already-confirmed media is reusable.
-        unknown={row['input']['sha256'] for row in blocked}
-        return result | {'recovery':'CHECK_ORIGINAL_RECEIPT' if unknown & new_uploads else 'MEDIA_ISOLATED'}
+        pending=[row for row in uploads if row['state'] not in ('SUCCEEDED','REJECTED','EXPIRED')]
+        if not pending:
+            return None
+        result=held | {'post_submission':'NOT_SUBMITTED','uploads':[_safe(row) for row in uploads]}
+        if any(row['state']!='RESULT_UNKNOWN' for row in pending):
+            return result
+        unknown=[row.get('input',{}).get('sha256') for row in pending]
+        if any(not isinstance(digest,str) or not re.fullmatch(r'[a-f0-9]{64}',digest) for digest in unknown):
+            return result
+        # No post receipt exists. Keep the original and guard its media bytes
+        # without claiming unrelated material, including when a sibling ended.
+        return result if new_uploads.intersection(unknown) else result | {'recovery':'MEDIA_ISOLATED'}
 
 
 def authorization_recovery(error, cid):

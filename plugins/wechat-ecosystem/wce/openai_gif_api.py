@@ -23,6 +23,10 @@ REJECTIONS = {
     415: 'GIF_REQUEST_REJECTED', 422: 'GIF_REQUEST_REJECTED', 429: 'GIF_RATE_LIMITED',
 }
 TRANSPORT_PHASES = frozenset({'BEFORE_RESPONSE_HEADERS', 'READ_RESPONSE_BODY'})
+DIAGNOSTIC_PHASES = TRANSPORT_PHASES | {
+    'CHECK_RESPONSE_SIZE', 'CHECK_RESPONSE_JSON', 'CHECK_RESPONSE_DATA',
+    'CHECK_RESPONSE_BASE64_FIELD', 'CHECK_RESPONSE_BASE64_ENCODING', 'CHECK_RESPONSE_RESULT_SIZE',
+}
 DIAGNOSTICS = frozenset(REJECTIONS.values()) | {'GIF_RESPONSE_INVALID', 'GIF_TRANSPORT_UNKNOWN',
     'GIF_HTTP_UNKNOWN', 'GIF_FINALIZE_PENDING', 'GIF_RESULT_INVALID', 'GIF_KEY_NOT_CONFIGURED',
     'GIF_KEYCHAIN_ACCESS_REQUIRED', 'GIF_SOURCE_CHANGED', 'GIF_SOURCE_INVALID', 'GIF_LOCAL_FAILURE'}
@@ -34,7 +38,7 @@ class EditFailure(WCEError):
         self.diagnostic = {'code': code}
         if type(status) is int and 100 <= status <= 599:
             self.diagnostic['http_status'] = status
-        if phase in TRANSPORT_PHASES:
+        if phase in DIAGNOSTIC_PHASES:
             self.diagnostic['operation_phase'] = phase
         super().__init__(code)
 
@@ -96,19 +100,27 @@ class OpenAIImages:
             raise EditFailure('GIF_TRANSPORT_UNKNOWN', phase='BEFORE_RESPONSE_HEADERS') from None
         with response:
             reflect_request_id(response.headers, notice)
+            status = getattr(response, 'status', None)
             try:
                 raw = response.read(MAX_RESPONSE + 1)
             except (OSError, HTTPException, EOFError):
                 raise EditFailure('GIF_TRANSPORT_UNKNOWN', phase='READ_RESPONSE_BODY') from None
+        if len(raw) > MAX_RESPONSE:
+            raise EditFailure('GIF_RESPONSE_INVALID', status, phase='CHECK_RESPONSE_SIZE')
         try:
-            decoded = json.loads(raw) if len(raw) <= MAX_RESPONSE else None
-            data = decoded.get('data') if type(decoded) is dict else None
-            if type(data) is not list or len(data) != 1 or type(data[0]) is not dict:
-                raise ValueError()
-            encoded = data[0].get('b64_json')
-            result = b64decode(encoded, validate=True) if type(encoded) is str else b''
-            if not 0 < len(result) <= MAX_RESULT:
-                raise ValueError()
-            return result
-        except (ValueError, Base64Error, RecursionError):
-            raise EditFailure('GIF_RESPONSE_INVALID') from None
+            decoded = json.loads(raw)
+        except (ValueError, RecursionError):
+            raise EditFailure('GIF_RESPONSE_INVALID', status, phase='CHECK_RESPONSE_JSON') from None
+        data = decoded.get('data') if type(decoded) is dict else None
+        if type(data) is not list or len(data) != 1 or type(data[0]) is not dict:
+            raise EditFailure('GIF_RESPONSE_INVALID', status, phase='CHECK_RESPONSE_DATA')
+        encoded = data[0].get('b64_json')
+        if type(encoded) is not str or not encoded:
+            raise EditFailure('GIF_RESPONSE_INVALID', status, phase='CHECK_RESPONSE_BASE64_FIELD')
+        try:
+            result = b64decode(encoded, validate=True)
+        except (ValueError, Base64Error):
+            raise EditFailure('GIF_RESPONSE_INVALID', status, phase='CHECK_RESPONSE_BASE64_ENCODING') from None
+        if not 0 < len(result) <= MAX_RESULT:
+            raise EditFailure('GIF_RESPONSE_INVALID', status, phase='CHECK_RESPONSE_RESULT_SIZE')
+        return result

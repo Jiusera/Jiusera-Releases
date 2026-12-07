@@ -1599,7 +1599,7 @@ SCRIPT = r'''
  document.querySelectorAll('[data-workspace-project]').forEach(button=>button.addEventListener('click',()=>$('contextSettingsTab').click()));
  let xToolsOrigin=null;
  const xOverviewCredits=OAXOverviewCredits({openConsole:()=>openXLink('https://console.x.com/'),openBilling:xPayer.billing,
-   manualRefresh:xPayer.manualBalance,
+   manualRefresh:xPayer.manualBalance,bindDeveloper:xPayer.bindDeveloper,
    read:async()=>content(await tool('x.ui.action',{operation:'PAYER_BALANCE_SNAPSHOT',arguments:{}})),
    autoRefresh:async payer=>content(await tool('x.ui.action',{operation:'PAYER_BALANCE_REFRESH',arguments:{payer,mode:'AUTO'}})),
    scope:()=>{

@@ -16,7 +16,7 @@ from .own_connection_registry import PROOF_CHECKS
 from .own_update_package import RETENTION_CODES
 from .own_binding_failure import SAFE_ERRORS as BINDING_ERROR_CODES
 from .video_relay import RESULT_DIAGNOSTIC_CODES, SUBMIT_DIAGNOSTIC_CODES, TRANSPORT_PHASES, safe_download_details, safe_submit_response
-from .openai_gif_api import DIAGNOSTICS as GIF_DIAGNOSTICS, TRANSPORT_PHASES as GIF_TRANSPORT_PHASES
+from .openai_gif_api import DIAGNOSTICS as GIF_DIAGNOSTICS, DIAGNOSTIC_PHASES as GIF_DIAGNOSTIC_PHASES
 from .x_api import READ_CODES as X_POST_READ_CODES
 
 MAX_BYTES = 256 * 1024
@@ -49,7 +49,7 @@ UPDATE_CACHE_CODES = frozenset({'UPDATE_OLD_CACHE_INVALID', 'UPDATE_OLD_CACHE_UN
     'UPDATE_ROLLBACK_PACKAGE_INVALID'}) | RETENTION_CODES
 CODES = CODES | UPDATE_CACHE_CODES
 PRESERVATION_FIELDS=frozenset({'article_count','article_type','title','author','digest','content','content_source_url','thumb_media_id','thumb_url','cover_info','need_open_comment','only_fans_can_comment','show_cover_pic','image_info','product_info','other'})
-OPERATION_PHASES=frozenset({'PREPARED','READ_SOURCE','ADD','VERIFY_NEW_GROUP','RETIRE_SOURCES','COMPLETED','SIMPLE_UPLOAD','INIT_UNKNOWN','APPENDING','APPEND_UNKNOWN','FINALIZE_UNKNOWN','PROCESSING','MEDIA_STATUS','READY'}) | TRANSPORT_PHASES | GIF_TRANSPORT_PHASES
+OPERATION_PHASES=frozenset({'PREPARED','READ_SOURCE','ADD','VERIFY_NEW_GROUP','RETIRE_SOURCES','COMPLETED','SIMPLE_UPLOAD','INIT_UNKNOWN','APPENDING','APPEND_UNKNOWN','FINALIZE_UNKNOWN','PROCESSING','MEDIA_STATUS','READY'}) | TRANSPORT_PHASES | GIF_DIAGNOSTIC_PHASES
 MODULES = frozenset({'mcp', 'updates', 'support', 'binding'})
 UPDATE_DISCOVERY_STAGES = frozenset({'SOURCE_CHECK', 'RELEASE_READ', 'TAG_READ', 'MANIFEST_READ',
                                     'RATE_LIMIT_WAIT', 'WEBSITE_RELEASE'})

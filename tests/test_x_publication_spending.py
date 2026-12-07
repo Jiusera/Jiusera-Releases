@@ -565,6 +565,82 @@ class TestPublicationSpending(TestCase):
             self.assertEqual(len(self.opener.calls),count)
         self.assertEqual([call[:2] for call in self.opener.calls],[('POST','/2/media/upload')]*3)
 
+    def test_archived_524_media_keeps_claim_and_admits_only_independent_draft(self):
+        original_args={'connection_id':A,'action':'start','text':'Third original with lost upload',
+                       'media':[{'path':str(self.image)}]}
+        self.opener.queue('POST','/2/media/upload',{},524)
+        old=self.ok('own.x.production',**original_args)
+        original=old['production_id']
+        media=old['uploads'][0]
+        state={'connection_id':A,'production_id':original}
+        self.assertEqual((old['post_submission'],media['error'],media['recovery']),
+                         ('NOT_SUBMITTED','X_HTTP_524','NO_VERIFIABLE_MEDIA_ID'))
+        receipt=self.x._attempt_path(A,'upload',media['attempt_id'])
+        original_bytes=receipt.read_bytes()
+        intent=self.x.root/('production-request-'+fingerprint(original)+'.json')
+        intent.rename(self.root/'preserved-old-intent.json')
+
+        earlier=self.root/'other-column.png'
+        earlier.write_bytes(b'\x89PNG\r\n\x1a\nother column')
+        text='Earlier independent column'
+        self.queue_post(text,media=True)
+        earlier_result=self.ok('own.x.production',connection_id=A,action='publish',
+                               production_id='x-production-'+'e'*32,prior_submission='NOT_SUBMITTED',
+                               text=text,media=[{'path':str(earlier)}])
+        self.assertEqual(earlier_result['state'],'MATCHED',earlier_result)
+
+        self.x=XPlatform(root=self.x.root,api=self.api,keychain=self.keychain,clock=lambda:NOW)
+        self.make_server()
+        count=len(self.opener.calls)
+        for action in ('status','verify'):
+            checked=self.ok('own.x.production',action=action,**state)
+            self.assertEqual((checked['post_submission'],checked['uploads'][0]['recovery']),
+                             ('NOT_SUBMITTED','NO_VERIFIABLE_MEDIA_ID'))
+        blocked=self.ok('own.x.production',**(original_args|{'text':'Renamed but same unresolved bytes'}))
+        self.assertEqual((blocked['state'],blocked['production_id']),
+                         ('ORIGINAL_REQUEST_PENDING',original),blocked)
+        replacement=self.root/'independent-new.png'
+        replacement.write_bytes(b'\x89PNG\r\n\x1a\nindependent new image')
+        fresh=original_args|{'text':'Independently authorized new draft','media':[{'path':str(replacement)}]}
+
+        claim=self.x._production_claim(original)
+        claim.rename(self.root/'preserved-original-claim.json')
+        self.assertEqual(self.ok('own.x.production',**fresh)['state'],'ORIGINAL_REQUEST_PENDING')
+        self.assertEqual(len(self.opener.calls),count)
+        (self.root/'preserved-original-claim.json').rename(claim)
+        self.queue_post(fresh['text'],media=True)
+        result=self.ok('own.x.production',**fresh)
+        self.assertEqual(result['state'],'MATCHED',result)
+        self.assertNotEqual(result['production_id'],original)
+        self.assertEqual([call[:2] for call in self.opener.calls[count:]],
+                         [('POST','/2/media/upload'),('POST','/2/tweets'),('GET','/2/tweets/90001')])
+        self.assertEqual(receipt.read_bytes(),original_bytes)
+        original_now=self.ok('own.x.production',action='status',**state)
+        self.assertEqual(original_now['post_submission'],'NOT_SUBMITTED')
+
+    def test_finalization_unknown_does_not_claim_independent_media(self):
+        from base64 import b64decode
+        moving=self.root/'original-finalize.gif'
+        moving.write_bytes(b64decode('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=='))
+        self.opener.queue('POST','/2/media/upload/initialize',
+                          {'data':{'id':'891','media_key':'3_891','expires_after_secs':900}})
+        self.opener.queue('POST','/2/media/upload/891/append',{})
+        self.opener.queue('POST','/2/media/upload/891/finalize',{},524)
+        old=self.ok('own.x.production',connection_id=A,action='start',text='Lost finalize with original media ID',
+                    media=[{'path':str(moving)}])
+        self.assertEqual((old['post_submission'],old['uploads'][0]['phase']),
+                         ('NOT_SUBMITTED','FINALIZE_UNKNOWN'))
+        same=self.ok('own.x.production',connection_id=A,action='start',text='Other text with the same GIF',
+                     media=[{'path':str(moving)}])
+        self.assertEqual(same['state'],'ORIGINAL_REQUEST_PENDING')
+        count=len(self.opener.calls)
+        self.queue_post('Another image after finalize',media=True)
+        separate=self.ok('own.x.production',connection_id=A,action='start',text='Another image after finalize',
+                         media=[{'path':str(self.image)}])
+        self.assertEqual(separate['state'],'MATCHED',separate)
+        self.assertEqual([call[:2] for call in self.opener.calls[count:]],
+                         [('POST','/2/media/upload'),('POST','/2/tweets'),('GET','/2/tweets/90001')])
+
     def test_old_partial_group_allows_text_and_confirmed_media_reuse(self):
         sources=[self.image]
         for name in ('unknown','not-sent'):

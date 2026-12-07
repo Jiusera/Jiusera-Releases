@@ -10,7 +10,7 @@ from .tools import schema
 from .support_feedback import Support
 from .support_diagnostics import (RESULTS, CODES, PRESERVATION_FIELDS, OPERATION_PHASES,
                                   UPDATE_CACHE_CODES, UPDATE_DISCOVERY_STAGES)
-from .openai_gif_api import TRANSPORT_PHASES as GIF_TRANSPORT_PHASES
+from .openai_gif_api import DIAGNOSTIC_PHASES as GIF_DIAGNOSTIC_PHASES
 from .video_relay import (RELAY_MODEL, RESULT_DIAGNOSTIC_CODES, SUBMIT_DIAGNOSTIC_CODES, TRANSPORT_PHASES,
                           safe_download_details)
 from .x_api import READ_CODES as X_POST_READ_CODES, X_RESPONSE_ERROR_KINDS, XResponseUnknown
@@ -117,7 +117,7 @@ class SupportRouter:
                 if projection is not None:state,code=projection
                 if name in {'image.openai.gif.submit', 'image.openai.gif.status'}:
                     gif_state = value.get('state')
-                    if code == 'GIF_TRANSPORT_UNKNOWN' and type(diagnostic) is dict:
+                    if code in ('GIF_TRANSPORT_UNKNOWN', 'GIF_RESPONSE_INVALID') and type(diagnostic) is dict:
                         transport_phase = diagnostic.get('operation_phase')
                     if gif_state in ('SUBMIT_UNKNOWN', 'RESULT_RECEIVED'):
                         state, code = 'UNKNOWN', code or 'TRANSPORT_UNDETERMINED'
@@ -178,7 +178,7 @@ class SupportRouter:
                     details['operation_phase']=media_diagnostic.get('operation_phase')
                 if relay_response is not None:
                     details['relay_response']=relay_response
-                if type(transport_phase) is str and transport_phase in (TRANSPORT_PHASES | GIF_TRANSPORT_PHASES):
+                if type(transport_phase) is str and transport_phase in (TRANSPORT_PHASES | GIF_DIAGNOSTIC_PHASES):
                     details['operation_phase']=transport_phase
                 if name=='wce.ui.wechat.storage_recovery':
                     recovery_state=value.get('state')

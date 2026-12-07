@@ -861,6 +861,9 @@ body.oa-management.oa-native[data-workbench] .wb-dock [data-wb-disclosure][data-
 body.oa-management.oa-native[data-workbench] .wb-dock .wb-openahoy-entry>.wb-openahoy{
  inline-size:var(--wb-dock-slot);block-size:var(--wb-dock-edge);padding:0;border-radius:999px
 }
+body.oa-management.oa-native[data-workbench]:not([data-workbench=openahoy]) .wb-dock .wb-openahoy:not(:active){
+ box-shadow:none
+}
 .wb-openahoy-entry>.wb-openahoy>span:last-child{display:none}
 #openAhoyPlatformStatus{position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip-path:inset(50%)}
 #openAhoyDockNavigation button[hidden]{display:none!important}
@@ -1245,7 +1248,7 @@ function OAWorkbench({open, readAnalytics, openLink, showcase, accountName, plat
    paintSide(next);
    const previousActive=dock.querySelector('[aria-current=page]');
    for(const button of dock.querySelectorAll('[data-wb-route]')){
-     const active={canvas:'jiusera-canvas',monitor:'jiusera-canvas',published:'published',assets:'jiusera-assets',openahoy:'openahoy',platform:'openahoy',douyin:'openahoy',profile:'profile','l-unify-home':'l-unify-home','l-unify-songs':'l-unify-home','l-unify':'l-unify-home',about:'about',models:'about','audio-workspace':'jiusera-assets'}[next];
+     const active={canvas:'jiusera-canvas',monitor:'jiusera-canvas',published:'published',assets:'jiusera-assets',openahoy:'openahoy',profile:'profile','l-unify-home':'l-unify-home','l-unify-songs':'l-unify-home','l-unify':'l-unify-home',about:'about',models:'about','audio-workspace':'jiusera-assets'}[next];
      if(button.dataset.wbRoute===active)button.setAttribute('aria-current','page');else button.removeAttribute('aria-current');
    }
    const currentActive=dock.querySelector('[aria-current=page]');
