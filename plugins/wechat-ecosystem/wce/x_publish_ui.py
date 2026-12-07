@@ -31,11 +31,13 @@ HTML = '''
  </div>
  <p class="help" id="xNativeKnownPostHelp" hidden>使用原发布账号只读核对一次。X 可能收取读取费用。</p>
  <p id="xNativePublishStatus" class="notice" role="status"></p>
+ <button id="xNativeRecoveryAuthorize" type="button" hidden
+  title="完成授权后可能产生一次身份读取费用">恢复原单授权</button>
  <a id="xNativePostLink" href="#" hidden>打开已核对的原帖</a>
 </details>'''
 
 SCRIPT = r'''
-function OAXNativePublish(tool,current,openLink,ui){
+function OAXNativePublish(tool,current,openLink,ui,recoverOriginal){
  const $=id=>document.getElementById(id);
  const root=$('xNativePublish'),post=$('xNativePostId'),media=$('xNativeMediaIds'),text=$('xNativeText'),path=$('xNativePath');
  const slot=$('xNativeMediaSlot'),ai=$('xNativeAI'),knownPost=$('xNativeKnownPost');
@@ -46,11 +48,12 @@ function OAXNativePublish(tool,current,openLink,ui){
  };
  const confirm=$('xNativeConfirm'),check=$('xNativeCheck'),upload=$('xNativeUpload'),send=$('xNativeSend');
  const poll=$('xNativePoll'),read=$('xNativeReadback'),status=$('xNativePublishStatus'),link=$('xNativePostLink');
+ const reauthorize=$('xNativeRecoveryAuthorize');
  const key=v=>/^[A-Za-z0-9_-]{1,128}$/.test(v);
  const hostDenied=new Set(['UI_TOOL_UNAVAILABLE','TOOL_NOT_FOUND','TOOL_NOT_ALLOWED','MCP_TOOL_UNAVAILABLE',
    'MCP_TOOL_DENIED','PERMISSION_DENIED','TOOL_DISABLED']);
  const watched=['x.media.upload','x.posts.create','x.posts.readback','x.attempt.status'];
- let scope='',busy=false,epoch=0,postState='',mediaStates=[],mediaDiagnostics=[],staged=new Map();
+ let scope='',busy=false,epoch=0,postState='',mediaStates=[],mediaDiagnostics=[],staged=new Map(),originalAuth=null;
  const currentKey=()=>{const row=current();return row?.platform_id==='x'&&row.state==='BOUND_IDLE'&&row.binding_revision?
    row.connection_id+':'+row.binding_revision:'';};
  const storage=()=>scope?'jiusera-x-native-post:'+scope:'';
@@ -104,6 +107,7 @@ function OAXNativePublish(tool,current,openLink,ui){
 
  }
  function resetProbe(){
+  originalAuth=null;reauthorize.hidden=true;
   postState='';mediaStates=[];mediaDiagnostics=[];knownPost.value='';staged.clear();confirm.checked=false;link.hidden=true;link.removeAttribute('href');status.textContent='';controls();
  }
  function sync(){
@@ -131,8 +135,13 @@ function OAXNativePublish(tool,current,openLink,ui){
   return value;
  }
  const authorizationRecovery={
-   X_REFRESH_RESULT_UNKNOWN:'本号续期结果待核。请到本号设置点「重新授权原应用」，完成后核对同一原请求。',
-   X_REAUTHORIZATION_REQUIRED:'X 原授权不可用。请到本号设置点「重新授权原应用」，完成后核对同一原请求。',
+   X_REFRESH_RESULT_UNKNOWN:'原单使用的授权续期结果待核。可恢复原单授权后查询同一请求。',
+   X_REAUTHORIZATION_REQUIRED:'原单使用的授权已失效。可恢复原单授权后查询同一请求。',
+   X_ORIGINAL_APPLICATION_UNAVAILABLE:'原单归旧 App。本机回执仍可查询，原 App 的在线核对暂不可用。',
+   X_PAYER_AUTHORIZATION_REQUIRED:'本号尚未授权当前 App。请从本号的「重新绑定」授权。',
+ };
+ reauthorize.onclick=event=>{
+  if(event.isTrusted&&!busy&&originalAuth?.scope===currentKey())void recoverOriginal(current(),originalAuth);
  };
  const labels={NOT_FOUND:'无本机记录',SUCCEEDED:'已受理',RESULT_UNKNOWN:'结果未知',REJECTED:'X 已拒绝',
    UPLOADING:'有已确认的上传进度，可继续原稿',PROCESSING:'X 处理素材中',FINALIZE_UNKNOWN:'可查询原媒体处理结果',
@@ -165,6 +174,10 @@ function OAXNativePublish(tool,current,openLink,ui){
   const base={connection_id:row.connection_id,attempt_id:postID,...revision};
   const probe=(kind,attempt_id,poll_media=false)=>call('x.attempt.status',{
    connection_id:row.connection_id,kind,attempt_id,...revision,...(poll_media?{poll_media:true}:{})});
+  function offerRecovery(code,kind,attempt_id){
+   if(!['X_REFRESH_RESULT_UNKNOWN','X_REAUTHORIZATION_REQUIRED'].includes(code)||!key(attempt_id||''))return;
+   originalAuth={scope:bound,kind,attempt_id};reauthorize.hidden=false;
+  }
   function paintReadback(observed, fresh){
    postState=observed.state;
    const matched=fresh?observed.readback_state==='MATCHED':observed.readback_state==='MATCHED'&&
@@ -194,6 +207,7 @@ function OAXNativePublish(tool,current,openLink,ui){
       if(idx>=0){mediaStates[idx]=mediaPhase(record);mediaDiagnostics[idx]=record.diagnostic;}
     }
     if(observed.state==='RESULT_UNKNOWN'&&observed.stage==='media'){paint();return;}
+    offerRecovery(observed.error,observed.upload_attempt_id?'upload':'post',observed.upload_attempt_id||postID);
     status.textContent=authorizationRecovery[observed.error]||
       (observed.error==='X_PUBLICATION_SPEND_DISABLED'?'本号未允许发帖产生费用。':
       observed.error==='X_ORIGINAL_MEDIA_RESULT_UNKNOWN'?'相同素材已有结果未知的上传。请查询原请求，勿重传。':
@@ -251,6 +265,7 @@ function OAXNativePublish(tool,current,openLink,ui){
    if(!live())return;
    if(which==='send'&&postState==='NOT_FOUND')postState='';
    if(which==='upload')mediaStates=[];
+   offerRecovery(error.message,which==='poll'?'upload':'post',which==='poll'&&uploadIds.length===1?uploadIds[0]:postID);
    const refused=hostDenied.has(error.message)||[-32601,-32604].includes(error.rpcCode);
    status.textContent=error.message==='HOST_TIMEOUT'&&which==='send'?'正在等待原请求回执。可查询原请求，请勿重新上传。':
     refused?'当前宿主未开放这项 X 工具。请从原请求继续，不要另建编号。':

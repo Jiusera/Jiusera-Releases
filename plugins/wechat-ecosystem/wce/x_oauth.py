@@ -30,6 +30,35 @@ def oauth_diagnostic(error, stage):
     return details
 
 
+def result_failure(snapshot):
+    result = snapshot['result'] or {}
+    diagnostic = result.get('diagnostic', {})
+    stage = {'TOKEN_EXCHANGE':'换取授权令牌', 'IDENTITY_READ':'核对 X 账号身份'}.get(diagnostic.get('stage'))
+    if stage:
+        reason = {'TIMEOUT':'网络超时', 'TRANSPORT_ERROR':'连接中断', 'RESPONSE_DECODE_ERROR':'响应无法解码',
+                  'HTTP_ERROR':'X 返回错误', 'RESPONSE_INVALID':'响应未通过校验'}.get(
+                      diagnostic.get('kind'), '结果未确认')
+        status = diagnostic.get('http_status')
+        if type(status) is int and 100<=status<=599:
+            reason += f' · HTTP {status}'
+        return f'{stage}失败（{reason}）。本机未确认保存，请返回 Jiusera 核对。'
+    return {
+        'X_AUTHORIZATION_ACCOUNT_MISMATCH':'X 返回的账号与所选运营号不同，原授权已保留。',
+        'X_SELECT_EXISTING_ACCOUNT':'X 返回的是已绑定账号，请从该账号处重新绑定。',
+        'X_AUTHORIZATION_DENIED':'已在 X 官方页面拒绝授权，原授权未更改。',
+        'X_PAYER_SELECTION_CHANGED':'当前付款方或 App 已变化，本次授权未替换原账号。',
+        'X_PAYER_SELECTION_REQUIRED':'当前开发者 App 未确认，本次授权未替换原账号。',
+        'X_DESKTOP_APP_REQUIRED':'当前开发者 App 已不可用，本次授权未替换原账号。',
+        'X_DESKTOP_APP_AMBIGUOUS':'当前开发者 App 不唯一，本次授权未替换原账号。',
+        'X_BINDING_CHANGED':'原账号的授权已变化，本次授权未覆盖新的状态。',
+        'X_CONNECTION_CHANGED':'原账号已变化，本次授权未覆盖新的状态。',
+        'X_AUTHORIZATION_CANCELLED_OR_EXPIRED':'本次授权已取消或过期。',
+        'X_AUTHORIZATION_SCOPES_INVALID':'X 未授予必需权限，本机未保存本次授权。',
+        'X_KEYCHAIN_ACCESS_REQUIRED':'本机钥匙串未能完成授权保存，请返回 Jiusera 核对。',
+        'X_COST_OPTION_DISABLED':'本账号的身份核对开关已关闭，本机未保存本次授权。',
+    }.get(result.get('error'),'本次授权没有确认保存。请返回 Jiusera 查看原账号状态。')
+
+
 class OAuthIdentityError(WCEError):
     def __init__(self, error):
         super().__init__(error.code if isinstance(error,WCEError) else 'X_PROFILE_INVALID')
@@ -84,11 +113,7 @@ class OAuthFlow:
                     snapshot=flow.snapshot()
                     saved=own_result and snapshot['state']=='BOUND' and flow._committed
                     nonce=secrets.token_urlsafe(18)
-                    diagnostic=(snapshot['result'] or {}).get('diagnostic',{}) if own_result else {}
-                    failure={
-                        'TOKEN_EXCHANGE':'换取授权令牌失败，本机未保存授权。请返回 Jiusera 查看原因。',
-                        'IDENTITY_READ':'读取 X 账号身份失败，本机未保存授权。请返回 Jiusera 查看原因。',
-                    }.get(diagnostic.get('stage'),'本次授权没有确认保存。请返回 Jiusera 查看原账号状态。')
+                    failure=result_failure(snapshot if own_result else {'result':None})
                     raw=result_page(nonce,title='Jiusera · X',saved=saved,failure=failure)
                     self.send_response(200)
                     self.send_header('Content-Type', 'text/html; charset=utf-8')

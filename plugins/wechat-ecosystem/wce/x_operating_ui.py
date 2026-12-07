@@ -8,7 +8,6 @@ HTML = r'''
  <p id="xConfigStatus" role="status"></p>
  <dl id="xConfigSummary" class="oa-effective-preferences"></dl>
  <div class="actions">
-  <button id="xConnectOwnApplication" type="button" hidden>连接自己的 X 开发者应用</button>
   <button id="xWorkspaceBilling" type="button">账单与余额</button>
  </div>
 </section>'''

@@ -169,6 +169,11 @@ UI_SPEC = {'oneOf': [schema({'operation': {'type': 'string', 'const': op},
     ('DESKTOP_ADD', schema({'request_id':PHONE_REQUEST,'consent':CONFIRM_COST},
                           APP_BEARER_TARGET|{'resume':CONFIRM_COST,'route_id':APP_SELECTION})),
     ('DESKTOP_ADD_CANCEL', schema({'request_id':PHONE_REQUEST})),
+    ('USER_AUTHORIZE', schema({'request_id':PHONE_REQUEST,'consent':CONFIRM_COST},
+                              APP_BEARER_TARGET|{'resume':CONFIRM_COST})),
+    ('USER_AUTHORIZE_CANCEL', schema({'request_id':PHONE_REQUEST})),
+    ('ORIGINAL_AUTHORIZE', schema(APP_BEARER_TARGET|{'attempt_id':ID,'consent':CONFIRM_COST,
+                                                    'kind':{'type':'string','enum':['post','upload']}})),
     ('SETUP_BEGIN', schema({}, {'connection_id': CID})),
     ('SETUP_READ', schema({'panel_key': SETUP_KEY}, {'connection_id': CID})),
     ('SETUP_CANCEL', schema({'panel_key': SETUP_KEY})),
@@ -182,11 +187,11 @@ UI_SPEC = {'oneOf': [schema({'operation': {'type': 'string', 'const': op},
                                              'check_application':{'type':'boolean','const':True}})),
     ('CAPABILITY_READ', schema({'binding_revision': APP_SELECTION, 'read': OPERATIONS_READ})),
     ('CAPABILITY_POSTS', schema(APP_BEARER_TARGET)),
-    ('APP_BEARER_STATUS', schema(APP_BEARER_TARGET)),
-    ('APP_BEARER_BEGIN', schema(APP_BEARER_TARGET)),
-    ('APP_BEARER_CANCEL', schema(APP_BEARER_TARGET | {'intent':APP_BEARER_INTENT})),
+    ('APP_BEARER_STATUS', schema(APP_BEARER_TARGET, {'payer_route':APP_SELECTION})),
+    ('APP_BEARER_BEGIN', schema(APP_BEARER_TARGET, {'payer_route':APP_SELECTION})),
+    ('APP_BEARER_CANCEL', schema(APP_BEARER_TARGET | {'intent':APP_BEARER_INTENT}, {'payer_route':APP_SELECTION})),
     ('APP_BEARER_SAVE', schema(APP_BEARER_TARGET | {'intent':APP_BEARER_INTENT,
-                                                   'envelope':APP_BEARER_ENVELOPE})),
+                                                   'envelope':APP_BEARER_ENVELOPE}, {'payer_route':APP_SELECTION})),
     ('BILLING', schema({'connection_id': CID, 'expected_application': APP_SELECTION},
                        {'binding_revision': APP_SELECTION})),
     ('PHONE_APPS',schema({}, {'connection_id':CID,'switch_application':CONFIRM_COST})),
@@ -485,6 +490,12 @@ class XPlatformRouter:
                 return self.x.desktop_payer_target(**a)
             if op == 'DESKTOP_ADD_CANCEL':
                 return self.x.cancel_desktop_add(a['request_id'])
+            if op == 'USER_AUTHORIZE':
+                return self.x.user_authorization(**{key:value for key,value in a.items() if key!='consent'})
+            if op == 'USER_AUTHORIZE_CANCEL':
+                return self.x.cancel_user_authorization(a['request_id'])
+            if op == 'ORIGINAL_AUTHORIZE':
+                return self.x.authorize_original(**{key:value for key,value in a.items() if key!='consent'})
             if op == 'AUTHORIZE':
                 if ('client_id' in a) != ('application_name' in a) or ('client_id' not in a and 'expected_connection_id' not in a):
                     raise WCEError('X_OWN_CLIENT_ID_REQUIRED')

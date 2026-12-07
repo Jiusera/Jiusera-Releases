@@ -40,17 +40,21 @@ class AppAccess:
     def close(self):
         with self.lock:
             if self.pending is not None:
-                _, _, _, _, crypto, _ = self.pending
+                _, _, _, _, crypto, _, _ = self.pending
                 self.pending = None
                 crypto.close()
 
-    def panel(self, operation, connection_id, binding_revision, *, intent=None, envelope=None):
+    def panel(self, operation, connection_id, binding_revision, *, intent=None, envelope=None, payer_route=None):
         with locked(self.platform.root / 'connection.lock'), self.lock:
             account = self.platform._connection(connection_id)
             if self.platform._binding_revision(account) != binding_revision:
                 raise WCEError('X_APP_BINDING_CHANGED')
             scope = self.scope(account)
             owner = (connection_id, binding_revision)
+            if payer_route is not None and operation != 'APP_BEARER_CANCEL':
+                selected, route = self.platform._desktop_payer_app()
+                if selected != payer_route or route['client_id'] != account['client_id']:
+                    raise WCEError('X_APP_BINDING_CHANGED')
             if operation == 'APP_BEARER_STATUS':
                 try:
                     self.token(account)
@@ -68,15 +72,15 @@ class AppAccess:
                 except Exception:
                     crypto.close()
                     raise
-                self.pending = (owner, scope, challenge['intent'], self.platform.clock() + 90, crypto, purpose)
+                self.pending = (owner, scope, challenge['intent'], self.platform.clock() + 90, crypto, purpose, payer_route)
                 return {'state': 'READY', 'purpose': purpose, 'challenge': challenge}
             pending = self.pending
-            if pending is None or pending[:3] != (owner, scope, intent):
+            if pending is None or pending[:3] != (owner, scope, intent) or pending[-1] != payer_route:
                 raise WCEError('X_APP_BEARER_CHALLENGE_MISMATCH')
             if operation == 'APP_BEARER_CANCEL':
                 self.close()
                 return {'state': 'CANCELLED'}
-            _, _, _, expires, crypto, purpose = pending
+            _, _, _, expires, crypto, purpose, _ = pending
             try:
                 if self.platform.clock() >= expires:
                     raise WCEError('X_APP_BEARER_CHALLENGE_EXPIRED')

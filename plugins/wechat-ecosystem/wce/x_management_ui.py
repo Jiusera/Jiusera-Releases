@@ -74,11 +74,8 @@ HOME_HTML = """<style>
    <button type="button" id="xHomeDraft">写草稿</button>
    <button type="button" id="xHomeSchedule">定时发布</button>
    <button type="button" id="xHomeSettings">设置</button>
+   <button type="button" id="xHomeRebind" title="完成授权后可能产生一次身份读取费用">重新绑定</button>
   </nav>
-  <div id="xHomeAppAssignment" class="oa-x-home-assignment" hidden>
-   <button type="button" id="xHomeAuthorizePayer" aria-describedby="xHomePayerHint" hidden>授权给当前 App</button>
-   <p id="xHomePayerHint" role="status"></p>
-  </div>
  </header>
  <div class="oa-x-home-work">
   <section id="xHomeScheduleNotice" class="panel" aria-labelledby="xHomeScheduleTitle" hidden><h2 id="xHomeScheduleTitle">定时</h2>
@@ -267,48 +264,30 @@ body[data-color-scheme=dark] #xPayerTrend{--trend-spend:#61d3be;--trend-recharge
 .oa-x-app-fields,.oa-x-balance{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));gap:8px}
 .oa-x-app-fields input{box-sizing:border-box;width:100%}.oa-x-balance>div{padding:8px 10px;border-radius:8px;background:var(--tint)}
 .oa-x-balance dt{color:var(--muted);font-size:12px}.oa-x-balance dd{margin:4px 0 0;font-weight:600;font-variant-numeric:tabular-nums}
-.oa-x-developer{padding:10px 12px;border-radius:12px;background:var(--oa-fill,var(--bg));margin-bottom:6px}
-.oa-x-developer h3,.oa-x-developer p{margin:0 0 7px}
-.oa-x-developer .actions{display:flex;gap:6px;flex-wrap:wrap}
-.oa-management.oa-native.oa-x-developer-open #xSettings>:not(#xDeveloperSettings,#xBilling,#xAuthorization,#xWorkspaceBack){display:none!important}
-.oa-management.oa-native.oa-x-developer-open #xSettings>#xBilling:not([hidden]){display:block!important}
-.oa-management.oa-native.oa-x-developer-open #xAuthorization>:is(h3,#xBindingTarget){display:none}
-.oa-management.oa-native.oa-x-developer-open #settingsPanel>:is(#platformTitle,#platformHelp,.oa-context-tabs){display:none}
-.oa-management.oa-native.oa-x-developer-open #xWorkspaceBack{margin-bottom:6px;align-self:flex-start}
-@media(max-width:799px){
- .oa-management.oa-native.oa-x-developer-open .oa-sidebar,
- .oa-management.oa-native.oa-x-developer-open .oa-account-header,
- .oa-management.oa-native.oa-x-developer-open .oa-footer{display:none}
- .oa-management.oa-native.oa-x-developer-open #wechatWorkspaceMain{padding-block:8px}
-}
+#xPayerRebind{align-self:flex-start}
 .oa-x-binding-step{margin:6px 0;padding:8px 12px;border-radius:10px;background:var(--oa-fill,var(--bg))}
 .oa-x-binding-step h4{margin:0 0 6px;font-size:13px}
-.oa-management.oa-native #xSettings:has(>#xAuthorization:not([hidden])),.oa-management.oa-native.oa-x-developer-open #xSettings{max-inline-size:620px}
-#xAuthorization p:empty,#xDeveloperNotice:empty{display:none}
+.oa-management.oa-native #xSettings:has(>#xAuthorization:not([hidden])){max-inline-size:620px}
+#xAuthorization p:empty{display:none}
 #xAuthorization .oa-x-setup-help{margin:4px 0;font-size:11px}
 #xAuthorization #xSaveApplication{margin-top:5px}
 .oa-management.oa-native .oa-x-binding-step input{background:var(--surface)}
-.oa-management.oa-native:not(.oa-x-developer-open) #xSettings:has(>#xAuthorization:not([hidden]))>:not(#xAuthorization,#xWorkspaceBack){display:none!important}
+.oa-management.oa-native #xSettings:has(>#xAuthorization:not([hidden]))>:not(#xAuthorization,#xWorkspaceBack){display:none!important}
 .oa-x-publication-spending{margin-block:6px 14px}.oa-x-publication-spending label{display:flex;align-items:center;gap:8px;min-height:36px}
 .oa-x-callback{display:block;overflow-wrap:anywhere}.oa-x-billing-actions{display:flex;gap:8px;flex-wrap:wrap}
 </style><section id="xCapabilities" class="oa-x-capabilities" aria-label="X 平台能力" hidden>
 <h2>X 平台能力</h2><ul class="oa-x-features"><li><strong>账号与帖子</strong><span>授权、资料、原文上下文</span></li><li><strong>主动发现</strong><span>人物、主题、交友、指定回复</span></li><li><strong>文字、图片、GIF 与视频</strong><span>官方上传、异步处理、发帖与独立读回；实际格式和权益由 X 核验</span></li><li><strong>按原帖回复</strong><span>官方条件允许时执行、关系读回</span></li></ul>
 <p>以上为已实现接口；实际可用性以本号授权、宿主工具和 X 返回为准。</p><p>“项目与 Skills”可设置主题、创作方法与回复风格；保存不自动开启互动。X 官方不允许自动点赞；AI 自动回复须事先获得 X 书面批准。</p></section>
 <section id="xSettings" class="panel" data-platform-id="x" hidden>
-<section id="xDeveloperSettings" class="oa-x-developer" hidden aria-labelledby="xDeveloperHeading">
-<h3 id="xDeveloperHeading" tabindex="-1">X 开发者设置</h3>
-<p id="xDeveloperIdentity"></p><p id="xDeveloperState" class="help"></p>
-<div class="actions"><button id="xDeveloperConnect" type="button">连接自己的 X 开发者应用</button>
-<button id="xDeveloperConsole" type="button">打开 X Developer Console</button></div>
-<p id="xDeveloperNotice" class="help" role="status"></p>
 <form id="xAppBearer" class="oa-x-binding-step" autocomplete="off" hidden>
-<h4>应用级 X API 读取</h4>
-<p class="help">可保留本机应用凭据。应用级运营读取在仅发帖计费模式下暂停。</p>
+<h4>应用级凭据</h4>
+<p class="help">请使用当前开发者 App 的 Bearer Token。凭据保存到本机钥匙串。</p>
 <label for="xAppBearerInput">Bearer Token</label>
 <input id="xAppBearerInput" type="password" autocomplete="new-password" spellcheck="false" maxlength="4096" required>
 <div class="actions"><button id="xAppBearerSave" type="submit">保存到本机钥匙串</button></div>
 <p id="xAppBearerState" class="help" role="status"></p>
-</form></section>
+</form>
+<button id="xPayerRebind" type="button" title="完成授权后可能产生一次身份读取费用">重新绑定</button>
 <section id="xPublicationSpending" class="oa-x-publication-spending" hidden aria-label="X 发帖费用">
 <label><input id="xPublicationSpendingToggle" type="checkbox" role="switch" aria-describedby="xPublicationSpendingHint">允许发帖产生费用</label>
 <p id="xPublicationSpendingHint" class="help">仅适用于当前账号的发帖、原稿配图、必要查重和原帖核对。关闭后，定时发布也会等待打开。</p>
@@ -331,7 +310,7 @@ body[data-color-scheme=dark] #xPayerTrend{--trend-spend:#61d3be;--trend-recharge
 </section>
 <p class="help">使用已保存的本号配置。未关联项目或选填项为空时沿默认方法；保存配置不会启动任务。发送后请查看当前聊天，重新打开本页不代表原任务已结束。</p></section>
 <section id="xAuthorization" hidden><h3 id="xBindingTitle">绑定 X 账号</h3><p id="xBindingTarget" class="help"></p>
-<section class="oa-x-binding-step"><h4>1. 配置 X Developer Console 应用</h4>
+<section id="xBindingAppSetup" class="oa-x-binding-step"><h4>配置 X Developer Console 应用</h4>
 <div class="actions"><button id="xSetupAssist" type="button">让 Codex 协助创建 X 应用</button><button id="xBindingConsole" type="button">打开 X Developer Console</button></div>
 <p id="xSetupStatus" class="help" role="status"></p>
 <section id="xManualSetup"><h4 class="oa-content-heading">应用资料</h4>
@@ -343,7 +322,7 @@ body[data-color-scheme=dark] #xPayerTrend{--trend-spend:#61d3be;--trend-recharge
 <div class="actions"><button id="xSaveApplication" type="button">保存应用资料</button></div>
 </section>
 <p id="xSaveApplicationStatus" class="help" role="status"></p>
-</section><section class="oa-x-binding-step"><h4>2. 在 X 授权发文</h4>
+</section><section class="oa-x-binding-step"><h4 id="xBindingActionTitle">在 X 授权</h4>
 <p id="xAuthorizationHint" class="help"></p>
 <div class="actions"><button id="xSwitchAccount" type="button" hidden>前往 X 切换账号</button><button id="xReauthorizeCurrent" class="primary" type="button" hidden>重新授权原应用</button><span id="xReauthCost" hidden>重新授权完成时会向 X 核对一次账号身份，X 可能对此读取计费。</span><button id="xAuthorize" type="button">授权已保存的应用</button><button id="xCheck">检查授权结果</button><button id="xCancel" hidden>取消本次授权</button></div>
 <p id="xStatus" class="notice" role="status">正在读取 X 设置…</p>
@@ -375,10 +354,11 @@ window.OAXManagement = {
    const hasFields=!!appName.value.trim()&&!!clientId.value.trim();
    $('xSaveApplication').disabled=!ready||busy||!target||target.loading||!hasFields||!!matchesSaved();
    $('xAuthorize').disabled=!ready||busy||!target||waiting||!matchesSaved();
-   $('xReauthorizeCurrent').hidden=!target?.cid;
-   $('xReauthCost').hidden=!target?.cid;
+   $('xReauthorizeCurrent').hidden=!target?.cid||target.scopeOnly;
+   $('xAuthorize').hidden=Boolean(target?.scopeOnly);
+   $('xReauthCost').hidden=!target?.cid||target.scopeOnly;
    $('xReauthorizeCurrent').disabled=!ready||busy||!target?.cid||waiting;
-   $('xSwitchAccount').hidden=!target?.cid;
+   $('xSwitchAccount').hidden=!target?.cid||target.scopeOnly;
    $('xSwitchAccount').disabled=!ready||busy||waiting;
    $('xBindingConsole').disabled=!ready||busy||!target;
    const assist=$('xSetupAssist');assist.hidden=!sendChatRequest;assist.disabled=!ready||busy||!!setup||!!target?.loading;
@@ -391,8 +371,6 @@ window.OAXManagement = {
   function updateBilling(){
    if(!billingPanel)return;
    const row=selected(),app=row?.application,target=row?.connection_id+':'+app?.selection;
-   $('xConnectOwnApplication').hidden=!row;
-   if(row)format().set($('xConnectOwnApplication'),row.application?.mode==='OWN_APP'?'管理自己的 X 开发者应用':'连接自己的 X 开发者应用');
    if(target===billingTarget)return;
    billingTarget=target;billingEpoch++;billingBusy=false;lastBillingCheck=null;
    $('xBillingBalance').hidden=true;$('xFreeGrants').hidden=true;$('xFreeGrants').replaceChildren();
@@ -488,19 +466,20 @@ window.OAXManagement = {
    target=null;filled=null;saved=null;
    stopSetup();appName.value='';clientId.value='';$('xAuthorization').hidden=true;
   }
-  async function openAuthorization(existing=false, compact=false){
+  async function openAuthorization(existing=false, compact=false, {scopeOnly=false,original=false}={}){
    const cid=existing?selectedAccount():null;
    if(existing&&!cid)return false;
    let requestToLoad;
-   if(!target||target.cid!==cid){
-    closeAuthorization();target={cid,selection:captureSelection(),loading:true,username:cid?handle(selected()?.profile?.username):''};
+   if(!target||target.cid!==cid||target.scopeOnly!==scopeOnly){
+    closeAuthorization();target={cid,scopeOnly,selection:captureSelection(),loading:!scopeOnly,username:cid?handle(selected()?.profile?.username):''};
     requestToLoad=target;
     format().set($('xSaveApplicationStatus'),'');
     format().set($('xSetupStatus'),'');say('');
    }else if(target.loadFailed){
     target.loading=true;target.loadFailed=false;requestToLoad=target;
    }
-   format().set($('xBindingTitle'),cid?'连接自己的 X 开发者应用':'绑定 X 账号');
+   format().set($('xBindingTitle'),original?'恢复原单授权':scopeOnly?'核对本号读取权限':'绑定 X 账号');
+   $('xBindingAppSetup').hidden=scopeOnly;
    const user=target.username;
    if(cid)format().set($('xBindingTarget'),user?'当前账号：@{0}':'当前账号：{0}',user||cid);
    else format().set($('xBindingTarget'),'绑定新的 X 账号');
@@ -508,6 +487,7 @@ window.OAXManagement = {
     ?'授权目标：@{0}。请先在浏览器的 X 头像菜单切换到该账号。':'',target.username);
    $('xAuthorization').hidden=false;
    buttons();
+   if(scopeOnly)return true;
    if(compact&&!clientId.value&&!appName.value&&!$('xSetupAssist').hidden&&!$('xSetupAssist').disabled)$('xSetupAssist').focus();
    else appName.focus();
    if(!requestToLoad)return !!target&&!target.loading;
@@ -649,12 +629,13 @@ window.OAXManagement = {
     }
   }
   $('xSetupAssist').onclick=startSetup;
-  async function authorize(reuseCurrent=false,readScope='',expectedConnection='',assigned=null){await run(async()=>{
+  async function authorize(reuseCurrent=false,readScope='',expectedConnection='',assigned=null,original=null){await run(async()=>{
    if(!target||!sameSetup(target)||waiting||(!assigned&&(reuseCurrent?!target.cid:!matchesSaved()))||
       (expectedConnection&&target.cid!==expectedConnection))return;
    const request=target;
    const current=generation;
-   const value=assigned?await action('DESKTOP_ADD',{...assigned,request_id:crypto.randomUUID().replaceAll('-',''),consent:true})
+   const value=original?await action('ORIGINAL_AUTHORIZE',{...original,consent:true})
+     :assigned?await action('DESKTOP_ADD',{...assigned,request_id:crypto.randomUUID().replaceAll('-',''),consent:true})
      :readScope?await action('OPERATIONS_AUTHORIZE',{connection_id:request.cid,scope:readScope})
      :reuseCurrent?await action('AUTHORIZE',{expected_connection_id:request.cid})
      :await action('APP_DRAFT_AUTHORIZE',{...accountArgs(request),revision:saved.revision});
@@ -665,7 +646,7 @@ window.OAXManagement = {
    }
    const u=new URL(value.authorization_url);
    if(u.origin!=='https://x.com'||u.pathname!=='/i/oauth2/authorize'||u.username||u.password||u.hash||
-      (assigned&&(u.searchParams.get('redirect_uri')!==$('xCallback').textContent||
+      ((assigned||original)&&(u.searchParams.get('redirect_uri')!==$('xCallback').textContent||
         u.searchParams.get('code_challenge_method')!=='S256')))throw new Error('X_AUTHORIZATION_URL_INVALID');
    try{await openLink(value.authorization_url);}
    catch(error){await load();throw error;}
@@ -703,7 +684,8 @@ window.OAXManagement = {
   addEventListener('focus',returned);document.addEventListener('visibilitychange',visibility);
   function deactivate(){generation++;billingEpoch++;billingTarget=null;ready=false;busy=false;waiting=false;readAgain=false;stop();setupTargetChanged();capability.hidden=true;buttons();}
   return {async activate(){ready=true;capability.hidden=false;buttons();await run(load);},authorize,reauthorize:()=>authorize(true),
-   authorizeAssigned:assigned=>authorize(false,'',assigned.connection_id,assigned),openAuthorization,startSetup,openBilling,updateBilling,setupTargetChanged,closeAuthorization,deactivate,
+   authorizeOriginal:original=>authorize(true,'',original.connection_id,null,original),
+   openAuthorization,startSetup,openBilling,updateBilling,setupTargetChanged,closeAuthorization,deactivate,
    pendingAuthorization:cid=>authorizationTarget===cid&&waiting,
    dispose(){deactivate();removeEventListener('focus',returned);document.removeEventListener('visibilitychange',visibility);}};
  }

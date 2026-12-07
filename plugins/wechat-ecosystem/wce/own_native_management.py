@@ -653,22 +653,8 @@ SCRIPT = r'''
      const chosen=current();
      if(closed||!chosen||key(chosen)!==key(row)||chosen.binding_revision!==row.binding_revision)return;
      if(row.platform_id==='xiaohongshu')return xhsManagement.reconnect(row.connection_id);
-     await openXAuthorization(true);
+     await authorizeXAccount(current());
    };
-   if(row.platform_id==='x'){
-     const developer=document.createElement('button');developer.type='button';
-     OAUI.raw(developer,'X Developer Console');
-     developer.onclick=()=>{menu.open=false;void openXDeveloper(row);};
-     const assigned=document.createElement('button');assigned.type='button';
-     OAUI.set(assigned,'当前开发者 App 授权');
-     assigned.onclick=event=>{
-       if(!event.isTrusted)return;
-       menu.open=false;
-       void desktopXAuthorization(row,true);
-     };
-     if(row.binding_revision)actions.append(assigned);
-     actions.append(developer);
-   }
    if(row.platform_id===wechatPlatform){
      const status=document.createElement('button');status.type='button';OAUI.set(status,'当前状态与账号详情');
      status.onclick=async()=>{
@@ -954,11 +940,6 @@ SCRIPT = r'''
    }
    return el;
  }
- function xDeveloperState(row){
-   const state=xManagement?.pendingAuthorization(row.connection_id)?'NEEDS_AUTHORIZATION':row.own_application;
-   const labels={CONNECTED:'开发者应用已接入',NEEDS_AUTHORIZATION:'待完成 X 授权',UNCONFIGURED:'自有应用未配置'};
-   return labels[state]||'状态待核对';
- }
  async function select(id){
    const selecting={platform:activePlatform};
    pendingSelection=selecting;
@@ -991,7 +972,6 @@ SCRIPT = r'''
    if(staged&&accepted&&!isWechat()&&!checkingPlatform()&&(!isXWorkspace()||row&&xPage!=='home'))void editor.loadAccountScope(row?.connection_id||'');
    xManagement?.setupTargetChanged();xNativePublish?.sync();
    if(activePlatform==='x')xManagement?.updateBilling();
-   updateXDeveloper();
    if(activePlatform==='xiaohongshu')xhsManagement.updateControls();else buttons();
  }
  function accountState(row){
@@ -1355,7 +1335,7 @@ SCRIPT = r'''
      buttons();return;
    }
    if(isAccountWorkspace()&&!platformConnection){
-     paintSelection();updateXDeveloper();buttons();return;
+     paintSelection();buttons();return;
    }
    const requestedConnection=isAccountWorkspace()?platformConnection:'';
    if(requestedConnection){
@@ -1371,7 +1351,7 @@ SCRIPT = r'''
      paintSelection();
      const row=current();
      if(!checkingPlatform()&&initializedEditors.has(activePlatform)&&(!componentOnly(row)||row.state==='BOUND_IDLE'))void editors.get(activePlatform)?.loadAccountScope(row.connection_id);
-     updateXDeveloper();buttons();return;
+     buttons();return;
    }
    const prior=selectedByPlatform.get(activePlatform);
    if(preserveSelection&&prior&&!visible.some(row=>key(row)===prior)){
@@ -1379,7 +1359,7 @@ SCRIPT = r'''
        selected='';navigationEpoch++;
        projectContext?.target(activePlatform,'',rows);
      }
-     paintSelection();updateXDeveloper();buttons();return;
+     paintSelection();buttons();return;
    }
    const remembered=prior||selected;
    await select(visible.some(row=>key(row)===remembered)?remembered:(visible[0]?key(visible[0]):''));
@@ -1567,36 +1547,25 @@ SCRIPT = r'''
  async function openXLink(url){
   if(!hostCapabilities.openLinks)throw new Error('HOST_OPEN_LINK_UNAVAILABLE');const result=await rpc('ui/open-link',{url});if(!result||result.isError||result.opened===false)throw new Error('HOST_OPEN_LINK_FAILED');return result;
  }
- const xNativePublish=OAXNativePublish(tool,current,openXLink,OAUI);
+ const xNativePublish=OAXNativePublish(tool,current,openXLink,OAUI,recoverXOriginal);
  const xPayer=OAXPayer((operation,args)=>tool('x.ui.action',{operation,arguments:args}),current,openXLink,
-   ()=>refresh({afterWrite:true}),reset=>xOverviewCredits.reload(reset),desktopXAuthorization,{
-    desktopOverview:()=>ready&&!closed&&isXWorkspace()&&xPage==='overview'&&!$('xOverview').hidden,
+   ()=>refresh({afterWrite:true}),reset=>xOverviewCredits.reload(reset),{
+    authorizationVisible:()=>ready&&!closed&&isXWorkspace(),
     openBilling:()=>openView(xPlatform,{user:true,focus:true,page:'billing'}),
-    openBalanceCredential:async (target,stillCurrent)=>{
-      const matches=item=>item.platform_id===xPlatform&&item.connection_id===target.connection_id&&
-        item.binding_revision===target.binding_revision&&item.own_application==='CONNECTED';
-      let row=rows.find(matches);
-      if(!row){
-        const epoch=platformEpoch,revision=catalogueChanges;
-        const reply=content(await tool('x.connections.list',{}));
-        if(closed||platformEpoch!==epoch||!stillCurrent())return;
-        validateManagementSnapshot({platforms:directory,connections:reply.connections});
-        if(catalogueChanges===revision&&reply.connections.every(item=>item.platform_id===xPlatform)&&reply.connections.some(matches))
-          applyAccountRows([...rows.filter(item=>item.platform_id!==xPlatform),...reply.connections],lastPlatformReads,false,true);
-        row=rows.find(matches);
-      }
-      if(!stillCurrent())return;
-      if(!row)throw Error('X_BINDING_CHANGED');
-      await openXDeveloper(row);
-      if(xBearerTarget?.connection_id===target.connection_id&&xBearerTarget.binding_revision===target.binding_revision)
-        xBearerInput.focus({preventScroll:true});
+    openBalanceCredential:(target,container,stillCurrent)=>{
+      if(!stillCurrent()||!isXWorkspace()||xPage!=='billing')return;
+      if(!globalThis.isSecureContext||!crypto.subtle)throw Error('X_APP_BEARER_SECURE_CONTEXT_REQUIRED');
+      container.append($('xAppBearer'));
+      showXBearer(target);
+      $('xAppBearerInput').focus({preventScroll:true});
     },
+    closeBalanceCredential:()=>resetXBearer(),
     backToOverview:async()=>{
       await openView(xPlatform,{user:true,focus:true});
       if(isXWorkspace()&&xPage==='overview')xOverviewCredits.focusSettings();
     }
    });
- xManagement=OAXManagement.mount((operation,args)=>tool('x.ui.action',{operation,arguments:args}),openXLink,async(cid,original)=>{await refresh({afterWrite:true});if(!closed&&original?.platform==='x'&&activePlatform==='x'&&original.epoch===platformEpoch&&original.intent===selectionIntent){const row=rows.find(r=>r.platform_id==='x'&&r.connection_id===cid);if(row&&platformConnection===cid)await select(key(row));}},{captureSelection:()=>({platform:activePlatform,epoch:platformEpoch,intent:selectionIntent}),selectedAccount:()=>current()?.platform_id==='x'?current().connection_id:null,sendChatRequest,canSendChatRequest:()=>!!hostCapabilities.message?.text,onStatusChange:updateXDeveloper});
+ xManagement=OAXManagement.mount((operation,args)=>tool('x.ui.action',{operation,arguments:args}),openXLink,async(cid,original)=>{await refresh({afterWrite:true});if(!closed&&original?.platform==='x'&&activePlatform==='x'&&original.epoch===platformEpoch&&original.intent===selectionIntent){const row=rows.find(r=>r.platform_id==='x'&&r.connection_id===cid);if(row&&platformConnection===cid)await select(key(row));}},{captureSelection:()=>({platform:activePlatform,epoch:platformEpoch,intent:selectionIntent}),selectedAccount:()=>current()?.platform_id==='x'?current().connection_id:null,sendChatRequest,canSendChatRequest:()=>!!hostCapabilities.message?.text});
  xhsManagement=OAXHSManagement.mount((operation,args)=>tool('xhs.ui.action',{operation,...args}),()=>refresh({afterWrite:true}),()=>current()?.platform_id==='xiaohongshu'?current().connection_id:null,buttons);
  projectContext=OAProjectContext.mount(async(operation,args)=>{
    if(args?.platform_id&&args.connection_id&&!rows.some(row=>
@@ -1649,9 +1618,9 @@ SCRIPT = r'''
      const active=ready&&!closed&&isXWorkspace()&&xPage==='overview'&&!xBindingOpen;
      return {revision:catalogueChanges,overview:active&&!platformConnection&&!$('xOverview').hidden};
    }});
- let xHomeScope='',xHomeRun=0,xHomePayerTarget=null;
+ let xHomeScope='',xHomeRun=0;
  const xHomeAuthText={REFRESH_DUE:'已绑定，获准发帖时自动续期',REFRESHING:'已绑定，正在续期',
-   REFRESH_UNKNOWN:'续期结果待核，原任务仍可查询。',ACTION_REQUIRED:'原授权不可用，请重新授权原应用。',
+   REFRESH_UNKNOWN:'续期结果待核，原任务仍可查询。',ACTION_REQUIRED:'原授权不可用，请重新绑定。',
    RECORDED:''};
  function xHomeAccount(){
    const row=isXWorkspace()&&!$('xHome').hidden?current():null;
@@ -1709,16 +1678,11 @@ SCRIPT = r'''
  function syncXHome(){
    const row=xHomeAccount(),id=xHomeKey(row);
    OAUI.set($('xHomeAuthorization'),row?xHomeAuthText[row.authorization?.state]??'OAuth 状态待核验':'');
-   for(const key of ['xHomeTools','xHomeSchedule','xHomeSettings'])$(key).disabled=!row;
+   for(const key of ['xHomeTools','xHomeSchedule','xHomeSettings','xHomeRebind'])$(key).disabled=!row;
    $('xHomeDraft').disabled=!xHomeCanRead(row);
    if(row)xHomeIdentity(row);
    if(id===xHomeScope)return;
    xHomeScope=id;
-   const payerButton=$('xHomeAuthorizePayer'),payerHint=$('xHomePayerHint');
-   xHomePayerTarget=null;
-   payerButton.hidden=true;payerButton.disabled=false;
-   $('xHomeAppAssignment').hidden=!row;
-   if(row)OAUI.set(payerHint,'正在核对当前开发者 App…');
    if(!row)OAUI.raw($('xHomeFollowerNumber'),'—');
    $('xHomeScheduleNotice').hidden=true;$('xHomePendingNotice').hidden=true;
    const run=++xHomeRun;
@@ -1728,24 +1692,6 @@ SCRIPT = r'''
    if(!row)return;
    const current=()=>run===xHomeRun&&xHomeKey(xHomeAccount())===id;
    const target={connection_id:row.connection_id,binding_revision:row.binding_revision};
-   void xPanelRead('DESKTOP_PAYER_TARGET',target).then(result=>{
-     if(!current())return;
-     if(result.connection_id!==target.connection_id||result.binding_revision!==target.binding_revision||
-        !/^[a-f0-9]{64}$/.test(result.route_id||''))throw Error('X_BINDING_CHANGED');
-     xHomePayerTarget={...target,route_id:result.route_id};
-     OAUI.set(payerButton,result.switch_application?'迁移到当前 App':'续授当前 App');
-     OAUI.set(payerHint,result.switch_application
-       ? '@{0} · {1}（{2}）。身份核对可能计费，旧回执保留。迁移后需重新启用本号发帖。'
-       : '@{0} · {1}（{2}）。身份核对可能计费，原发帖设置保留。',result.username,result.application,result.payer);
-     payerButton.hidden=false;
-   }).catch(error=>{
-     if(!current())return;
-     OAUI.set(payerHint,{
-       X_DESKTOP_APP_REQUIRED:'请先在开发者账单登记 Native App。',
-       X_PAYER_SELECTION_REQUIRED:'请先在开发者账单选择当前开发者账户。',
-       X_DESKTOP_APP_AMBIGUOUS:'当前开发者账户有多个 App，暂不能确定授权目标。',
-     }[error.message]||'当前开发者 App 暂无法核实。');
-   });
    let attempts=[],scheduled=null,hasAttempts=false;
    const updatePending=()=>{
      if(!current()||!hasAttempts&&!scheduled)return;
@@ -1963,19 +1909,8 @@ SCRIPT = r'''
  };
  $('xWorkspaceHome').onclick=()=>openXWorkspacePage('home',{focus:true});
  $('xHomeSettings').onclick=()=>openXWorkspacePage('settings',{focus:true});
- $('xHomeAuthorizePayer').onclick=async event=>{
-   if(!event.isTrusted||!xHomePayerTarget||event.currentTarget.disabled)return;
-   const target=xHomePayerTarget;
-   if(target.connection_id!==xHomeAccount()?.connection_id||target.binding_revision!==xHomeAccount()?.binding_revision)return;
-   event.currentTarget.disabled=true;
-   await openXWorkspacePage('settings');
-   const stillSelected=()=>isXWorkspace()&&xPage==='settings'&&
-     current()?.connection_id===target.connection_id&&current()?.binding_revision===target.binding_revision;
-   if(!stillSelected())return;
-   OAUI.set($('xWorkspaceBack'),'返回内容配置');
-   document.body.classList.add('oa-x-tools');
-   await xManagement.openAuthorization(true,true);
-   if(stillSelected())await xManagement.authorizeAssigned(target);
+ $('xHomeRebind').onclick=event=>{
+   if(event.isTrusted)void authorizeXAccount(xHomeAccount());
  };
  function openXPublish(){
    openXWorkspacePage('tools');
@@ -1990,11 +1925,7 @@ SCRIPT = r'''
  $('xHomeSchedule').onclick=openXSchedule;
  $('xHomeDraft').onclick=()=>openXWorkspacePage('drafts');
 
- $('xWorkspaceBilling').onclick=()=>{
-   closeXTools();xToolsOrigin=$('xWorkspaceBilling');document.body.classList.add('oa-x-tools','oa-x-billing-view');xManagement.openBilling();
- };
- $('xConnectOwnApplication').onclick=()=>openXDeveloper(current());
- let xDeveloperKey='';
+ $('xWorkspaceBilling').onclick=event=>{if(event.isTrusted)void xPayer.billing();};
  const xBearerForm=$('xAppBearer'),xBearerInput=$('xAppBearerInput'),xBearerSave=$('xAppBearerSave');
  const xBearerNote=message=>OAUI.set($('xAppBearerState'),message);
  let xBearerTarget=null,xBearerRun=0,xBearerBusy=false;
@@ -2006,11 +1937,7 @@ SCRIPT = r'''
    xBearerNote(result.state==='CONFIGURED_UNVERIFIED'?
      '已保存在本机。X 尚未验证这枚 Token，请使用本应用的 Token。':'尚未保存应用级 Token。');
  }
- function showXBearer(row){
-   const valid=row.own_application==='CONNECTED'&&row.binding_revision&&globalThis.isSecureContext&&crypto.subtle;
-   if(!valid){resetXBearer();return;}
-   const target={connection_id:row.connection_id,binding_revision:row.binding_revision};
-   if(xBearerTarget?.connection_id===target.connection_id&&xBearerTarget.binding_revision===target.binding_revision)return;
+ function showXBearer(target){
    resetXBearer();xBearerTarget=target;xBearerForm.hidden=false;xBearerSave.disabled=false;
    xBearerNote('正在读取本机配置…');
    const run=xBearerRun;
@@ -2038,7 +1965,7 @@ SCRIPT = r'''
      if(run===xBearerRun)xBearerState(result);
    }catch(error){
      if(run===xBearerRun)xBearerNote(error.message==='X_APP_BINDING_CHANGED'?
-       '原应用绑定已变化，请重新打开该账号的开发者设置。':'无法确认保存结果，请重新打开设置检查本机状态。');
+       '当前 App 已变化，请返回开发者账单。':'无法确认保存结果，请重新打开设置检查本机状态。');
    }finally{
      value='';
      if(intent)void xPanelRead('APP_BEARER_CANCEL',{...target,intent}).catch(()=>{});
@@ -2047,45 +1974,9 @@ SCRIPT = r'''
  });
  function closeXTools(){
    xBindingOpen=false;document.body.classList.remove('oa-x-binding-open');
-   xDeveloperKey='';resetXBearer();$('xDeveloperSettings').hidden=true;$('xBilling').hidden=true;
-   xManagement.closeAuthorization();xOperations.reset();xCollections.reset();xToolsOrigin=null;document.body.classList.remove('oa-x-tools','oa-x-developer-open','oa-x-billing-view');
+   resetXBearer();$('xBilling').hidden=true;
+   xManagement.closeAuthorization();xOperations.reset();xCollections.reset();xToolsOrigin=null;document.body.classList.remove('oa-x-tools','oa-x-billing-view');
  }
- function updateXDeveloper(){
-   if(!xDeveloperKey)return;
-   const row=current();
-   if(row?.platform_id!=='x'||key(row)!==xDeveloperKey){closeXTools();return;}
-   OAUI.raw($('xDeveloperIdentity'),[name(row),row.username?'@'+row.username:''].filter(Boolean).join(' · '));
-   OAUI.set($('xDeveloperState'),xDeveloperState(row));
-   OAUI.set($('xDeveloperConnect'),row.own_application==='CONNECTED'?'更换开发者应用':'连接自己的 X 开发者应用');
-   showXBearer(row);
- }
- async function openXDeveloper(row){
-   if(!ready||closed||row?.platform_id!=='x')return;
-   const intent=++selectionIntent;
-   if(selected!==key(row))await select(key(row));
-   if(closed||intent!==selectionIntent||activePlatform!=='x'||selected!==key(row))return;
-   closeAccountNavigation({compactOnly:true});
-   openXWorkspacePage('settings');
-   xDeveloperKey=key(row);document.body.classList.add('oa-x-tools','oa-x-developer-open');$('xBilling').hidden=false;
-   $('xDeveloperSettings').hidden=false;OAUI.set($('xDeveloperNotice'),'');updateXDeveloper();
-   $('xDeveloperHeading').focus();$('xDeveloperSettings').scrollIntoView({block:'nearest'});
-   await xManagement.activate();
- }
- $('xDeveloperConnect').onclick=async event=>{
-   if(!event.isTrusted||!xDeveloperKey||xDeveloperKey!==selected)return;
-   const opened=xManagement.openAuthorization(true,true);
-   $('xAuthorization').scrollIntoView({block:'nearest'});
-   if(await opened)void xManagement.startSetup(event);
- };
- $('xDeveloperConsole').onclick=async()=>{
-   const target=xDeveloperKey;
-   const username=current()?.username;
-   try{
-    await openXLink('https://console.x.com/');
-    if(target===xDeveloperKey&&username)OAUI.set($('xDeveloperNotice'),'请在 X Developer Console 核对或切换到 @{0}。',username);
-   }
-   catch(_){if(target===xDeveloperKey)OAUI.set($('xDeveloperNotice'),'当前宿主无法打开 X Developer Console。');}
- };
  $('xProductionEdit').addEventListener('click',()=>openXWorkspacePage('settings'));
  const xBack=document.createElement('button');xBack.id='xWorkspaceBack';OAUI.set(xBack,'返回');xBack.className='oa-x-tools-back';xBack.onclick=()=>{
    if(xBindingOpen){closeXTools();showSettings(xPlatform);xManagement.deactivate();$('showAdd').focus();return;}
@@ -2113,8 +2004,10 @@ SCRIPT = r'''
  const authorizeXToolScope=async (row,scope)=>{
    const valid=()=>isXWorkspace()&&current()?.connection_id===row.connection_id&&current()?.binding_revision===row.binding_revision;
    if(!valid())return;
-   await openXAuthorization(true);
-   if(valid())await xManagement.authorize(true,scope,row.connection_id);
+   await openXWorkspacePage('settings');
+   await xManagement.activate();
+   if(valid()&&await xManagement.openAuthorization(true,true,{scopeOnly:true}))
+     await xManagement.authorize(true,scope,row.connection_id);
  };
  function showXOperationTools(){
    if(xPage==='tools'&&document.body.classList.contains('oa-x-tools'))return true;
@@ -2194,26 +2087,21 @@ SCRIPT = r'''
  });
  $('contextSettingsTab').addEventListener('click',()=>{closeXTools();contextOpen=true;showSettings(activePlatform);xManagement.deactivate();xhsManagement.deactivate();$('xCapabilities').hidden=activePlatform!=='x';projectContext.activate();});
  $('platformSettingsTab').addEventListener('click',()=>{contextOpen=false;projectContext.deactivate();showSettings(activePlatform);if(activePlatform==='x')xManagement.activate();if(activePlatform==='xiaohongshu')xhsManagement.activate();});
- async function desktopXAuthorization(target,assigned=false){
-   if(!isXWorkspace())return;
-   if(!target){await openXAuthorization(false);return;}
-   const row=rows.find(candidate=>candidate.platform_id===xPlatform&&
-     candidate.connection_id===target.connection_id&&candidate.binding_revision===target.binding_revision);
-   if(!row)return;
-   await openView(xPlatform,{user:true,connection:row.connection_id,page:'home'});
-   if(xHomeKey(xHomeAccount())===xHomeKey(row)){
-     if(assigned)$('xHomeAppAssignment').scrollIntoView({block:'nearest'});
-     else await openXAuthorization(true);
-   }
+ function authorizeXAccount(row){
+   if(row?.platform_id!==xPlatform||!row.binding_revision||
+      row.connection_id!==current()?.connection_id||row.binding_revision!==current()?.binding_revision)return;
+   return xPayer.authorizeAccount({connection_id:row.connection_id,binding_revision:row.binding_revision});
  }
- async function openXAuthorization(existing){
-   if(current())openXWorkspacePage('settings');
-   else if(!existing){
-     xBindingOpen=true;document.body.classList.add('oa-x-binding-open');showSettings(xPlatform);
-   }else return;
-   OAUI.set($('xWorkspaceBack'),xBindingOpen?'返回 X 平台总览':'返回内容配置');
-   document.body.classList.add('oa-x-tools');
-   xManagement.openAuthorization(existing,existing);await xManagement.activate();
+ async function recoverXOriginal(row,{kind,attempt_id}){
+   const valid=()=>isXWorkspace()&&current()?.connection_id===row?.connection_id&&
+     current()?.binding_revision===row?.binding_revision;
+   if(!row?.binding_revision||!valid())return;
+   await openXWorkspacePage('settings');
+   await xManagement.activate();
+   if(valid()&&await xManagement.openAuthorization(true,true,{scopeOnly:true,original:true})){
+     await xManagement.authorizeOriginal({connection_id:row.connection_id,binding_revision:row.binding_revision,
+       kind,attempt_id});
+   }
  }
  const componentDialog=$('wechatComponentDialog');
  const componentStart=$('wechatComponentStart'),componentCheck=$('wechatComponentCheck');
@@ -2617,7 +2505,7 @@ SCRIPT = r'''
  async function secure(){
    if(!ready||!bindingPlatform()?.binding_supported)return;
    if(activePlatform==='xiaohongshu'){await xhsManagement.begin();return;}
-   if(activePlatform==='x'){await openXAuthorization(false);return;}
+   if(activePlatform==='x'){await xPayer.authorizeAccount();return;}
    if(activePlatform===wechatPlatform)await openWechatBinding();
  }
  async function manageBoardAccount(id,row,reauthorize=false){
@@ -2631,7 +2519,7 @@ SCRIPT = r'''
      if(id===wechatPlatform&&reauthorize&&row&&isWechat()&&current()?.connection_id===row.connection_id)
        await openWechatBinding(current());
      if(id===xPlatform&&reauthorize&&row&&isXWorkspace()&&current()?.connection_id===row.connection_id)
-       await openXAuthorization(true);
+       await authorizeXAccount(current());
      return;
    }
    if(!platform(id)?.binding_supported||closed)return;
@@ -2641,7 +2529,7 @@ SCRIPT = r'''
    await select(key(row));
    if(closed||activePlatform!==id||!matches(current()))return;
    if(!reauthorize){accountList.querySelector('.is-selected .account-select')?.focus();return;}
-   if(id==='x')await openXAuthorization(true);
+   if(id==='x')await authorizeXAccount(current());
    else if(id==='xiaohongshu')await xhsManagement.reconnect(row.connection_id);
  }
  const openCapabilities=(id,connection='',focus=true)=>openView(id,{user:true,focus,connection,page:'capabilities'});

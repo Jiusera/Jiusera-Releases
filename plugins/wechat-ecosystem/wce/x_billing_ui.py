@@ -324,13 +324,12 @@ ACCOUNT = '''
 <button id="xPayerProfile" type="button">本号资料</button>
 <button id="xPayerReport" type="button">七天运营报表</button>
 <button id="xPayerActivity" type="button">账号通知</button>
-<button id="xPayerFollowers" type="button">粉丝名单</button>
-<button id="xPayerRebind" type="button">扫码续绑本号</button>'''
+<button id="xPayerFollowers" type="button">粉丝名单</button>'''
 
 _BILLING_ICONS = ('wallet', 'credit_card', 'gift', 'receipt', 'swap', 'plus', 'refresh',
                   'external', 'bell', 'gear', 'accounts', 'info')
 SCRIPT = 'const OAXBillIcons = '+json.dumps({name: icon(name) for name in _BILLING_ICONS})+';\n'+r'''
-function OAXPayer(call,current,openLink,refresh,balanceChanged,desktopAuthorize,{openBilling,backToOverview,desktopOverview,openBalanceCredential}){
+function OAXPayer(call,current,openLink,refresh,balanceChanged,{openBilling,backToOverview,authorizationVisible,openBalanceCredential,closeBalanceCredential}){
  const $=id=>document.getElementById(id),dialog=$('xPayerDialog'),page=$('xPayerPage'),
        pageBody=$('xPayerPageContent'),pageStatus=$('xPayerPageStatus'),pageTitle=$('xPayerPageTitle'),retry=$('xPayerPageRetry');
  const modal={body:$('xPayerContent'),footer:$('xPayerFooter'),state:$('xPayerStatus'),title:$('xPayerTitle')};
@@ -421,16 +420,14 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,desktopAuthorize,
  const id=()=>crypto.randomUUID().replaceAll('-','');
  const money=n=>typeof n==='number'?new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:3}).format(n):'未知';
  const stamp=n=>typeof n==='number'?new Date(n*1000).toLocaleString():'未知';
- let revision=0,phase='',timer=0,billingPeriod='CURRENT',monitor='',profilePolicy=null,autoBusy=false,lastBound='';
- const storageKey='jiusera.x-phone-panel.';
+ let revision=0,phase='',timer=0,billingPeriod='CURRENT',monitor='',profilePolicy=null,autoBusy=false;
  const profileScopeKey='jiusera.x-profile-scope.v1';
  const stored=(key,fallback)=>{try{return JSON.parse(localStorage.getItem(key))??fallback;}catch{return fallback;}};
  const remember=(key,value)=>{try{localStorage.setItem(key,JSON.stringify(value));}catch{}};
- const consentWords='同意本次 X 账号资料读取可能计费，费用归下方所选 App。';
  const errors={X_COST_OPTION_DISABLED:'本号对应费用开关已关闭。',X_PHONE_RELAY_NOT_READY:'官网扫码回调尚未就绪。',X_PHONE_ROUTE_UNAVAILABLE:'App 尚未分配。',
    X_PAYER_SELECTION_REQUIRED:'请先在开发者账单选择当前开发者账户。',
    X_PAYER_SELECTION_CHANGED:'当前开发者账户已变化，请重开账单再选择。',
-   X_PAYER_AUTHORIZATION_REQUIRED:'本号还未授权当前开发者账户的 App。请到开发者账单重新关联本号。',
+   X_PAYER_AUTHORIZATION_REQUIRED:'本号还未授权当前开发者账户的 App。请在该运营账号处重新绑定。',
    X_PAYER_BALANCE_APP_REQUIRED:'请先在开发者账单选择已开启余额读取的 App。',
    X_PHONE_AUTHORIZATION_IN_PROGRESS:'工作区已有原扫码交易，请回到原账号查看。',X_AUTHORIZATION_ACCOUNT_MISMATCH:'扫码账号与原账号不同，原绑定未覆盖。',
    X_SELECT_EXISTING_ACCOUNT:'该账号已有连接，请从原账号页发起续绑。',X_REAUTHORIZATION_REQUIRED:'本号授权已过期，请先完成原账号续绑。',
@@ -448,7 +445,7 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,desktopAuthorize,
    X_KEYCHAIN_ACCESS_REQUIRED:'请先解锁本机钥匙串，再重开 Jiusera 核对该 App。',
    X_READ_PERMISSION_DENIED:'X 未向当前 App 或账号开放此分析。请在原 App 核对资格。',
    X_READ_AUTHORIZATION_REQUIRED:'原账号授权无法检查；请续绑同一个 App。',
-   X_APP_BEARER_REQUIRED:'请在该号开发者应用设置中保存同一 App 的 Bearer Token。',
+   X_APP_BEARER_REQUIRED:'请在开发者账单保存同一 App 的 Bearer Token。',
    X_PHONE_USE_DESKTOP_FOR_EXISTING_SCOPE:'本号已有附加权限，请用桌面授权 X 续绑，以保留原权限。',
    X_RELATIONS_SCOPE_REQUIRED:'本号缺少 X 的 follows.read 授权，无法读取名单。',
    X_PHONE_RETURN_CONFIRM_UNAVAILABLE:'本机已绑定，手机结果页暂无法确认。',
@@ -485,6 +482,7 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,desktopAuthorize,
    }
   }else if(dialog.open)dialog.close();
   else return;
+  if(phase==='balance-credential')closeBalanceCredential();
   revision++;phase='';clearTimeout(timer);
  }
  $('xPayerClose').onclick=close;
@@ -493,252 +491,178 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,desktopAuthorize,
  const billBack=()=>page.hidden?[button('返回账单',billing)]:[];
  const same=(left,right)=>left&&right&&left.connection_id===right.connection_id&&left.binding_revision===right.binding_revision;
 
- const desktopKey='jiusera.x.desktop-add';
+ const authStorage='jiusera.x.user-auth';
  const desktopPanel=$('xDesktopAdd'),desktopStatus=$('xDesktopAddStatus'),desktopActions=$('xDesktopAddActions');
  const desktopAddButton=$('xPayerBind'),desktopCancel=$('xDesktopAddCancel');
  const desktopNote=$('xDesktopAddNote'),desktopMessageText=$('xDesktopAddMessage');
- const desktopErrors={
-   X_DESKTOP_SESSION_UNAVAILABLE:'当前工作台无法恢复原授权。请检查原页面后再决定是否重新发起。',
-   X_DESKTOP_APP_REQUIRED:'请先在开发者账单登记当前付款方的 X App。',
-   X_PAYER_SELECTION_REQUIRED:'请先在开发者账单选择当前付款方。',
-   X_DESKTOP_APP_AMBIGUOUS:'当前付款方登记了多个 App，暂无法确定这次授权使用哪个。',
-   X_DESKTOP_APP_DRAFT_CONFLICT:'已保存的桌面应用与当前付款 App 不一致。请在开发者账单确认使用当前 App。',
+ const authorizationErrors={
+   X_DESKTOP_SESSION_UNAVAILABLE:'当前工作台无法恢复原授权。请检查原页面后再发起。',
+   X_DESKTOP_APP_REQUIRED:'请先在开发者账单登记并启用 X App。',
+   X_PAYER_SELECTION_REQUIRED:'请先在开发者账单确认当前开发者 App。',
+   X_DESKTOP_APP_AMBIGUOUS:'当前付款方登记了多个 App，请在开发者账单确定本次使用的 App。',
    X_OWN_CLIENT_ID_REQUIRED:'请在开发者账单登记自己的 X Native App。',
-   X_PAYER_SELECTION_CHANGED:'付款方或应用配置已变化，请核对后重新发起。',
-   X_AUTHORIZATION_IN_PROGRESS:'本机还有 X 授权未完成，请返回原授权页查看。',
-   X_CALLBACK_PORT_BUSY:'桌面授权回调端口正忙。请检查原授权页，完成或取消后再试。',
-   X_PHONE_AUTHORIZATION_IN_PROGRESS:'本机还有扫码授权未完成，请返回原扫码页查看。',
-   X_SELECT_EXISTING_ACCOUNT:'官方页面授权的是已绑定账号。请在原账号处重新授权。',
-   X_AUTHORIZATION_ACCOUNT_MISMATCH:'官方页面返回的账号与已保存的桌面配置不一致。',
-   X_AUTHORIZATION_SCOPES_INVALID:'X 未授予必要权限，请在开发者控制台核对 App。'
+   X_PAYER_SELECTION_CHANGED:'付款方或 App 已变化，请确认当前 App 后重新绑定。',
+   X_AUTHORIZATION_IN_PROGRESS:'本机还有 X 授权未完成，请返回原授权页。',
+   X_CALLBACK_PORT_BUSY:'桌面授权回调端口正忙。请在原授权页完成或取消后再试。',
+   X_PHONE_AUTHORIZATION_IN_PROGRESS:'本机还有扫码授权未完成，请返回原扫码页。',
+   X_AUTHORIZATION_ACCOUNT_MISMATCH:'X 返回的账号与所选运营号不同。原授权已保留。',
+   X_SELECT_EXISTING_ACCOUNT:'X 返回的是已绑定账号。请从该账号处重新绑定。'
  };
- let desktopRequest=null,desktopBusy=false,desktopCancelQueued=false,desktopTimer;
- let desktopOpening=null,desktopOpenProblem='';
- try{desktopRequest=sessionStorage.getItem(desktopKey);}catch{}
- if(!/^[a-f0-9]{32}$/.test(desktopRequest||''))desktopRequest=null;
- function rememberDesktop(request){
-   desktopRequest=request;
-   desktopCancelQueued=false;
-   desktopOpenProblem='';
-   try{if(request)sessionStorage.setItem(desktopKey,request);else sessionStorage.removeItem(desktopKey);}catch{}
+ const setupRequired=new Set(['X_DESKTOP_APP_REQUIRED','X_PAYER_SELECTION_REQUIRED',
+   'X_DESKTOP_APP_AMBIGUOUS','X_OWN_CLIENT_ID_REQUIRED','X_PAYER_SELECTION_CHANGED']);
+ const authLive=new Set(['STARTING','AWAITING_AUTHORIZATION','CLAIMING','CHECKING_PROFILE',
+   'EXCHANGING','SESSION_ON_ORIGINAL_PROCESS']);
+ let authorization=null,authBusy=false,authOpening=false,authCancelQueued=false,authTimer,authFocus=null,lastAuthValue=null;
+ try{
+   const prior=JSON.parse(sessionStorage.getItem(authStorage));
+   if(/^[a-f0-9]{32}$/.test(prior?.request_id||'')&&
+      (prior.target===null||/^x-[0-9]{1,19}$/.test(prior.target?.connection_id||'')&&
+       /^[a-f0-9]{64}$/.test(prior.target?.binding_revision||'')))authorization=prior;
+ }catch{}
+ function saveAuthorization(next){
+   authorization=next;
+   try{if(next)sessionStorage.setItem(authStorage,JSON.stringify(next));else sessionStorage.removeItem(authStorage);}catch{}
  }
- function desktopMessage(text='',controls=[]){
-   if(desktopMessageText.textContent===text)return;
-   desktopNote.hidden=!text;
-   desktopMessageText.textContent=text;
-   desktopActions.replaceChildren(...controls);
-   if(text)desktopStatus.textContent=text;
+ function railFeedback(text='',controls=[]){
+   desktopNote.hidden=!text;desktopMessageText.textContent=text;desktopActions.replaceChildren(...controls);
+   desktopStatus.textContent=text;
  }
- function desktopWaiting(text,cancellable=true){
-   desktopPanel.hidden=false;
-   desktopCancel.disabled=!cancellable||desktopCancelQueued;
-   if(desktopStatus.textContent!==text)desktopStatus.textContent=text;
+ function statusMessage(result){
+   const error=result.error||result.result?.error;
+   if(error)return ({
+     X_HOST_OPEN_LINK_FAILED:'宿主未能打开网页。可重开原授权页或取消。',
+     X_AUTHORIZATION_URL_INVALID:'授权地址未通过校验。',
+     X_APP_BEARER_SECURE_CONTEXT_REQUIRED:'此工作台无法安全保存凭据。请在支持安全凭据录入的宿主重试。'
+   })[error]||authorizationErrors[error]||message(Error(error));
+   return ({STARTING:'正在准备本次授权…',AWAITING_AUTHORIZATION:'等待在 X 官方页面确认授权。',
+     EXCHANGING:'正在核对授权结果…',CLAIMING:'正在核对手机确认…',CHECKING_PROFILE:'正在核对运营号身份…',
+     SESSION_ON_ORIGINAL_PROCESS:'请回到发起扫码授权的原工作台。',
+     BOUND:'X 账号已绑定。',CANCELLED:'本次授权已取消。',DENIED:'你已在 X 官方页面拒绝授权。',
+     EXPIRED:'本次授权已过期，可以重新发起。'})[result.state]||'本次授权没有确认保存。';
  }
- function pollDesktop(){
-   clearTimeout(desktopTimer);
-   if(document.visibilityState!=='hidden'&&desktopRequest)
-     desktopTimer=setTimeout(()=>void desktopAdd(false),1500);
+ const onAuthSurface=()=>phase==='user-authorization'&&shown();
+ function authPanel(title,content=[],controls=[]){
+   if(!onAuthSurface())show(title,'user-authorization',content,controls);
+   else{
+     const target=page.hidden?modal:inline;
+     target.title.textContent=title;
+     target.body.replaceChildren(...content);target.footer.replaceChildren(...controls);
+   }
  }
- function finishDesktop(result){
-   const restoreFocus=result.state==='CANCELLED'||desktopPanel.contains(document.activeElement);
-   rememberDesktop(null);
-   clearTimeout(desktopTimer);
-   desktopPanel.hidden=true;
-   desktopMessage();
-   if(restoreFocus&&desktopOverview())desktopAddButton.focus({preventScroll:true});
-   if(result.state==='BOUND'){desktopStatus.textContent='X 账号已绑定。';void refresh();return;}
-   if(result.state==='CANCELLED'){desktopStatus.textContent='已取消本次授权。';return;}
-   desktopMessage(desktopErrors[result.result?.error]||({
-     EXPIRED:'本次授权已过期，可点击「＋」重新发起。',
-     DENIED:'你已在 X 官方页面拒绝授权。'
-   })[result.state]||'X 授权未完成。请核对应用回调和账号权限。');
+ function updateAuth(result, foreground){
+   const unchanged=lastAuthValue&&['state','transport','error','openFailed','qr_image','application','payer'].every(
+     key=>lastAuthValue[key]===result[key]);
+   lastAuthValue=result;
+   const pending=authorization,live=authLive.has(result.state);
+   const mobile=result.transport==='phone',inPanel=onAuthSurface();
+   const cancellable=live&&!['EXCHANGING','SESSION_ON_ORIGINAL_PROCESS'].includes(result.state);
+   const text=statusMessage(result),controls=[];
+   if(cancellable)controls.push(button('取消授权',queueAuthCancel));
+   if(result.openFailed)controls.push(button('打开原 X 授权页',()=>openAuthorizationPage(result,pending)));
+   const code=result.error||result.result?.error;
+   if(setupRequired.has(code))controls.push(button('打开开发者账单',billing));
+   const showPanel=inPanel||(foreground&&(mobile||!!pending?.target));
+   desktopPanel.hidden=showPanel||!live||!!pending?.target;
+   desktopCancel.disabled=!cancellable;
+   if(showPanel&&(!unchanged||!inPanel||!live)){
+     const content=[make('p',text)];
+     if(result.state==='AWAITING_AUTHORIZATION'&&mobile&&
+        /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(result.qr_image||'')){
+       const qr=make('img',undefined,'x-payer-qr');qr.src=result.qr_image;qr.alt='扫码前往 X 官方授权';
+       content.unshift(qr);
+     }
+     if(result.application&&result.payer)content.push(make('small',result.application+' · '+result.payer));
+     authPanel(mobile?'扫码授权 X 账号':'X 账号授权',content,[back(),...controls]);
+   }else if(!showPanel&&(foreground||!pending?.target)){
+     if(live){desktopStatus.textContent=text;if(result.openFailed)railFeedback(text,controls);}
+     else railFeedback(['BOUND','CANCELLED'].includes(result.state)?'':text,controls);
+   }
+   if(live)return;
+   saveAuthorization(null);
+   authCancelQueued=false;
+   desktopStatus.textContent=text;
+   if(result.state==='BOUND'){
+     void refresh();
+     if(dialog.open&&onAuthSurface()){
+       OACompleteResult(dialog,{title:'X 账号已绑定',dismiss:close});
+     }else if(onAuthSurface())close();
+   }else if(result.state==='CANCELLED'&&onAuthSurface())close();
+   if(result.state==='CANCELLED'&&authFocus?.isConnected)authFocus.focus({preventScroll:true});
  }
- const recoverDesktop=()=>button('检查原授权',()=>desktopAdd(false));
- function showDesktopOpenProblem(){
-   if(desktopOpenProblem)desktopMessage(desktopOpenProblem,
-     [button('打开原 X 授权页',()=>desktopAdd(true))]);
- }
- async function launchDesktopPage(result,request){
-   if(!desktopOverview()||desktopOpening===request||desktopCancelQueued)return;
+ async function openAuthorizationPage(result,pending){
+   if(!pending||authOpening||authCancelQueued||authorization!==pending||!authorizationVisible()||
+      (pending.target&&!same(pending.target,selected())))return;
    let url;
    try{url=new URL(result.authorization_url);}catch{}
-   if(url?.origin!=='https://x.com'||url.pathname!=='/i/oauth2/authorize'||url.username||url.password||url.hash){
-     desktopMessage('授权地址未通过校验。');return;
+   if(url?.origin!=='https://x.com'||url.pathname!=='/i/oauth2/authorize'||url.username||url.password||url.hash||
+      url.searchParams.get('redirect_uri')!=='http://127.0.0.1:62197/x/callback'||
+      url.searchParams.get('code_challenge_method')!=='S256'){
+     updateAuth({...result,openFailed:false,error:'X_AUTHORIZATION_URL_INVALID'},true);return;
    }
-   desktopOpening=request;
+   authOpening=true;
    try{
      await openLink(url.href);
-     if(desktopRequest===request&&!desktopCancelQueued){
-       desktopOpenProblem='';desktopMessage();
-     }
+     if(authorization===pending){railFeedback();updateAuth({...result,openFailed:false},true);}
    }catch{
-     if(desktopRequest===request&&!desktopCancelQueued){
-       desktopOpenProblem='宿主未能打开网页。可重开原授权或取消。';
-       showDesktopOpenProblem();
-     }
-   }finally{if(desktopOpening===request)desktopOpening=null;}
+     if(authorization===pending)updateAuth({...result,openFailed:true,error:'X_HOST_OPEN_LINK_FAILED'},true);
+   }finally{authOpening=false;}
  }
- async function cancelDesktop(){
-   if(!desktopRequest||desktopBusy)return;
-   desktopBusy=true;
-   clearTimeout(desktopTimer);
+ async function authRequest(operation,foreground=false){
+   if(!authorization||authBusy)return;
+   const pending=authorization,{request_id,target}=pending;
+   authBusy=true;clearTimeout(authTimer);
+   const fresh=operation==='start';
+   if(operation==='cancel')authCancelQueued=false;
    try{
-     const result=await safe('DESKTOP_ADD_CANCEL',{request_id:desktopRequest});
-     if(result.state==='EXCHANGING')desktopWaiting('正在核对授权结果…',false);
-     else finishDesktop(result);
-   }catch{
-     desktopMessage('取消结果待核。',[recoverDesktop()]);
-   }finally{
-     desktopCancelQueued=false;desktopBusy=false;
-     pollDesktop();
-   }
- }
- desktopCancel.onclick=event=>{
-   if(!event.isTrusted||!desktopRequest||desktopCancelQueued)return;
-   desktopCancelQueued=true;
-   desktopWaiting('正在取消本次授权…',false);
-   void cancelDesktop();
- };
- async function desktopAdd(openPage){
-   if(desktopBusy||(!openPage&&!desktopRequest)||(openPage&&!desktopOverview()))return;
-   desktopBusy=true;
-   clearTimeout(desktopTimer);
-   const resume=Boolean(desktopRequest);
-   if(!resume){
-     rememberDesktop(id());
-     desktopMessage();
-     desktopWaiting('正在准备 X 官方授权…');
-   }
-   desktopAddButton.setAttribute('aria-busy','true');
-   const request=desktopRequest;
-   try{
-     const result=await safe('DESKTOP_ADD',{request_id:request,consent:true,...(resume?{resume:true}:{})});
-     if(result.state==='AWAITING_AUTHORIZATION'){
-       if(!desktopCancelQueued){
-         desktopWaiting(desktopOpenProblem||
-           (desktopMessageText.textContent==='授权地址未通过校验。'?desktopMessageText.textContent:'等待在 X 官方页面确认授权。'));
-         if(openPage)void launchDesktopPage(result,request);
-         else if(desktopOpenProblem)showDesktopOpenProblem();
-         else if(desktopMessageText.textContent!=='授权地址未通过校验。')desktopMessage();
-       }
-     }else if(result.state==='EXCHANGING'){
-       desktopMessage();desktopWaiting('正在核对授权结果…',false);
-     }else finishDesktop(result);
+     const result=await (operation==='cancel'?
+       safe('USER_AUTHORIZE_CANCEL',{request_id}):
+       safe('USER_AUTHORIZE',{request_id,consent:true,...(target||{}),...(fresh?{}:{resume:true})}));
+     if(authorization!==pending)return;
+     const painted=lastAuthValue?.openFailed&&result.state==='AWAITING_AUTHORIZATION'
+       ?{...result,openFailed:true,error:'X_HOST_OPEN_LINK_FAILED'}:result;
+     updateAuth(painted,foreground&&authorizationVisible()&&(!target||same(target,selected())));
+     if(fresh&&result.transport==='desktop'&&result.state==='AWAITING_AUTHORIZATION')
+       void openAuthorizationPage(result,pending);
    }catch(error){
-     const code=error.message;
-     if(code==='X_DESKTOP_SESSION_UNAVAILABLE'){
-       finishDesktop({state:'UNAVAILABLE',result:{error:code}});
-     }else if(desktopErrors[code]&&!resume){
-       rememberDesktop(null);desktopPanel.hidden=true;
-       const controls=['X_DESKTOP_APP_REQUIRED','X_PAYER_SELECTION_REQUIRED','X_DESKTOP_APP_AMBIGUOUS',
-         'X_DESKTOP_APP_DRAFT_CONFLICT','X_OWN_CLIENT_ID_REQUIRED','X_PAYER_SELECTION_CHANGED'].includes(code)
-         ?[button('打开开发者账单',billing)]:[];
-       if(code==='X_DESKTOP_APP_DRAFT_CONFLICT')controls.push(button('核对桌面应用资料',()=>desktopAuthorize(null)));
-       desktopMessage(desktopErrors[code],controls);
-     }else if(!desktopCancelQueued){
-       if(openPage&&!resume)desktopOpenProblem='原授权已找到。若网页尚未打开，可打开原授权页。';
-       desktopMessage('暂未确认原授权结果。',[recoverDesktop()]);
+     if(authorization!==pending)return;
+     if(authorizationErrors[error.message]||error.message==='X_BINDING_CHANGED'||error.message==='X_COST_OPTION_DISABLED')
+       updateAuth({state:'FAILED',error:error.message},foreground&&authorizationVisible());
+     else if(authorizationVisible()){
+       const check=button('检查原授权',()=>authRequest('status',true));
+       const text=operation==='cancel'?'取消结果待核。':'暂未确认原授权结果。';
+       if(onAuthSurface())authPanel('X 账号授权',[make('p',text)],[back(),check]);
+       else railFeedback(text,[check]);
      }
    }finally{
-     desktopBusy=false;desktopAddButton.removeAttribute('aria-busy');
-     if(desktopCancelQueued&&desktopRequest)void cancelDesktop();
-     else pollDesktop();
+     authBusy=false;
+     if(authorization&&authCancelQueued)void authRequest('cancel',true);
+     else if(authorization&&!document.hidden)authTimer=setTimeout(()=>void authRequest('status'),1500);
    }
  }
+ function queueAuthCancel(){
+   if(!authorization||authCancelQueued)return;
+   authCancelQueued=true;
+   if(!authBusy)void authRequest('cancel',true);
+ }
+ function authorizeAccount(target=null){
+   if(!authorizationVisible())return;
+   if(target&&!same(target,selected()))return;
+   if(authorization&&!(target?same(target,authorization.target):authorization.target===null)){
+     show('X 账号授权','authorization-conflict',
+       [make('p','还有另一笔原授权未完成，请先完成或取消原授权。')],[back()]);return;
+   }
+   if(authBusy)return;
+   const fresh=!authorization;
+   if(fresh){authFocus=document.activeElement;lastAuthValue=null;saveAuthorization({request_id:id(),target});}
+   railFeedback();
+   updateAuth(lastAuthValue||{state:'STARTING'},true);
+   return authRequest(fresh?'start':'status',true);
+ }
+ desktopCancel.onclick=event=>{if(event.isTrusted)queueAuthCancel();};
  document.addEventListener('visibilitychange',()=>{
-   if(document.hidden)clearTimeout(desktopTimer);
-   else if(desktopRequest)void desktopAdd(false);
+   if(document.hidden)clearTimeout(authTimer);
+   else if(authorization)void authRequest('status');
  });
-
- async function binding(target,switchApplication=false){
-  const token=show('扫码绑定 X 账号','phone',[make('p','正在读取已分配的应用…')],[back()]);
-  const storage=storageKey+(target?.connection_id||'new');
-  const migration=switchApplication?{switch_application:true}:{};
-  const participants=target?{connection_id:target.connection_id,...migration}:{};
-  let remembered=null;try{remembered=localStorage.getItem(storage);}catch{}
-  try{
-   const prior=await safe('PHONE_STATUS',remembered?{request_id:remembered}:{});
-   if(token!==revision)return;
-   if((prior.expected_connection_id||null)===(target?.connection_id||null)&&['STARTING','AWAITING_AUTHORIZATION','CLAIMING','CHECKING_PROFILE','SESSION_ON_ORIGINAL_PROCESS'].includes(prior.state)){
-    phoneProgress(prior,target,storage);return;
-   }
-  }catch(error){if(token!==revision)return;}
-  try{
-   const assigned=await safe('PHONE_APPS',participants),rows=assigned.apps;
-   if(token!==revision)return;
-   if(assigned.state==='RELAY_NOT_ENABLED'){
-    body.replaceChildren(make('p','官网扫码绑定尚未开通。'+
-      (switchApplication?'可继续查看当前开发者账户账单。':'可使用原桌面授权入口。')));
-    footer.replaceChildren(back(),switchApplication?button('开发者账单',billing):
-      button(target?'重新授权原应用':'打开桌面授权',()=>{close();void desktopAuthorize(target);}));
-    return;
-   }
-   if(!rows?.length){
-    body.replaceChildren(make('p',assigned.state==='PAYER_SELECTION_REQUIRED'?errors.X_PAYER_SELECTION_REQUIRED:
-      target?errors.X_PAYER_AUTHORIZATION_REQUIRED:'请先在开发者账单登记当前开发者账户和 App。'));
-    footer.replaceChildren(back(),button('开发者账单',billing));return;
-   }
-   const select=make('select');for(const row of rows){const opt=make('option',row.name+' · '+row.purpose);opt.value=row.route_id;select.append(opt);}
-   const payer=make('p'),agree=make('input');agree.type='checkbox';
-   const consent=labelled(consentWords,agree);consent.className='x-payer-consent';
-   const choose=()=>rows.find(row=>row.route_id===select.value);
-   const paint=()=>{payer.textContent='应用 '+choose().name+' · 付款方 '+choose().payer;agree.checked=false;start.disabled=true;};
-   const start=button('同意并生成二维码',async()=>{
-    if(!agree.checked||target&&!switchApplication&&!same(target,selected()))return;
-    const request_id=id();
-    try{localStorage.setItem(storage,request_id);}catch{}
-    agree.disabled=select.disabled=start.disabled=true;
-    try{
-     const next=await safe('PHONE_START',{route_id:choose().route_id,request_id,consent:true,...(target||{}),...migration});
-     if(token===revision&&shown())phoneProgress(next,target,storage);
-    }catch(error){failure(token,error);agree.disabled=select.disabled=false;start.disabled=!agree.checked;}
-   },'primary');start.disabled=true;
-   select.onchange=paint;agree.onchange=()=>start.disabled=!agree.checked;
-   body.replaceChildren(labelled('已分配 App',select),payer,make('p',switchApplication?
-     '请用原运营账号重新授权这个 App。历史回执保留；新权限及发帖费用由新授权控制。':
-     '使用手机在 X 官方授权页确认。授权后本机会核验一次本号身份。'),consent);
-   footer.replaceChildren(back(),start);paint();
-  }catch(error){failure(token,error);}
- }
- function phoneProgress(value,target,storage){
-  const token=show('扫码绑定 X 账号','phone',[],[back()]);
-  const cancel=button('取消原交易',async()=>{
-   try{const next=await safe('PHONE_CANCEL',{request_id:value.request_id});if(token===revision)paint(next);}
-   catch(error){failure(token,error);}
-  });
-  function paint(next){
-   if(token!==revision||!shown())return;
-   if((next.expected_connection_id||null)!==(target?.connection_id||null))return;
-   clearTimeout(timer);
-   const list=[make('p','应用 '+(next.application||'—')+' · 付款方 '+(next.payer||'—'))];
-   if(next.state==='AWAITING_AUTHORIZATION'&&/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(next.qr_image||'')){
-    const img=make('img',undefined,'x-payer-qr');img.alt='扫描后前往 X 官方授权';img.src=next.qr_image;list.push(img,make('p','用手机扫码后在 X 官方页面确认。'));
-   }
-   if(next.state==='BOUND'){
-    const row=next.receipt?.profile||{};
-    list.push(make('strong','已绑定 @'+(row.username||'—')),make('p','X 用户 ID '+(row.id||'—')));
-    if(lastBound!==value.request_id){lastBound=value.request_id;void refresh();}
-    footer.replaceChildren(back());body.replaceChildren(...list);
-    if(next.error)failure(token,Error(next.error));
-    return;
-   }
-   const live=['STARTING','AWAITING_AUTHORIZATION','CLAIMING','CHECKING_PROFILE','SESSION_ON_ORIGINAL_PROCESS'].includes(next.state);
-   list.push(make('p',({STARTING:'正在准备本次二维码…',AWAITING_AUTHORIZATION:'等待手机确认',CLAIMING:'手机确认已收到，正在核对原交易',
-    CHECKING_PROFILE:'正在完成本次资料核验',SESSION_ON_ORIGINAL_PROCESS:'原扫码事务由另一工作台进程持有，请返回原页。',
-    DENIED:'手机已拒绝授权。',EXPIRED:'本次扫码已过期。',CANCELLED:'原交易已取消。',FAILED:'原交易未完成。'})[next.state]||'等待核实'));
-   body.replaceChildren(...list);
-   footer.replaceChildren(back(),...(live&&next.state!=='SESSION_ON_ORIGINAL_PROCESS'?[cancel]:live?[]:
-     [button('返回授权选择',()=>binding(target))]));
-   if(next.error)failure(token,Error(next.error));
-   if(live)timer=setTimeout(async()=>{
-    if(token!==revision)return;
-    try{paint(await safe('PHONE_STATUS',{request_id:value.request_id}));}
-    catch(error){failure(token,error);}
-   },1000);
-  }
-  paint(value);
- }
-
  async function profile(target){
   if(!target)return;
   const token=show('本号资料','profile',[],[back()]);
@@ -1225,8 +1149,9 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,desktopAuthorize,
   }
   const fix=button('配置 App 凭据',async()=>{
    if(!isCurrent())return;
-   try{await openBalanceCredential(target,isCurrent);}
-   catch(error){status.textContent='本号 App 已变化，请重新打开账单。';}
+   const panel=show('配置 App 凭据','balance-credential');
+   try{await openBalanceCredential({...target,payer_route:group.route_id},body,()=>isCurrent()&&panel===revision);}
+   catch(error){failure(panel,error);}
   });
   const consoleButton=button('打开 X Developer Console',async()=>{
    if(!isCurrent())return;
@@ -1344,8 +1269,6 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,desktopAuthorize,
      if(!active)figures.append(make('small','本机估算 '+money(row.estimate_usd)));
      line.append(figures);
      if(active&&!row.historical)line.append(iconButton('gear','费用开关',()=>policy(id,billing)));
-     if(!active&&!row.historical&&data.current_payer)
-      line.append(button('授权 '+row.handle+' 给当前 App',()=>desktopAuthorize(id,true)));
      node.append(line);
     }
     return node;
@@ -1645,15 +1568,12 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,desktopAuthorize,
  setInterval(auto,60_000);
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)void auto();});
  const bind=(element,fn)=>$(element).addEventListener('click',event=>{if(event.isTrusted)void fn();});
- bind('xPayerBind',()=>{
-   if(!desktopOverview())return binding(null);
-   if(desktopRequest&&desktopPanel.hidden)desktopWaiting('正在检查原授权…',false);
-   return desktopAdd(!desktopRequest);
- });bind('xPayerRebind',()=>{const t=selected();if(t)return binding(t);});
+ bind('xPayerBind',()=>authorizeAccount());
+ bind('xPayerRebind',()=>{const target=selected();if(target)return authorizeAccount(target);});
  bind('xPayerBilling',billing);bind('xPayerProfile',()=>profile(selected()));bind('xPayerFollowers',()=>followers(selected()));
  bind('xPayerAllProfiles',allProfiles);
  bind('xPayerReport',()=>reportPanel(selected()));
  bind('xPayerActivity',()=>notificationPanel(selected()));
- return {auto,billing,showBilling,focusBilling:()=>pageTitle.focus({preventScroll:true}),bindDeveloper};
+ return {auto,billing,authorizeAccount,showBilling,focusBilling:()=>pageTitle.focus({preventScroll:true}),bindDeveloper};
 }
 '''

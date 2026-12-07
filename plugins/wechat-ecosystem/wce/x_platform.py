@@ -17,7 +17,7 @@ from .bounded_file import FileSource
 from .contracts import Secret, WCEError
 from .own_account_metadata import read_metadata
 from .own_bootstrap_security import path_check
-from .own_connection_policy import atomic_write, locked, registry_path
+from .own_connection_policy import atomic_write, locked, read_optional, registry_path
 from .own_connection_registry import mkdir
 from .x_api import CALLBACK, RELATION_SCOPES, SCOPES, XHTTP, XResponseUnknown, identifier
 from .x_operations import OPTIONAL_READ_SCOPES
@@ -403,7 +403,7 @@ class XPlatform:
             raise WCEError('X_APPLICATION_DRAFT_CHANGED')
         return self.begin(cid, **saved['draft'])
 
-    def _desktop_payer_app(self):
+    def _desktop_payer_app(self, *, explicit=False):
         phone = self.phone_bindings
         routes = phone.routes()
         require(routes, 'X_DESKTOP_APP_REQUIRED')
@@ -413,6 +413,8 @@ class XPlatform:
         require(len(assigned) == 1, 'X_DESKTOP_APP_AMBIGUOUS')
         route_id, route = assigned[0]
         require(route['client_id'] != CLIENT_ID, 'X_OWN_CLIENT_ID_REQUIRED')
+        if explicit:
+            require(phone.app_explicitly_selected(route_id), 'X_PAYER_SELECTION_REQUIRED')
         return route_id, route
 
     def _desktop_add_assignment(self):
@@ -433,11 +435,74 @@ class XPlatform:
                     'username':account['profile']['username'],
                     'switch_application':account.get('client_id',value['client_id']) != route['client_id']}
 
-    def desktop_add(self, request_id, *, consent, resume=False, connection_id=None, binding_revision=None, route_id=None):
+    def user_authorization(self, request_id, *, resume=False, connection_id=None, binding_revision=None):
+        from .x_phone_binding import opaque
+        require(opaque(request_id) and ((connection_id is None)==(binding_revision is None)),
+                'X_BINDING_CHANGED')
+        phone = self.phone_bindings
+        with phone.lock:
+            row = read_optional(phone.path(request_id))
+            if row is not None:
+                intent = row['intent']
+                require(intent.get('current_app_only') is True
+                        and (intent['connection_id'],intent['binding_revision'])==(connection_id,binding_revision),
+                        'X_AUTHORIZATION_SESSION_MISMATCH')
+                return phone.status(request_id) | {'transport':'phone'}
+            if self.desktop_add_request == request_id:
+                target = self.desktop_add_target
+                require(len(target)==4 and target[:2]==(connection_id,binding_revision),
+                        'X_AUTHORIZATION_SESSION_MISMATCH')
+                return self.desktop_add(request_id,consent=True,resume=True,connection_id=connection_id,
+                                        binding_revision=binding_revision,route_id=target[2],
+                                        user_route=target[3]) | {'transport':'desktop'}
+        require(not resume, 'X_DESKTOP_SESSION_UNAVAILABLE')
+        route_id, route = self._desktop_payer_app(explicit=True)
+        state = self._load()
+        original = (self._connection(connection_id,state,binding_revision=binding_revision,local=True)
+                    if connection_id is not None else None)
+        switching = bool(original and original.get('client_id',state['client_id'])!=route['client_id'])
+        pilot=phone.relay.pilot_app(route_id)
+        if (phone.relay.rollout_ready or pilot) and (not original or switching or set(original['scope'])<=set(SCOPES)):
+            try:
+                return phone.begin(route_id,request_id,True,connection_id,binding_revision,switching,
+                                   current_app_only=True,pilot=pilot) | {'transport':'phone'}
+            except WCEError as error:
+                if error.code!='X_PHONE_PILOT_NOT_READY':
+                    raise
+        return self.desktop_add(request_id,consent=True,connection_id=connection_id,
+                                binding_revision=binding_revision,route_id=route_id if original else None,
+                                user_route=route_id) | {'transport':'desktop'}
+
+    def cancel_user_authorization(self, request_id):
+        phone = self.phone_bindings
+        with phone.lock:
+            row = read_optional(phone.path(request_id))
+            if row is not None:
+                require(row['intent'].get('current_app_only') is True,'X_AUTHORIZATION_SESSION_MISMATCH')
+                return phone.cancel(request_id) | {'transport':'phone'}
+            require(self.desktop_add_request==request_id and len(self.desktop_add_target)==4,
+                    'X_DESKTOP_SESSION_UNAVAILABLE')
+            return self.cancel_desktop_add(request_id) | {'transport':'desktop'}
+
+    def authorize_original(self, connection_id, binding_revision, kind, attempt_id):
+        with locked(self.root / 'connection.lock'):
+            state = self._load()
+            account = self._connection(connection_id,state,binding_revision=binding_revision,local=True)
+            self._native_attempt_owner(state,connection_id,kind,attempt_id)
+            _, receipt = self._receipt(connection_id,kind,attempt_id)
+            require(receipt is not None,'X_RECEIPT_NOT_FOUND')
+            original = self._receipt_scope(state,connection_id,receipt)
+            require(original==account['credential_scope'],'X_ORIGINAL_APPLICATION_UNAVAILABLE')
+        return self.begin(connection_id,original_binding=(binding_revision,original))
+
+    def desktop_add(self, request_id, *, consent, resume=False, connection_id=None, binding_revision=None,
+                    route_id=None, user_route=None):
         from .x_phone_binding import LIVE, opaque
         require(consent is True and opaque(request_id), 'X_PHONE_CONSENT_REQUIRED')
         target = (connection_id,binding_revision,route_id)
         require(all(target) or not any(target), 'X_BINDING_CHANGED')
+        if user_route is not None:
+            target += (user_route,)
         self._prepare()
         phone = self.phone_bindings
         with phone.lock, locked(self.root / 'phone-flow.lock'):
@@ -458,7 +523,7 @@ class XPlatform:
                 switching = False
                 if connection_id is not None:
                     original = self._connection(connection_id,value,binding_revision=binding_revision,local=True)
-                    selected_route, route = self._desktop_payer_app()
+                    selected_route, route = self._desktop_payer_app(explicit=user_route is not None)
                     require(route_id==selected_route, 'X_PAYER_SELECTION_CHANGED')
                     require_cost(self,original,'legacy_identity')
                     assignment = (selected_route,route,None)
@@ -466,10 +531,13 @@ class XPlatform:
                     scopes = SCOPES if switching else tuple(original['scope'])
                     expected_user = original['profile']['id']
                 else:
-                    assignment = self._desktop_add_assignment()
+                    assignment = (self._desktop_add_assignment() if user_route is None
+                                  else (*self._desktop_payer_app(explicit=True),None))
                     selected_route, route, draft = assignment
                     scopes = SCOPES
                     expected_user = (draft or {}).get('expected_user_id')
+                if user_route is not None:
+                    require(selected_route==user_route,'X_PAYER_SELECTION_CHANGED')
                 marks = {cid: c['removal_marker'] for cid, c in value['connections'].items()
                          if 'removal_marker' in c}
             def finish(client, tokens, guard=nullcontext):
@@ -479,7 +547,8 @@ class XPlatform:
                                     expected_connection_id=connection_id, expected_user_id=expected_user,
                                     expected_binding=binding_revision, switch_application=switching,
                                     removal_markers=marks, payer_route=selected_route,
-                                    desktop_assignment=assignment, scopes=scopes)
+                                    desktop_assignment=assignment if user_route is None else None, scopes=scopes,
+                                    current_assignment=(selected_route,route) if user_route is not None else None)
             started = self._start_oauth(route['client_id'], finish, scopes)
             self.desktop_add_request = request_id
             self.desktop_add_target = target
@@ -487,7 +556,7 @@ class XPlatform:
                     **({'authorization_handle':self.flow_handle} if connection_id is not None else {})}
 
     def begin(self, expected_connection_id=None, *, client_id=None, application_name=None, expected_user_id=None,
-              relations=None, read_scope=None, follower_grant_revision=None):
+              relations=None, read_scope=None, follower_grant_revision=None, original_binding=None):
         value = self._load()
         own_app = client_id is not None
         prior = value['connections'].get(expected_connection_id)
@@ -504,6 +573,8 @@ class XPlatform:
             raise WCEError('X_APPLICATION_REQUIRED')
         if expected_connection_id is not None and (prior is None or prior['state']=='DISCONNECTED'):
             raise WCEError('X_CONNECTION_NOT_FOUND')
+        if original_binding is not None:
+            require((self._binding_revision(prior),prior['credential_scope'])==original_binding,'X_BINDING_CHANGED')
         if (relations is not None or read_scope is not None) and not prior:
             raise WCEError('X_CONNECTION_NOT_FOUND')
         # Reauthorizing the same application can keep permissions the owner already granted.
@@ -542,13 +613,16 @@ class XPlatform:
         removal_markers = {cid: c['removal_marker'] for cid,c in value['connections'].items()
                            if 'removal_marker' in c}
         def finish(client, tokens, guard=nullcontext):
+            if original_binding is not None:
+                account = self._connection(expected_connection_id,binding_revision=original_binding[0],local=True)
+                require(account['credential_scope']==original_binding[1],'X_ORIGINAL_APPLICATION_UNAVAILABLE')
             return self._finish(client, tokens, guard, expected_connection_id=expected_connection_id,
                                 application_name=application_name, expected_scope=prior['credential_scope'] if prior else None,
                                 expected_user_id=expected_user_id, removal_markers=removal_markers, scopes=scopes,
                                 report_legacy_scopes=relations is False,
                                 payer_route=prior.get('payer_route') if same_application else None,
-                                expected_binding=follower_grant_revision,
-                                follower_grant=follower_grant_revision is not None)
+                                expected_binding=original_binding[0] if original_binding is not None else follower_grant_revision,
+                                follower_grant=follower_grant_revision is not None, restore_original=original_binding is not None)
         result = self._start_oauth(client_id, finish, scopes)
         if prior:
             result['expected_username'] = prior['profile'].get('username')
@@ -579,16 +653,21 @@ class XPlatform:
     def _finish(self, client_id, token_value, guard=nullcontext, *, expected_connection_id=None,
                 application_name=None, expected_scope=None, expected_user_id=None, removal_markers=None,
                 scopes=SCOPES, report_legacy_scopes=False, verified_profile=None, payer_route=None,
-                expected_binding=None, follower_grant=False, switch_application=False, desktop_assignment=None):
+                expected_binding=None, follower_grant=False, switch_application=False, desktop_assignment=None,
+                current_assignment=None, restore_original=False):
         def check_desktop_assignment():
             if expected_connection_id is not None:
                 self._connection(expected_connection_id,binding_revision=expected_binding,local=True)
+            if current_assignment is not None:
+                require(self._desktop_payer_app(explicit=True)==current_assignment,'X_PAYER_SELECTION_CHANGED')
+                return
+            if expected_connection_id is not None:
                 current = (*self._desktop_payer_app(),None)
             else:
                 current = self._desktop_add_assignment()
             require(current == desktop_assignment, 'X_PAYER_SELECTION_CHANGED')
 
-        if desktop_assignment is not None:
+        if desktop_assignment is not None or current_assignment is not None:
             with locked(self.root / 'connection.lock'):
                 check_desktop_assignment()
         secret = credential(token_value, scopes=scopes)
@@ -617,7 +696,7 @@ class XPlatform:
             raise AuthorizationAccountMismatch(original.get('profile', {}).get('username'), profile.get('username'))
         self._prepare()
         with locked(self.root / 'connection.lock'), guard():
-            if desktop_assignment is not None:
+            if desktop_assignment is not None or current_assignment is not None:
                 check_desktop_assignment()
             value = self._load()
             if application_name is None and value['client_id'] != client_id:
@@ -645,7 +724,7 @@ class XPlatform:
             c = {'connection_id': 'x-' + profile['id'], 'profile': profile, 'scope': list(scopes),
                  'expires_at': expires_at,
                  'state': 'BOUND', 'credential_scope': scope, 'binding_revision': secrets.token_hex(32)}
-            if (expected_connection_id==cid and previous and (desktop_assignment is not None or
+            if (expected_connection_id==cid and previous and (restore_original or desktop_assignment is not None or current_assignment is not None or
                     previous['state'] in ('REFRESH_UNKNOWN','REFRESHING','AUTHORIZATION_INVALID'))
                     and previous['credential_scope']==scope and set(previous['scope'])==set(scopes)):
                 # Same grant owner, application and permissions. Unsent work still

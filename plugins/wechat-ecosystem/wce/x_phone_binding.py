@@ -20,6 +20,7 @@ from .x_platform import fingerprint, require, valid_application_name, valid_clie
 from . import x_spending
 
 BASE = 'https://www.readysteadysound.com/jiusera/api/oauth/x'
+PILOT_ROUTE = 'c8c01dcd9f1cc3341e0abdb35900ca5a3da19a527f222ed8b3139e7a0fd8de64'
 _HANDLE = re.compile(r'[a-f0-9]{32}')
 _PROVIDER_TX = re.compile(r'[A-Za-z0-9._~-]{16,128}')
 _PUBLIC_STATE = re.compile(r'[A-Za-z0-9_-]{32,128}')
@@ -60,6 +61,9 @@ class Relay:
         # The signed desktop release does not yet have a live X callback or
         # Activity receiver. Isolated relays exercise the full contract.
         return self.base != BASE
+
+    def pilot_app(self, route_id):
+        return self.base==BASE and PILOT_ROUTE is not None and route_id==PILOT_ROUTE
 
     def call(self, route, workspace, proof, **fields):
         if route not in ROUTES:
@@ -176,9 +180,10 @@ class PhoneBindings:
             return
         current=self.current_payer(routes)
         require(current is not None,'X_PAYER_SELECTION_REQUIRED')
+        assigned=[row for row in routes.values() if row['payer']==current]
+        require(len(assigned)==1,'X_DESKTOP_APP_AMBIGUOUS')
         client=account.get('client_id') or self.platform._load()['client_id']
-        require(any(row['client_id']==client and row['payer']==current for row in routes.values()),
-                'X_PAYER_AUTHORIZATION_REQUIRED')
+        require(assigned[0]['client_id']==client,'X_PAYER_AUTHORIZATION_REQUIRED')
 
     def assigned(self, connection_id=None, switch_application=False):
         if not self.relay.rollout_ready:
@@ -234,14 +239,17 @@ class PhoneBindings:
         if pointer is None:return {'state':'NOT_STARTED'}
         return self.status(pointer['request_id'])
 
-    def begin(self, route_id, request_id, consent, connection_id=None, binding_revision=None, switch_application=False):
+    def begin(self, route_id, request_id, consent, connection_id=None, binding_revision=None, switch_application=False,
+              *, current_app_only=False, pilot=False):
         require(consent is True and opaque(request_id),'X_PHONE_CONSENT_REQUIRED')
         require((connection_id is None)==(binding_revision is None),'X_BINDING_CHANGED')
         require(not switch_application or connection_id is not None,'X_BINDING_CHANGED')
-        require(self.relay.rollout_ready,'X_PHONE_RELAY_NOT_READY')
+        require(self.relay.rollout_ready or (pilot and current_app_only and self.relay.pilot_app(route_id)),
+                'X_PHONE_RELAY_NOT_READY')
         self.platform._prepare()
         intent={'route_id':route_id,'connection_id':connection_id,'binding_revision':binding_revision}
         if switch_application:intent['switch_application']=True
+        if current_app_only:intent['current_app_only']=True
         with self.lock,locked(self.directory/'phone-flow.lock'):
             path=self.path(request_id)
             prior=read_optional(path)
@@ -251,6 +259,8 @@ class PhoneBindings:
             routes=self.routes()
             route=routes.get(route_id)
             require(route is not None,'X_PHONE_ROUTE_UNAVAILABLE')
+            if current_app_only:
+                require(self.platform._desktop_payer_app(explicit=True)==(route_id,route),'X_PAYER_SELECTION_CHANGED')
             require(self.current_payer(routes) is not None,'X_PAYER_SELECTION_REQUIRED')
             require(route['payer']==self.current_payer(routes),'X_PAYER_AUTHORIZATION_REQUIRED')
             latest=read_optional(self.directory/'phone-latest.json')
@@ -261,6 +271,9 @@ class PhoneBindings:
             state=self.platform._load()
             if connection_id is not None:
                 c=self.platform._connection(connection_id,state,binding_revision=binding_revision,local=True)
+                if current_app_only:
+                    from .x_cost_policy import require_cost
+                    require_cost(self.platform,c,'legacy_identity')
                 if switch_application:
                     require(c.get('client_id',state['client_id'])!=route['client_id'],'X_APPLICATION_CHANGED')
                 else:
@@ -272,10 +285,19 @@ class PhoneBindings:
             row={'request_id':request_id,'intent':intent,'state':'STARTING','profile_request':False,
                  'deadline':self.platform.clock()+300,'consented_at':self.platform.clock(),
                  'payer':route['payer'],'application':route['name']}
+            marks={cid:c['removal_marker'] for cid,c in state['connections'].items() if 'removal_marker' in c}
+            worker=PhoneFlow(self,row,route,marks)
+            if pilot:
+                # The official, App-scoped start also proves readiness. No QR
+                # or desktop OAuth is exposed until this one start is classified.
+                try:
+                    row.update(state='AWAITING_AUTHORIZATION',deadline=worker.prepare())
+                except WCEError:
+                    worker.cancel_unshown()
+                    raise WCEError('X_PHONE_PILOT_NOT_READY') from None
             atomic_write(path,row)
             atomic_write(self.directory/'phone-latest.json',{'request_id':request_id})
-            marks={cid:c['removal_marker'] for cid,c in state['connections'].items() if 'removal_marker' in c}
-            self.worker=PhoneFlow(self,row,route,marks)
+            self.worker=worker
             self.worker.start()
             return self._public(row)
 
@@ -348,19 +370,29 @@ class PhoneFlow:
                 self.stop.set()
                 self.save('CANCELLED')
 
+    def prepare(self):
+        challenge=base64.urlsafe_b64encode(sha256(self.verifier.reveal_for_adapter().encode()).digest()).decode().rstrip('=')
+        client=self.route['client_id']
+        start=self.call('start',client_id=client,code_challenge=challenge)
+        url=self.manager.relay.authorization(start,client,challenge)
+        self.transaction=start['transaction']
+        self.qr_image=self.manager.qr(url)
+        return self.manager.platform.clock()+start['expires_in']
+
+    def cancel_unshown(self):
+        if self.transaction:
+            try:self.call('cancel',transaction=self.transaction)
+            except WCEError:pass
+        self.qr_image=self.verifier=self.proof=None
+
     def run(self):
         platform=self.manager.platform
         try:
-            challenge=base64.urlsafe_b64encode(sha256(self.verifier.reveal_for_adapter().encode()).digest()).decode().rstrip('=')
-            client=self.route['client_id']
-            start=self.call('start',client_id=client,code_challenge=challenge)
-            url=self.manager.relay.authorization(start,client,challenge)
-            self.transaction=start['transaction']
-            self.qr_image=self.manager.qr(url)
-            del url
-            with self.manager.lock:
-                if self.stop.is_set():return
-                self.save('AWAITING_AUTHORIZATION',deadline=platform.clock()+start['expires_in'])
+            if self.transaction is None:
+                deadline=self.prepare()
+                with self.manager.lock:
+                    if self.stop.is_set():return
+                    self.save('AWAITING_AUTHORIZATION',deadline=deadline)
             while not self.stop.is_set() and platform.clock()<self.row['deadline']:
                 try:
                     remote=self.call('status',transaction=self.transaction)['status']
@@ -391,6 +423,13 @@ class PhoneFlow:
 
     def bind(self):
         platform=self.manager.platform
+        intent=self.row['intent']
+        assignment=(intent['route_id'],self.route) if intent.get('current_app_only') else None
+        if assignment is not None:
+            with locked(platform.root/'connection.lock'):
+                require(platform._desktop_payer_app(explicit=True)==assignment,'X_PAYER_SELECTION_CHANGED')
+                if intent['connection_id'] is not None:
+                    platform._connection(intent['connection_id'],binding_revision=intent['binding_revision'],local=True)
         with self.manager.lock:
             require(not self.stop.is_set(),'X_AUTHORIZATION_CANCELLED_OR_EXPIRED')
             self.save('CLAIMING')
@@ -412,11 +451,11 @@ class PhoneFlow:
                 self.save('CHECKING_PROFILE',profile_request=True)
             with x_spending.request(platform.api,'phone_profile'):
                 profile=platform.api.profile(Secret(_stored_tokens(secret)['access_token']),phone=True)
-            intent=self.row['intent']
             receipt=platform._finish(client,tokens,self.commit_guard,expected_connection_id=intent['connection_id'],
                                      application_name=self.route['name'],expected_binding=intent['binding_revision'],
                                      removal_markers=self.marks,scopes=SCOPES,verified_profile=profile,
-                                     payer_route=intent['route_id'],switch_application=intent.get('switch_application',False))
+                                     payer_route=intent['route_id'],switch_application=intent.get('switch_application',False),
+                                     current_assignment=assignment)
             self.save('BOUND',receipt=receipt)
         except Exception:
             try:self.call('complete',transaction=self.transaction,outcome='FAILED')
