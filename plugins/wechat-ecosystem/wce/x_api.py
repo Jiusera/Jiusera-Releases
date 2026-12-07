@@ -14,7 +14,7 @@ from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from .contracts import Secret, WCEError
-from .x_spending import guard
+from .x_spending import guard, OWN_FOLLOWER_FIELDS, PHONE_PROFILE_FIELDS
 
 SCOPES = ('tweet.read', 'users.read', 'tweet.write', 'media.write', 'offline.access')
 RELATION_SCOPES = SCOPES + ('follows.read', 'follows.write')
@@ -106,11 +106,34 @@ def read_http_error(error):
 
 
 class XResponseUnknown(WCEError):
-    def __init__(self, kind):
+    def __init__(self, kind, media_transport=None):
         if kind not in X_RESPONSE_ERROR_KINDS:
             raise ValueError('Invalid X response error kind')
         self.kind = kind
+        self.media_transport = media_transport
         super().__init__('X_RESPONSE_UNKNOWN')
+
+
+class XMediaHTTPError(WCEError):
+    def __init__(self, code, media_transport):
+        super().__init__(code)
+        self.media_transport = media_transport
+
+
+def media_transport_fields(value):
+    """Only persist correlation fields and local timings, never raw headers."""
+    result = {}
+    for name, pattern in (
+            ('cf_ray', r'[0-9a-fA-F]{16}-[A-Z]{3}'),
+            ('x_request_id', r'(?:[0-9a-fA-F]{16,64}|[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})')):
+        item = value.get(name)
+        if isinstance(item, str) and re.fullmatch(pattern, item):
+            result[name] = item
+    for name in ('observed_at', 'elapsed_ms'):
+        item = value.get(name)
+        if type(item) is int and 0 <= item <= 2**53-1:
+            result[name] = item
+    return result
 
 
 class XCreditRateLimit(WCEError):
@@ -148,13 +171,15 @@ class XHTTP:
             if method != 'GET' or not supports(path) or body is not None or form or multipart is not None:
                 raise WCEError('X_ENDPOINT_UNSUPPORTED')
         relation_list = method == 'GET' and re.fullmatch(r'/2/users/[0-9]{1,19}/(?:followers|following)', path)
+        activity = (method in ('POST','GET') and path=='/2/activity/subscriptions'
+                    or method=='DELETE' and re.fullmatch(r'/2/activity/subscriptions/[0-9]{1,19}',path))
         relation_profile = method == 'GET' and re.fullmatch(r'/2/users/[0-9]{1,19}', path)
         unfollow = method == 'DELETE' and re.fullmatch(r'/2/users/[0-9]{1,19}/following/[0-9]{1,19}', path)
         article_write = method == 'POST' and re.fullmatch(r'/2/articles/(draft|[0-9]{1,19}/publish)', path)
         if user_post_read and (method != 'GET' or re.fullmatch(
                 r'/2/(?:tweets/(?:[0-9]{1,19}|search/recent)|users/[0-9]{1,19}/tweets)', path) is None):
             raise WCEError('X_ENDPOINT_UNSUPPORTED')
-        if not (collection_write or operations_read or relation_list or relation_profile or unfollow or article_write) and (method, path) != ('GET', '/2/usage/credits') and (method not in {'GET', 'POST'} or re.fullmatch(
+        if not (collection_write or operations_read or relation_list or relation_profile or unfollow or article_write or activity) and (method, path) != ('GET', '/2/usage/credits') and (method not in {'GET', 'POST'} or re.fullmatch(
                 r'/2/(oauth2/token|users/me|users/by/username/[A-Za-z0-9_]{1,15}|users/[0-9]{1,19}/tweets|tweets/search/recent|tweets(?:/[0-9]{1,19})?|media/upload(?:/initialize|/[0-9]{1,19}/(?:append|finalize))?)', path) is None):
             raise WCEError('X_ENDPOINT_UNSUPPORTED')
         guard(self, method, path, body, query)
@@ -191,6 +216,17 @@ class XHTTP:
             raw = (view[offset:offset+MEDIA_SEND_BLOCK]
                    for offset in range(0, len(view), MEDIA_SEND_BLOCK))
         refreshing = path == '/2/oauth2/token' and form and isinstance(body, dict) and body.get('grant_type') == 'refresh_token'
+        started = monotonic() if media_request else None
+
+        def media_transport(headers=None):
+            if started is None:
+                return None
+            fields = {'elapsed_ms': round((monotonic() - started)*1000), 'observed_at': int(time())}
+            if headers:
+                fields['cf_ray'] = headers.get('CF-Ray')
+                fields['x_request_id'] = headers.get('X-Request-ID')
+            return media_transport_fields(fields)
+
         try:
             with self.opener.open(Request(url, raw, headers, method=method),
                                   timeout=None if media_request else 30) as response:
@@ -218,6 +254,8 @@ class XHTTP:
                         code = 'X_REAUTHORIZATION_REQUIRED'
             finally:
                 error.close()
+            if media_request:
+                raise XMediaHTTPError(code, media_transport(error.headers)) from None
             raise WCEError(code) from None
         except WCEError:
             raise
@@ -225,17 +263,17 @@ class XHTTP:
             if refreshing and isinstance(error.reason, (gaierror, ConnectionRefusedError)):
                 raise WCEError('X_REFRESH_NOT_SENT') from None
             kind = 'TIMEOUT' if isinstance(error.reason, TimeoutError) else 'TRANSPORT_ERROR'
-            raise XResponseUnknown(kind) from None
+            raise XResponseUnknown(kind, media_transport()) from None
         except (gaierror, ConnectionRefusedError):
             if refreshing:
                 raise WCEError('X_REFRESH_NOT_SENT') from None
-            raise XResponseUnknown('TRANSPORT_ERROR') from None
+            raise XResponseUnknown('TRANSPORT_ERROR', media_transport()) from None
         except TimeoutError:
-            raise XResponseUnknown('TIMEOUT') from None
+            raise XResponseUnknown('TIMEOUT', media_transport()) from None
         except (OSError, HTTPException):
-            raise XResponseUnknown('TRANSPORT_ERROR') from None
+            raise XResponseUnknown('TRANSPORT_ERROR', media_transport()) from None
         except (ValueError, RecursionError):
-            raise XResponseUnknown('RESPONSE_DECODE_ERROR') from None
+            raise XResponseUnknown('RESPONSE_DECODE_ERROR', media_transport()) from None
 
     def stream_sample(self, path, token, partition=None):
         if path not in X_STREAM_PATHS:
@@ -300,10 +338,10 @@ class XHTTP:
         except (OSError, HTTPException):
             raise WCEError(READ_UNKNOWN) from None
 
-    def exchange(self, client_id, code, verifier):
+    def exchange(self, client_id, code, verifier, *, redirect_uri=CALLBACK):
         return self.request('POST', '/2/oauth2/token', form=True, body={
             'grant_type': 'authorization_code', 'client_id': client_id, 'code': code,
-            'code_verifier': verifier, 'redirect_uri': CALLBACK})
+            'code_verifier': verifier, 'redirect_uri': redirect_uri})
 
     def refresh(self, client_id, refresh_token):
         return self.request('POST', '/2/oauth2/token', form=True, body={
@@ -335,9 +373,11 @@ class XHTTP:
                 'prepaid_balance': amount(value.get('prepaid_balance'), signed=True),
                 'free_balance': amount(value.get('free_balance')), 'free_grants': grants}
 
-    def profile(self, token, *, include_metrics=False):
+    def profile(self, token, *, include_metrics=False, phone=False):
         fields = 'id,name,username,profile_image_url'
-        if include_metrics:
+        if phone:
+            fields = PHONE_PROFILE_FIELDS
+        elif include_metrics:
             fields += ',public_metrics'
         data = self.request('GET', '/2/users/me', token=token, query={'user.fields': fields})['data']
         identifier(data.get('id'))
@@ -350,9 +390,28 @@ class XHTTP:
             result['profile_image_url'] = avatar
         metrics = data.get('public_metrics')
         count = metrics.get('followers_count') if isinstance(metrics, dict) else None
-        if include_metrics and type(count) is int and 0 <= count <= 2**53 - 1:
+        if (include_metrics or phone) and type(count) is int and 0 <= count <= 2**53 - 1:
             result['followers_count'] = count
+        if phone:
+            if type(data.get('description')) is str:
+                result['description'] = data['description']
+            stamp=data.get('created_at')
+            try:
+                if type(stamp) is str and datetime.fromisoformat(stamp.replace('Z','+00:00')).tzinfo:
+                    result['created_at']=stamp
+            except ValueError:
+                pass
+            if type(metrics) is dict:
+                for key in ('following_count','post_count'):
+                    value=metrics.get(key,metrics.get('tweet_count') if key=='post_count' else None)
+                    if type(value) is int and 0<=value<=2**53-1:
+                        result[key]=value
         return result
+
+    def own_followers(self, token, owner, max_results, cursor=None):
+        query={'max_results':max_results,'user.fields':OWN_FOLLOWER_FIELDS}
+        if cursor is not None:query['pagination_token']=cursor
+        return self.request('GET','/2/users/'+identifier(owner)+'/followers',token=token,query=query)
 
     @staticmethod
     def post_query():

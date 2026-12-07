@@ -34,8 +34,8 @@ class Keychain:
 class Opener:
     def __init__(self):
         self.pending, self.calls = [], []
-    def queue(self, verb, path, reply, status=200):
-        self.pending.append((verb,path,reply,status))
+    def queue(self, verb, path, reply, status=200, headers=None):
+        self.pending.append((verb,path,reply,status,headers))
     def open(self, request, timeout):
         url = urlsplit(request.full_url)
         assert url.netloc == 'api.x.com'
@@ -46,13 +46,13 @@ class Opener:
         self.calls.append((verb,url.path,query,owner))
         if not self.pending:
             raise AssertionError(f'Unexpected X request: {verb} {url.path}')
-        expected_verb,path,reply,status = self.pending.pop(0)
+        expected_verb,path,reply,status,headers = self.pending.pop(0)
         assert (verb,url.path) == (expected_verb,path)
         if isinstance(reply, Exception):
             raise reply
         file = BytesIO(json.dumps(reply).encode())
         if status != 200:
-            raise HTTPError(request.full_url,status,'Fixture',{},file)
+            raise HTTPError(request.full_url,status,'Fixture',headers or {},file)
         return file
 
 
@@ -167,9 +167,11 @@ class TestPublicationSpending(TestCase):
         self.error('x.ui.action','X_BINDING_IDENTITY_FREE_UNVERIFIED',operation='RELATIONS_AUTHORIZE',
                    arguments={'connection_id':B})
         self.assertEqual(self.opener.calls,[])
-        for returned_id, final in [('123','FAILED'),('456','BOUND')]:
+        for returned_id, final, state in [
+                ('123','FAILED','REFRESH_UNKNOWN'),('456','BOUND','REFRESH_UNKNOWN'),
+                ('456','BOUND','REFRESHING'),('456','BOUND','AUTHORIZATION_INVALID')]:
             value = self.x._load()
-            value['connections'][B]['state'] = 'REFRESH_UNKNOWN'
+            value['connections'][B]['state'] = state
             atomic_write(self.x.root/'connection.json',value)
             original = self.x._load()['connections'][B]
             started = self.ui('AUTHORIZE',expected_connection_id=B)
@@ -184,12 +186,16 @@ class TestPublicationSpending(TestCase):
             self.assertEqual(snapshot['state'],final,snapshot)
             if final=='FAILED':
                 self.assertEqual(self.x._load()['connections'][B],original)
+            else:
+                restored=self.x._load()['connections'][B]
+                self.assertEqual(restored['binding_revision'],original['binding_revision'])
+                self.assertEqual(restored['credential_scope'],original['credential_scope'])
             self.x.flow.close()
-        self.assertEqual([call[1] for call in self.opener.calls],['/2/oauth2/token','/2/users/me']*2)
+        self.assertEqual([call[1] for call in self.opener.calls],['/2/oauth2/token','/2/users/me']*4)
         self.assertEqual(self.x._load()['connections'][B]['state'],'BOUND')
         self.error('x.posts.create',DISABLED,connection_id=B,attempt_id='restored-b',text='fixture')
         self.error('x.media.upload',BLOCKED,connection_id=B,attempt_id='media-b',image_path=str(self.image))
-        self.assertEqual(len(self.opener.calls),4)
+        self.assertEqual(len(self.opener.calls),8)
 
     def test_unsubmitted_original_media_after_oauth_and_unknown_does_not_repost(self):
         from functools import partial
@@ -428,13 +434,108 @@ class TestPublicationSpending(TestCase):
                          +[('POST','/2/tweets')])
         self.assertFalse(self.opener.pending)
 
+    def test_142_public_x_rollout_keeps_legacy_credential_and_local_receipts(self):
+        from functools import partial
+        from http.server import ThreadingHTTPServer
+        from wce.x_oauth import OAuthFlow
+
+        class UnexpectedSite:
+            def open(self, *_args, **_kwargs):
+                raise AssertionError('Unreleased X relay called')
+
+        self.x.phone_bindings.relay.opener=UnexpectedSite()
+        self.ui('PHONE_APP_SAVE',client_id='different-app', name='Other business App',
+                payer='Other payer', purpose='Independent product scope', confirm=True)
+        before=(self.x.root/'connection.json').read_bytes()
+        self.assertEqual(self.ui('PHONE_APPS'),{'apps':[],'state':'RELAY_NOT_ENABLED'})
+        self.error('x.ui.action','X_PHONE_RELAY_NOT_READY',operation='PHONE_START',arguments={
+            'route_id':fingerprint(['x-phone-app','different-app']),'request_id':'a'*32,'consent':True})
+        account={'connection_id':A,'binding_revision':self.rev[A]}
+        pending=self.ui('ACTIVITY_STATUS',**account)
+        self.assertEqual((pending['available'],pending['enabled'],pending['subscriptions']),(False,False,{}))
+        self.assertEqual(self.ui('ACTIVITY_POLL',**account),pending)
+        for action in ('CONNECT','FOLLOW_ON','RECONCILE'):
+            self.error('x.ui.action','X_ACTIVITY_NOT_ENABLED',operation='ACTIVITY_CONFIGURE',
+                       arguments=account|{'action':action,'confirm':True})
+        self.assertFalse(self.ui('COST_FOLLOWERS_QUOTE',**account)['grant_available'])
+        self.error('x.ui.action','X_FOLLOWER_GRANT_NOT_ENABLED',operation='COST_FOLLOWERS_AUTHORIZE',
+                   arguments=account|{'confirm':True})
+        self.assertEqual(self.opener.calls,[])
+        self.assertEqual((self.x.root/'connection.json').read_bytes(),before)
+        self.assertFalse((self.x.root/'phone-latest.json').exists())
+        value=self.x._load()
+        value['connections'][A]['state']='REFRESH_UNKNOWN'
+        atomic_write(self.x.root/'connection.json',value)
+        self.x.flow_factory=partial(OAuthFlow,server_factory=lambda address,handler:
+                                   ThreadingHTTPServer(('127.0.0.1',0),handler))
+        started=self.ui('AUTHORIZE',expected_connection_id=A)
+        bits=parse_qs(urlsplit(started['authorization_url']).query)
+        self.assertEqual(bits['client_id'],['fixture-client-a'])
+        self.assertEqual(self.opener.calls,[])
+        self.x.flow.close()
+
+    def test_known_post_refresh_uncertainty_recovers_only_after_original_application_authorization(self):
+        from functools import partial
+        from http.server import ThreadingHTTPServer
+        from wce.x_oauth import OAuthFlow
+        self.x.flow_factory = partial(OAuthFlow, server_factory=lambda address, handler:
+                                      ThreadingHTTPServer(('127.0.0.1',0), handler))
+        text='One original existing post'
+        self.opener.queue('POST','/2/media/upload',{'data':{'id':'901','media_key':'3_901','expires_after_secs':900}})
+        self.opener.queue('POST','/2/tweets',OSError('the simulated site accepted the post'))
+        original=self.ok('own.x.production',connection_id=A,action='start',text=text,
+            media=[{'path':str(self.image)}])
+        self.assertEqual(original['state'],'RESULT_UNKNOWN')
+        verify={'connection_id':A,'action':'verify','production_id':original['production_id'],'known_post_id':'90031'}
+        path=self.x._attempt_path(A,'post',original['post_attempt_id'])
+        original_bytes=path.read_bytes()
+        value=self.x._load()
+        value['connections'][A]['expires_at']=NOW-1
+        atomic_write(self.x.root/'connection.json',value)
+        self.opener.queue('POST','/2/oauth2/token',OSError('response lost after server consumed the token'))
+        blocked=self.ok('own.x.production',**verify)
+        self.assertEqual((blocked['state'],blocked['stage'],blocked['error']),
+                         ('RESULT_UNKNOWN','readback','X_REFRESH_RESULT_UNKNOWN'))
+        self.assertEqual(blocked['authorization_recovery']['arguments'],{'expected_connection_id':A})
+        self.assertTrue(blocked['authorization_recovery']['identity_read_may_cost'])
+        after_refresh=len(self.opener.calls)
+        repeated=self.ok('own.x.production',**verify)
+        self.assertEqual(repeated,blocked)
+        new=self.ok('own.x.production',connection_id=A,action='start',text='Another independent post')
+        self.assertEqual((new['state'],new['stage'],new['error']),
+                         ('LOCAL_BLOCKED','authorization','X_REFRESH_RESULT_UNKNOWN'))
+        self.assertNotIn('production_id',new)
+        self.assertEqual(new['authorization_recovery'],blocked['authorization_recovery'])
+        self.assertEqual(path.read_bytes(),original_bytes)
+        self.assertEqual(len(self.opener.calls),after_refresh)
+        started=self.ui('AUTHORIZE',expected_connection_id=A)
+        bits=parse_qs(urlsplit(started['authorization_url']).query)
+        self.assertEqual(bits['client_id'],['fixture-client-a'])
+        self.opener.queue('POST','/2/oauth2/token',{'access_token':'fixture-123','refresh_token':'fixture-new',
+            'token_type':'bearer','expires_in':7200,'scope':' '.join(SCOPES)})
+        self.opener.queue('GET','/2/users/me',{'data':PROFILE})
+        self.assertTrue(self.x.flow.consume({'state':bits['state'],'code':['fixture-recovery']}))
+        self.assertEqual(self.x.flow.snapshot()['state'],'BOUND')
+        self.x.flow.close()
+        self.assertEqual(self.x._load()['connections'][A]['binding_revision'],self.rev[A])
+        self.opener.queue('GET','/2/tweets/90031',{'data':{'id':'90031','author_id':'123','text':text,
+            'created_at':'2026-12-03T02:00:00Z','attachments':{'media_keys':['3_901']}},
+            'includes':{'media':[{'media_key':'3_901','type':'photo'}]}})
+        self.assertEqual(self.ok('own.x.production',**verify)['state'],'MATCHED')
+        self.assertEqual(self.ok('own.x.production',**verify)['state'],'MATCHED')
+        self.assertEqual([call[:2] for call in self.opener.calls],
+            [('POST','/2/media/upload'),('POST','/2/tweets'),('POST','/2/oauth2/token'),
+             ('POST','/2/oauth2/token'),('GET','/2/users/me'),('GET','/2/tweets/90031')])
+
     def test_two_media_524_and_no_http_keep_their_distinct_original_evidence(self):
         for index in range(3):
             source=self.root/f'image-{index}.png'
             source.write_bytes(b'\x89PNG\r\n\x1a\n'+str(index).encode())
             args={'connection_id':A,'action':'start','text':f'Workshop {index}','media':[{'path':str(source)}]}
             if index<2:
-                self.opener.queue('POST','/2/media/upload',{'private_return':'must not appear'},524)
+                headers={'CF-Ray':f'{index+1:016x}-NRT','X-Request-ID':'1234567890abcdef',
+                         'Set-Cookie':'must not appear'}
+                self.opener.queue('POST','/2/media/upload',{'private_return':'must not appear'},524,headers)
             else:
                 self.opener.queue('POST','/2/media/upload',OSError('must not appear'))
             original=self.ok('own.x.production',**args)
@@ -443,14 +544,20 @@ class TestPublicationSpending(TestCase):
             expected={'operation_phase':'SIMPLE_UPLOAD'}
             expected.update(code='X_HTTP_524',http_status=524) if index<2 else expected.update(
                 code='X_RESPONSE_UNKNOWN',error_kind='TRANSPORT_ERROR')
-            self.assertEqual(media['diagnostic'],expected)
+            details=media['diagnostic']
+            self.assertGreaterEqual(details['elapsed_ms'],0)
+            self.assertGreater(details['observed_at'],0)
+            if index<2:
+                self.assertEqual(details['cf_ray'],headers['CF-Ray'])
+                self.assertEqual(details['x_request_id'],headers['X-Request-ID'])
+            self.assertEqual({key:details[key] for key in expected},expected)
             self.assertNotIn('must not appear',json.dumps(original))
             count=len(self.opener.calls)
             for action in ('status','verify'):
                 restored=self.ok('own.x.production',connection_id=A, action=action,
                                  production_id=original['production_id'])
                 self.assertEqual((restored['post_submission'],restored['uploads'][0]['diagnostic']),
-                                 ('NOT_SUBMITTED',expected))
+                                 ('NOT_SUBMITTED',details))
             rejected=self.ok('own.x.production',connection_id=A,action='verify',
                              production_id=original['production_id'],known_post_id='90031')
             self.assertEqual(rejected['error'],'X_ORIGINAL_POST_RECEIPT_REQUIRED')

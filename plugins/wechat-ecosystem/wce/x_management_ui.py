@@ -23,23 +23,8 @@ HOME_HTML = """<style>
 #xHomeFollowerNumber{font-size:clamp(32px,6vw,64px);font-weight:750;line-height:.94;letter-spacing:-.055em;font-variant-numeric:tabular-nums}
 .oa-x-home-followers span,#xHomeFollowerStatus{font-size:12px;color:var(--muted)}
 .oa-x-home-nav{display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:flex-end}
-.oa-x-home-nav button,.oa-x-home-posts header button{min-height:44px;padding-inline:13px}
-.oa-x-home-posts{min-width:0;display:grid;gap:10px}
-.oa-x-home-posts header{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between}
-.oa-x-home-posts h2,.oa-x-home-posts p,.oa-x-home-work p,.oa-x-home-work h2{margin:0}
-#xHomePostsState{font-size:12px;color:var(--muted)}
-#xHomePostRows{list-style:none;display:grid;grid-template-columns:repeat(12,minmax(0,1fr));grid-auto-flow:dense;
- gap:clamp(9px,1.6vw,16px);margin:0;padding:0}
-#xHomePostRows li{grid-column:span 6;min-width:0;container-type:inline-size;border:1px solid var(--line);border-radius:13px;
- overflow:hidden;background:var(--surface);display:flex;flex-direction:column}
-#xHomePostRows li:first-child{grid-column:span 8;border-color:color-mix(in srgb,var(--wb-active) 42%,var(--line))}
-#xHomePostRows li:nth-child(2){grid-column:span 4}
-#xHomePostRows li:only-child{grid-column:1/-1}
-#xHomePostRows .x-post-body{min-width:0;display:flex;flex-direction:column;gap:8px;flex:1;padding:clamp(12px,2vw,20px)}
-#xHomePostRows .x-post-body p{white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;line-height:1.55}
-#xHomePostRows .x-post-featured .x-post-body p{font-size:clamp(17px,2vw,24px);line-height:1.4;font-weight:650}
-#xHomePostRows small,.x-post-rank{color:var(--muted);font-size:12px}
-#xHomePostRows button{align-self:flex-start;min-height:42px;margin-top:auto}
+.oa-x-home-nav button{min-height:44px;padding-inline:13px}
+.oa-x-home-work p,.oa-x-home-work h2{margin:0}
 .oa-x-home-work{display:grid;gap:9px;grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr))}
 .oa-x-home-work>.panel{min-width:0;padding:10px 14px}
 .oa-x-home-work ol{padding-inline-start:18px;margin:0;overflow-wrap:anywhere}
@@ -47,26 +32,35 @@ HOME_HTML = """<style>
 @media(max-width:610px){
  .oa-x-home-top{gap:12px;padding:13px;grid-template-columns:minmax(0,1fr)}
  .oa-x-home-nav{justify-content:flex-start}
- #xHomePostRows{grid-template-columns:minmax(0,1fr)}
- #xHomePostRows li,#xHomePostRows li:first-child,#xHomePostRows li:nth-child(2){grid-column:auto}
 }
 </style>
-<section id="xOverview" aria-label="各号近期帖子" hidden>
- <div id="xOverviewBody">
-  <ol id="xOverviewPostRows" aria-label="近期帖子"></ol>
-  <nav id="xOverviewPager" aria-label="帖子翻页" hidden>
-   <button id="xOverviewPrev" type="button" aria-label="上一页">‹</button>
-   <span id="xOverviewPage" aria-live="polite"></span>
-   <button id="xOverviewNext" type="button" aria-label="下一页">›</button>
-  </nav>
-  <p id="xOverviewStatus" role="status"></p>
- </div>
- <dialog id="xOverviewReader" aria-labelledby="xOverviewReaderAuthor">
-  <header><div class="x-timeline-identity" id="xOverviewReaderAuthor"></div>
-   <button id="xOverviewReaderClose" type="button" aria-label="关闭" autofocus>×</button></header>
-  <div id="xOverviewReaderText" tabindex="0"></div>
-  <footer><button id="xOverviewReaderOpen" type="button">打开原帖 ↗</button></footer>
- </dialog>
+<section id="xOverview" aria-label="X 平台总览" hidden>
+ <section id="xPayerTrend" aria-labelledby="xPayerTrendTitle">
+  <header><div><h2 id="xPayerTrendTitle">支出与充值</h2>
+   <div class="x-payer-trend-range"><label data-trend-date hidden><input type="date" aria-label="日期"></label><span data-trend-period></span></div>
+  </div>
+   <div class="x-payer-trend-periods" role="group" aria-label="账期">
+    <button type="button" data-period="year" aria-pressed="false">年</button>
+    <button type="button" data-period="quarter" aria-pressed="false">季度</button>
+    <button type="button" data-period="month" aria-pressed="true">月</button>
+    <button type="button" data-period="day" aria-pressed="false">日</button>
+   </div>
+  </header>
+  <div class="x-payer-trend-legend"><span data-series="spend">花费</span><span data-series="recharge">充值</span><small data-trend-source></small></div>
+  <div class="x-payer-trend-plot"><canvas tabindex="0" aria-label="花费和充值走势，按左右方向键查看当期两项金额"></canvas>
+   <output data-trend-point aria-live="polite" hidden></output>
+   <p data-trend-empty hidden>暂无可核实的官方支出与充值记录。</p>
+  </div>
+ </section>
+ <section id="xToday" aria-labelledby="xTodayTitle">
+  <header><h2 id="xTodayTitle">今日运营</h2><span id="xTodayDate"></span></header>
+  <p id="xTodayStatus" role="status"></p>
+  <table id="xTodayTable" hidden>
+   <thead><tr><th scope="col">运营账号</th><th scope="col">今日已发</th>
+    <th scope="col" title="Codex 开始制作时间">下次排期</th><th scope="col">待处理</th></tr></thead>
+   <tbody></tbody>
+  </table>
+ </section>
 </section>
 <section id="xHome" class="oa-x-home" aria-label="X 本号首页" hidden>
  <header class="oa-x-home-top">
@@ -79,12 +73,6 @@ HOME_HTML = """<style>
    <button type="button" id="xHomeSettings">设置</button>
   </nav>
  </header>
- <section class="oa-x-home-posts" aria-labelledby="xHomePostsTitle">
-  <header><h2 id="xHomePostsTitle">最近帖子</h2>
-    <button type="button" id="xHomeLoad">刷新本机回执</button></header>
-  <p id="xHomePostsState" role="status"></p>
-  <ol id="xHomePostRows" aria-label="本号最近帖子"></ol>
- </section>
  <div class="oa-x-home-work">
   <section id="xHomeScheduleNotice" class="panel" aria-labelledby="xHomeScheduleTitle" hidden><h2 id="xHomeScheduleTitle">定时</h2>
     <p id="xHomeScheduleState" class="help"></p></section>
@@ -124,28 +112,29 @@ body.oa-management.oa-native.oa-x-workspace:has(#xOverview:not([hidden]),#xHome:
 .oa-x-workspace:has(#xOverview:not([hidden]),#xHome:not([hidden])) .oa-account-header #refresh{grid-area:refresh}
 .oa-x-workspace:has(#xOverview:not([hidden]),#xHome:not([hidden])) .oa-account-header #showAdd{grid-area:bind}
 #xOverview{container-type:inline-size;min-width:0;box-sizing:border-box;padding-block:4px}
-#xOverview:not([hidden]),#xOverviewBody{display:grid;gap:8px;min-width:0}
+#xOverview:not([hidden]){display:grid;gap:8px;min-width:0}
 .oa-native.oa-x-workspace #nativeWorkspace:has(#xOverview:not([hidden]))>.oa-footer{display:none}
-.oa-management.oa-native.oa-x-workspace:has(#xCreditsOverview) .oa-content{
- padding-block-end:calc(var(--wb-dock) + 66px);scroll-padding-block-end:calc(var(--wb-dock) + 66px)}
-.oa-management.oa-native.oa-x-workspace:has(#xCreditsOverview):has(#wbDockTip:not([hidden])) .oa-content{
- padding-block-end:calc(var(--wb-dock) + 94px);scroll-padding-block-end:calc(var(--wb-dock) + 94px)}
+body.oa-management.oa-native.oa-x-workspace:has(#xOverview:not([hidden])):has(#xCreditsOverview) .oa-content{
+ padding-block-end:var(--x-balance-clearance,calc(var(--wb-dock) + 66px));
+ scroll-padding-block-end:var(--x-balance-clearance,calc(var(--wb-dock) + 66px))}
 .oa-native .wb-dock>#xCreditsOverview{
  position:absolute;inset:auto auto calc(100% + var(--wb-dock-gap) + 2px) 50%;transform:translateX(-50%);
  box-sizing:border-box;inline-size:max-content;max-inline-size:calc(100vw - 20px);min-inline-size:0;
- display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:5px;
- padding:3px 5px 3px 12px;border-radius:999px;
+ display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:6px 10px;
+ padding:6px 10px 6px 13px;border-radius:20px;
  background:var(--wb-panel);box-shadow:var(--wb-floating)}
 .oa-native .wb-dock-wrap:has(#wbDockTip:not([hidden])) #xCreditsOverview{inset-block-end:calc(100% + 36px)}
-#xCreditsOverviewTitle{font-size:11px;font-weight:650;white-space:nowrap}
-#xCreditsAccounts{display:flex;align-items:center;gap:var(--wb-dock-gap);min-inline-size:0;
- overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x proximity;scroll-padding-inline:5px;
- scrollbar-width:thin;scrollbar-color:var(--wb-border) transparent;margin:0;padding:5px;list-style:none}
-#xCreditsAccounts li{flex:none;min-inline-size:0;scroll-snap-align:start}
-.oa-management.oa-native[data-workbench] .wb-dock #xCreditsAccounts button{
+#xCreditsCurrentPayer{font-size:11px;font-weight:650;white-space:nowrap;max-inline-size:min(20em,55vw);
+ overflow:hidden;text-overflow:ellipsis}
+#xCreditsAmounts{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:3px 12px;
+ min-inline-size:0;margin:0;font-size:11px}
+#xCreditsAmounts>div{display:flex;align-items:baseline;gap:4px;white-space:nowrap}
+#xCreditsAmounts dt{color:var(--muted)}
+#xCreditsAmounts dd{margin:0;font-weight:680;font-variant-numeric:tabular-nums}
+#xCreditsAmounts [data-field=total] dd{color:var(--wb-active)}
+#xCreditsAmounts time{color:var(--muted);font-size:10px}
+.oa-management.oa-native[data-workbench] .wb-dock #xCreditsRefresh{
  inline-size:auto;gap:6px;padding-inline:10px;border-radius:999px}
-#xCreditsAccounts button b{max-inline-size:8em;overflow:hidden;text-overflow:ellipsis}
-#xCreditsAccounts [data-credit-value],#xCreditDetails [data-credit-value]{font-variant-numeric:tabular-nums;white-space:nowrap}
 #xCreditDetails{inline-size:min(320px,calc(100% - 28px));box-sizing:border-box;
  background:var(--wb-panel);color:inherit;border:0;
  border-radius:16px;padding:16px;box-shadow:var(--wb-floating)}
@@ -153,95 +142,168 @@ body.oa-management.oa-native.oa-x-workspace:has(#xOverview:not([hidden]),#xHome:
 #xCreditDetails :is(h2,p){margin:0 0 8px;overflow-wrap:anywhere}
 #xCreditDetails time{display:block;margin-bottom:8px;font-size:12px}
 #xCreditDetails :is(p,time):empty{display:none}
+#xCreditDetails dl{display:grid;grid-template-columns:1fr auto;gap:4px 12px;margin:0 0 8px}
+#xCreditDetails dd{margin:0;font-variant-numeric:tabular-nums}
+#xCreditDetails form{margin:8px 0 0}
 .oa-native .wb-dock #xCreditDetails button{inline-size:auto;padding-inline:16px;border-radius:999px}
-#xOverviewStatus{margin:0;padding-block:8px;color:var(--muted);font-size:13px}
-#xOverviewStatus:empty,#xOverviewPostRows:empty{display:none}
-#xOverviewPostRows{display:grid;grid-template-columns:repeat(var(--x-overview-columns,1),minmax(0,1fr));
- align-items:start;gap:10px;margin:0;padding:0;list-style:none}
-#xOverviewPager:not([hidden]){display:flex;justify-content:center;align-items:center;gap:8px}
-#xOverviewPager span{min-inline-size:46px;text-align:center;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
-.oa-native #xOverviewPager button{width:38px;min-height:34px;padding:0;font-size:20px;line-height:1}
-#xOverview .x-media-card{position:relative;isolation:isolate;min-width:0;overflow:hidden;backface-visibility:hidden;
- display:grid;gap:7px;padding:clamp(10px,1.25cqw,15px);border-radius:13px;cursor:pointer;
- background:color-mix(in srgb,var(--ink) 3.5%,var(--oh-surface,var(--surface)))}
-#xOverview .x-media-card[hidden]{display:none}
-#xOverview .x-media-card>.jiu-card-motion-face::before{display:none}
-#xOverview .x-media-card[data-card-hover]{z-index:2;
- box-shadow:0 9px 23px -12px color-mix(in srgb,var(--ink) 55%,transparent),
-  0 -6px 17px -11px color-mix(in srgb,var(--oh-highlight,white) 80%,transparent)}
-#xOverview .x-media-card[data-card-press-rest]{transform:none;transition:none;box-shadow:none}
-#xOverview .x-timeline-header{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:9px}
-#xOverview .x-timeline-header .avatar{width:31px;height:31px;min-width:31px;border-radius:50%;overflow:hidden}
-#xOverview .x-timeline-header .avatar img{display:block;object-fit:cover}
-#xOverview .x-timeline-identity{display:flex;align-items:baseline;gap:2px 8px;flex-wrap:wrap;min-width:0;overflow-wrap:anywhere}
-#xOverview .x-timeline-identity strong{font-size:14px;font-weight:690}
-#xOverview .x-timeline-identity :is(span,time){font-size:12px;color:var(--muted)}
-#xOverview .x-timeline-text{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;
- margin:0;font-size:clamp(14px,1.35cqw,15px);line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;cursor:text}
-.oa-native #xOverview :is(.x-timeline-open,.x-timeline-toggle){display:inline-grid;place-items:center;
- min-block-size:32px;padding:0 6px;background:none!important;box-shadow:none!important;border:0;color:var(--ink)}
-.oa-native #xOverview .x-timeline-open{min-inline-size:32px;font-size:16px}
-.oa-native #xOverview .x-timeline-toggle{margin-inline-start:auto;color:var(--wb-active);font-size:12px}
-#xOverview .x-timeline-toggle[hidden],#xOverview .x-timeline-footer:not(:has(span,button:not([hidden]))){display:none}
-#xOverview .x-timeline-footer{display:flex;align-items:center;justify-content:space-between;gap:5px}
-#xOverview :is(.x-timeline-open,.x-timeline-toggle):focus-visible{outline:2px solid currentColor;outline-offset:-2px}
-#xOverview .x-timeline-media{display:flex;gap:4px;align-items:start}
-#xOverview .x-timeline-media:empty{display:none}
-#xOverview .x-timeline-media figure{position:relative;flex:0 1 102px;height:66px;
- margin:0;min-width:0;border-radius:8px;overflow:hidden;
- background:color-mix(in srgb,var(--ink) 4%,var(--oh-surface,var(--surface)))}
-#xOverview .x-timeline-media img{display:block;width:100%;height:100%;object-fit:cover}
-#xOverview .x-timeline-media figcaption{position:absolute;inset:auto auto 3px 3px;padding:2px 4px;
- border-radius:5px;color:#fff;background:#182226d9;font-size:10px}
-#xOverview .x-media-metrics{display:flex;gap:3px 10px;flex-wrap:wrap;color:var(--muted);
- font-size:12px;line-height:1.35;font-variant-numeric:tabular-nums}
-#xOverview .x-media-metrics span{overflow-wrap:anywhere}
-#xOverviewReader{inline-size:min(610px,calc(100vw - 32px));max-block-size:calc(100dvh - 36px);
- box-sizing:border-box;padding:16px;border:0;border-radius:15px;background:var(--oh-surface,var(--surface));
- color:var(--ink);box-shadow:var(--wb-floating);overflow:hidden}
-#xOverviewReader[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:10px}
-#xOverviewReader::backdrop{background:#12151980}
-#xOverviewReader header{display:flex;align-items:center;justify-content:space-between;gap:10px}
-#xOverviewReader footer{display:flex;justify-content:flex-end}
-#xOverviewReaderText{min-block-size:0;overflow:auto;overscroll-behavior:contain;white-space:pre-wrap;
- overflow-wrap:anywhere;line-height:1.58;padding:3px;font-size:15px}
-#xOverviewReaderClose{min-inline-size:38px;padding:0;font-size:20px}
-@media (any-hover:hover) and (any-pointer:fine) and (prefers-reduced-motion:no-preference){
- #xOverview .x-media-card{transition:transform 135ms ease-out}
-}
-@container(max-width:420px){
- #xOverview .x-timeline-header{gap:7px}
- #xOverview .x-timeline-identity time{flex-basis:100%}
- #xOverview .x-timeline-media figure{height:50px;flex-basis:78px}
-}
-@media (pointer:coarse){
- .oa-native #xOverview :is(.x-timeline-open,.x-timeline-toggle),.oa-native #xOverviewPager button,
- .oa-native #xOverviewReader :is(header,footer) button{min-block-size:44px}
- .oa-native #xOverviewPager button,#xOverviewReaderClose{min-inline-size:44px}
- .oa-native #xOverview .x-timeline-open{min-inline-size:44px}
-}
-@media(max-height:580px){
- #xOverview .x-timeline-media figure{height:48px;flex-basis:78px}
- #xOverview .x-timeline-text{-webkit-line-clamp:2}
-}
-@media(min-width:1350px) and (min-height:815px){
- #xOverview .x-timeline-media{--x-overview-thumb-height:clamp(122px,calc(100dvh - 738px),158px);gap:5px}
- #xOverview .x-timeline-media figure{height:var(--x-overview-thumb-height);flex:0 1 calc(var(--x-overview-thumb-height) * 1.55)}
- #xOverview .x-timeline-media:has(>figure:nth-child(2)) figure{flex:1 1 0}
- #xOverview .x-timeline-media:has(>figure:nth-child(3)) figure{height:90px}
-}
-.x-post-square{flex:none;aspect-ratio:1;position:relative;display:grid;place-items:center;overflow:hidden;
- border-radius:9px;background:color-mix(in srgb,var(--ink) 7%,var(--oh-surface));color:var(--muted)}
-#xHomePostRows li{flex-direction:row;align-items:flex-start}
-#xHomePostRows .x-post-square{inline-size:clamp(70px,29cqw,156px);margin:10px 0 10px 10px}
-.x-post-square img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-.x-post-square img:not([data-ready]){visibility:hidden}
-.x-post-square:has(img[data-ready]) small{visibility:hidden}
-.x-post-square small{font-size:10px}
 #xPlatformOverviewBack:not([hidden]){display:flex;align-items:center;justify-content:center;width:100%;min-height:42px;padding:0}
-.oa-x-workspace:has(#xOverview:not([hidden])) #nativeWorkspace>.oa-account-header>.oa-heading{display:none}
+body.oa-management.oa-native.oa-x-workspace:has(#xOverview:not([hidden])) #nativeWorkspace>.oa-account-header,
+.oa-x-workspace:has(#xOverview:not([hidden])) #wechatWorkspaceMain>:not(#xOverview),
+#xOverview>.x-payer-entries{display:none}
 #xPlatformOverviewBack[aria-current="page"]{color:var(--wb-active);font-weight:700}
 #xPlatformOverviewBack .oa-platform-label{justify-content:center}
+/* Match the WeChat overview rail without moving the X workspace grid. */
+.oa-management.oa-native.oa-x-workspace:has(#xOverview[hidden]) #platformAccountRail #xPayerBind{display:none}
+body.oa-management.oa-native.oa-x-workspace:has(#xOverview:not([hidden])) #nativeWorkspace:not([hidden]){
+ min-block-size:100%;grid-template-rows:minmax(0,1fr)
+}
+body.oa-management.oa-native.oa-x-workspace:has(#xOverview:not([hidden])) #nativeWorkspace>#wechatWorkspaceMain{
+ grid-area:1/2;align-self:stretch;display:grid;align-items:start;min-block-size:0;container-type:inline-size
+}
+.oa-x-workspace #xOverview:not([hidden]){display:block;min-height:0;padding:5px 0 0}
+@container(max-width:660px){.oa-x-workspace #xOverview:not([hidden]){padding-block-start:19px}}
+#xPayerTrend{--trend-spend:#2a9788;--trend-recharge:#ac651d;
+ position:relative;inset-inline-start:var(--x-trend-center,50%);transform:translateX(-50%);box-sizing:border-box;
+ inline-size:var(--x-trend-width,min(100%,960px));padding:clamp(12px,1.5vw,20px);border-radius:18px;
+ background:color-mix(in srgb,var(--ink) 2%,var(--oh-surface));box-shadow:var(--oh-control);
+}
+body[data-color-scheme=dark] #xPayerTrend{--trend-spend:#61d3be;--trend-recharge:#ffbb63}
+#xPayerTrend>header{position:relative;display:grid;justify-items:center;text-align:center;gap:6px}
+#xPayerTrend>header>div:first-child{inline-size:100%;min-inline-size:0}
+#xPayerTrend h2{margin:0;font-size:clamp(15px,2vw,22px)}
+#xPayerTrend p{margin:4px 0;color:var(--muted);font-size:12px}
+.x-payer-trend-range{display:flex;align-items:center;justify-content:center;gap:6px;
+ block-size:1lh;margin:4px 0;color:var(--muted);font-size:12px;white-space:nowrap}
+#xPayerTrend [data-trend-date]:not([hidden]){display:flex;align-items:center;margin:0;padding:0}
+#xPayerTrend [data-trend-date] input{inline-size:10.5em;block-size:20px;min-block-size:0;
+ margin:0;padding:0 4px;font:inherit;line-height:1}
+.x-payer-trend-periods{position:absolute;inset:0 0 auto auto;display:flex;gap:5px}
+@container(max-width:440px){.x-payer-trend-periods{position:static}}
+#xPayerTrend .x-payer-trend-periods button{min-height:32px;padding:3px 10px}
+#xPayerTrend .x-payer-trend-periods button[aria-pressed=true]{color:var(--wb-active);box-shadow:var(--oh-press)}
+.x-payer-trend-legend{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;margin:14px 0 5px;font-size:12px}
+.x-payer-trend-legend span::before{content:"";display:inline-block;width:16px;height:3px;border-radius:3px;
+ margin-inline-end:6px;vertical-align:middle;background:var(--trend-spend)}
+.x-payer-trend-legend span[data-series=recharge]::before{background:var(--trend-recharge)}
+.x-payer-trend-legend small{color:var(--muted)}
+.x-payer-trend-plot{position:relative}
+.x-payer-trend-plot canvas{display:block;width:100%;height:clamp(132px,27vh,230px)}
+.x-payer-trend-plot output{position:absolute;inset-block-start:6px;inset-inline-end:5px;
+ pointer-events:none;max-inline-size:90%;padding:6px 9px;border-radius:8px;
+ color:var(--ink);background:var(--wb-panel);box-shadow:var(--oh-control);font-size:12px}
+#xPayerTrend [data-trend-empty]:not([hidden]){position:absolute;inset:0;display:grid;
+ place-content:center;margin:0;padding:8px;text-align:center;pointer-events:none}
+#xToday{position:relative;inset-inline-start:var(--x-trend-center,50%);transform:translateX(-50%);
+ inline-size:var(--x-trend-width,min(100%,960px));box-sizing:border-box;margin-block:14px 0;
+ padding:clamp(10px,1.5vw,18px);border-radius:18px;
+ background:color-mix(in srgb,var(--ink) 2%,var(--oh-surface));box-shadow:var(--oh-control)}
+#xToday header{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap}
+#xToday h2{margin:0;font-size:16px}
+#xTodayDate,#xTodayStatus,#xToday td small{font-size:11px;color:var(--muted)}
+#xTodayStatus{margin:6px 0 0}
+#xTodayStatus:empty{display:none}
+#xToday table{table-layout:fixed;width:100%;border-collapse:collapse;margin-block-start:5px;
+ font-size:12px;line-height:1.4}
+#xToday th,#xToday td{text-align:start;vertical-align:middle;padding:6px min(1.1vw,10px);overflow-wrap:anywhere}
+#xToday thead th{color:var(--muted);font-weight:500}
+#xToday thead th:nth-child(2){width:17%}
+#xToday thead th:nth-child(3){width:25%}
+#xToday tbody tr{border-block-start:1px solid color-mix(in srgb,var(--ink) 11%,transparent)}
+#xToday th:first-child,#xToday td:first-child{padding-inline-start:0}
+#xToday th:last-child,#xToday td:last-child{padding-inline-end:0}
+#xToday th small,#xToday td small{display:block;font-weight:400}
+#xToday button{padding:3px 6px;min-height:30px;font-size:inherit;text-align:start}
+#xToday details summary{cursor:pointer}
+#xToday details button{display:block;margin-block:4px}
+@container(max-width:440px){
+ #xToday th,#xToday td{padding-inline:3px}
+ #xToday thead th:nth-child(2){width:16%}
+ #xToday thead th:nth-child(3){width:24%}
+}
+body.oa-management.oa-native.oa-x-workspace:has(#xOverview:not([hidden])) #platformAccountRail{
+ --account-inset:7px;--account-head:65px;--account-menu:36px;
+ --account-face:color-mix(in srgb,var(--ink) 3%,var(--oh-surface));
+ --account-shadow:0 1px 3px color-mix(in srgb,var(--ink) 19%,transparent);
+ inset-inline-start:auto;
+ grid-row:1;
+ margin-inline-start:calc(clamp(12px,1.2vw,22px) - clamp(12px,2.2vw,32px));
+ inline-size:var(--oa-account-column);
+ & .oa-account-rail-tools{
+  min-height:0;margin:0;padding:var(--account-inset);gap:5px;
+ }
+ & #xPlatformOverviewBack:not([hidden]){
+  position:relative;align-self:start;justify-content:flex-start;gap:5px;width:92px;min-width:0;
+  min-height:36px;padding:0 6px;margin-inline:auto;font-size:16px;font-weight:680;color:var(--wb-active);
+  background:none!important;border:0!important;border-radius:0;box-shadow:none!important;
+  transform:none!important;translate:none!important;scale:none!important;transition:none;
+ }
+ & #xPlatformOverviewBack:focus-visible{outline:2px solid var(--oa-focus,var(--ink));outline-offset:1px}
+ & #xPlatformOverviewBack .oa-platform-logo{width:100%;height:100%;object-fit:contain}
+ & #accounts{
+  padding:var(--account-inset);border-radius:0;scrollbar-width:thin;
+  max-height:calc(100dvh - var(--wb-top) - var(--wb-dock) - 55px);
+ }
+ & #accounts>.account{
+  display:block;position:relative;align-self:start;isolation:isolate;
+  min-height:0;border:0;border-radius:12px;background:var(--account-face);box-shadow:var(--account-shadow);
+ }
+ & #accounts>.account>.account-select{
+  position:relative;width:100%;min-height:var(--account-head);gap:9px;
+  padding:8px var(--account-menu) 8px 9px;border-radius:inherit;background:transparent;box-shadow:none;
+ }
+ & #accounts .account-select .avatar{
+  display:grid;place-items:center;width:34px;height:34px;flex:0 0 34px;border-radius:10px;
+  background:color-mix(in srgb,var(--wb-active) 25%,var(--oh-surface));
+  color:var(--ink);font-size:15px;font-weight:700;line-height:1;overflow:hidden;
+ }
+ & #accounts .oa-account-copy .status{font-size:12px;line-height:1.27}
+ & #accounts .oa-account-menu{position:static;width:100%;margin:0}
+ & #accounts .oa-account-menu summary{
+  position:absolute;inset:0 0 auto auto;z-index:1;width:var(--account-menu);height:var(--account-head);
+  border-radius:8px;color:var(--muted);font-size:0;background:transparent;box-shadow:none;
+ }
+ & #accounts .oa-account-menu summary::before{
+  content:"";position:absolute;inset:50% auto auto 50%;width:7px;height:7px;
+  border-inline-end:2px solid;border-block-end:2px solid;
+  transform:translate(-50%,calc(-50% - 2px)) rotate(45deg);
+ }
+ & #accounts .oa-account-menu[open] summary::before{transform:translate(-50%,calc(-50% + 2px)) rotate(225deg)}
+ & #accounts>#xPayerBind{
+  display:flex;align-items:center;justify-content:center;gap:5px;min-height:53px;min-width:0;
+  padding:6px 8px;border:0;border-radius:12px;background:var(--oh-surface);
+  box-shadow:var(--oh-control);color:var(--oh-text);font-size:13px;font-weight:650;
+  white-space:normal;overflow-wrap:anywhere;
+ }
+ & #xPayerBind>span:first-child{font-size:17px;line-height:1}
+ & #xPayerBind:focus-visible{outline:2px solid var(--wb-active);outline-offset:2px}
+ & #xPayerBind:active:not(:disabled){box-shadow:var(--oh-press);color:var(--oh-selected)}
+}
+@media(max-width:699px){
+ body.oa-management.oa-native.oa-x-workspace:has(#xOverview:not([hidden])) #platformAccountRail{
+  --account-inset:4px;--account-expanded:min(220px,calc(100vw - 88px));
+  margin-inline-start:0;
+  & #xPlatformOverviewBack:not([hidden]),& #platformAccountRailToggle:not([hidden]){
+   flex-direction:row;justify-content:center;width:40px;height:36px;min-height:36px;padding:0;
+  }
+  &:not([data-expanded]) #xPlatformOverviewBack :is(.oa-platform-label,.oa-x-overview-return){display:none}
+  &[data-expanded] #xPlatformOverviewBack:not([hidden]){
+   position:absolute;inset:var(--account-inset) auto auto 50px;width:var(--account-expanded);z-index:4;font-size:15px;
+  }
+  &[data-expanded] #xPlatformOverviewBack .oa-x-overview-return{font-size:inherit}
+  &[data-expanded] #platformAccountRailToggle{margin-block-start:41px}
+  &[data-expanded] #accountPanel{
+   position:absolute;inset:0 auto auto 50px;width:var(--account-expanded);padding:40px 5px 5px;
+   border:0;border-radius:12px;background:var(--oh-surface,var(--surface));box-shadow:var(--oh-control);
+  }
+  & #accounts{gap:8px}
+  &:not([data-expanded]) #accounts>.account>.account-select{
+   min-height:40px;max-width:40px;padding:4px;gap:0;justify-content:center;
+  }
+  &:not([data-expanded]) #accounts .account-select .avatar{width:27px;height:27px;flex-basis:27px}
+  &:not([data-expanded]) #accounts>#xPayerBind{min-height:40px;padding:3px}
+  &:not([data-expanded]) #xPayerBind>span:nth-child(2){display:none}
+ }
+}
 @media(max-width:1080px){
  body.oa-management.oa-native.oa-x-workspace:has(#xOverview:not([hidden]),#xHome:not([hidden])) #nativeWorkspace>.oa-account-header{
   grid-template-columns:minmax(0,1fr) max-content max-content;
@@ -701,52 +763,71 @@ window.OAXManagement = {
 SCRIPT += PUBLISH_SCRIPT
 
 SCRIPT += r'''
-function OAXOverviewCredits({scope,openConsole,label}){
+function OAXOverviewCredits({scope,read,autoRefresh,manualRefresh,openConsole,openBilling}){
  const dock=document.querySelector('.wb-dock');
- const hex=/^[a-f0-9]{64}$/;
- let accountLayout='',disposed=false;
- let panel,accounts,details,detailTarget='',items=[];
- const pin=row=>row?.billing&&hex.test(row.binding_revision)&&hex.test(row.billing.selection)&&hex.test(row.billing.application_key)
-   ?JSON.stringify([row.connection_id,row.binding_revision,row.billing.selection]):'';
- function number(value){
-   return new Intl.NumberFormat(document.documentElement.lang,{style:'currency',currency:'USD',
-     currencyDisplay:'code',maximumFractionDigits:6}).format(value);
+ const workspace=document.querySelector('.oa-content');
+ const overview=document.getElementById('xOverview'),rail=document.getElementById('platformAccountRail');
+ let panel,identity,amounts,refreshButton,details,snapshot=null,revision=null,request=0,timer=0,disposed=false;
+ const refreshing=new Set();
+ function alignTrend(){
+   if(!panel?.isConnected)return;
+   const start=panel.getBoundingClientRect().top,end=workspace.getBoundingClientRect().bottom;
+   const center=window.innerWidth/2,edge=rail.getBoundingClientRect().right+12;
+   overview.style.setProperty('--x-trend-center',center-overview.getBoundingClientRect().left+'px');
+   overview.style.setProperty('--x-trend-width',Math.min(960,2*(center-edge))+'px');
+   workspace.style.setProperty('--x-balance-clearance',Math.max(0,end-start)+'px');
  }
- function node(tag){return document.createElement(tag);}
- function updateRow(item,row,shared){
-   const sample=row.billing?.cached_balance;
-   const value=pin(row)&&sample?.application===row.billing.selection&&sample.binding_revision===row.binding_revision&&
-     sample.source==='X_API'&&sample.currency==='USD'&&Number.isFinite(sample.total_balance)&&sample.total_balance>=0&&
-     Number.isFinite(sample.checked_at)&&sample.checked_at>0&&sample.checked_at<=8640000000000?sample:null;
-   const amount=value?number(value.total_balance):'—';
-   const button=item.firstElementChild;
-   OAUI.raw(button.querySelector('[data-credit-value]'),amount);
-   OAUI.attr(button,'aria-label','{0} · X API 余额 {1}',label(row),amount);
-   if(detailTarget!==row.connection_id||!details.open)return;
-   const date=details.querySelector('time');
-   OAUI.raw(details.querySelector('h2'),label(row));
-   OAUI.raw(details.querySelector('[data-credit-value]'),amount);
-   if(value){
-     const checked=new Date(value.checked_at*1000);
-     date.dateTime=checked.toISOString();
-     OAUI.set(date,'上次核到 {0}',checked.toLocaleString(document.documentElement.lang));
-   }else{
-     date.removeAttribute('datetime');
-     OAUI.raw(date,'');
-   }
-   const hint=!row.billing&&row.own_application==='UNCONFIGURED'?'共享应用 · 余额不可见':
-     '免费性未获确认 · 仅显示已有余额';
-   const suffix=[OAUI.format(hint),shared?OAUI.format('同一应用 · 共用额度'):'',
-                 value?.prepaid_balance<0?OAUI.format('预付余额 {0}',[number(value.prepaid_balance)]):''];
-   OAUI.raw(details.querySelector('[data-credit-note]'),suffix.filter(Boolean).join(' · '));
+ const dockSize=new ResizeObserver(alignTrend);
+ dockSize.observe(dock);
+ dockSize.observe(workspace);
+ const unknown=()=>OAUI.format('未知');
+ const money=value=>Number.isFinite(value)?new Intl.NumberFormat(document.documentElement.lang,{
+   style:'currency',currency:'USD',currencyDisplay:'code',maximumFractionDigits:6
+ }).format(value):unknown();
+ const date=value=>new Intl.DateTimeFormat(document.documentElement.lang,{
+   dateStyle:'medium',timeZone:'Asia/Shanghai'
+ }).format(value);
+ function metric(key,label,value){
+   const group=document.createElement('div'),term=document.createElement('dt'),amount=document.createElement('dd');
+   group.dataset.field=key;OAUI.set(term,label);OAUI.raw(amount,value);group.append(term,amount);return group;
  }
- function paintOverview(rows,grouped){
+ function payerLabel(){
+   if(snapshot?.payer)return snapshot.payer;
+   if(snapshot?.state==='SELECT_REQUIRED')return OAUI.format('请选择开发者账户');
+   return OAUI.format(snapshot?.state==='NOT_CONFIGURED'?'未绑定开发者账户':'开发者账户未知');
+ }
+ function grantRows(){
+   return (snapshot?.balance?.free_grants||[]).filter(row=>row.expires_at&&
+     Number.isFinite(Date.parse(row.expires_at))).sort((a,b)=>Date.parse(a.expires_at)-Date.parse(b.expires_at));
+ }
+ function paintDetails(){
+   const balance=snapshot?.balance,stamp=details.querySelector('time');
+   OAUI.raw(details.querySelector('h2'),payerLabel());
+   const checked=balance?new Date(balance.observed_at*1000):null;
+   if(checked){
+     stamp.dateTime=checked.toISOString();
+     OAUI.set(stamp,'上次核到 {0}',checked.toLocaleString(document.documentElement.lang));
+   }else{stamp.removeAttribute('datetime');OAUI.raw(stamp,'');}
+   const entries=balance?[metric('prepaid','预付',money(balance.prepaid_balance)),metric('free','赠额',money(balance.free_balance))]:[];
+   entries.push(...grantRows().map(row=>metric('grant','赠额到期',money(row.amount)+' · '+date(new Date(row.expires_at)))));
+   details.querySelector('dl').replaceChildren(...entries);
+   const failed=['RATE_LIMITED','FAILED','RESULT_UNKNOWN'].includes(snapshot?.refresh?.last_result);
+   const text=snapshot?.state==='SELECT_REQUIRED'?'请从开发者账单选择当前账户。':
+     failed?'最近一次刷新未取得新余额，金额和时间为上次成功读取。':
+     '金额来自已保存的 X 官方余额。官方消费缺值时显示未知。';
+   OAUI.set(details.querySelector('[data-credit-note]'),text);
+ }
+ function paint(){
    if(!panel){
-     panel=node('aside');panel.id='xCreditsOverview';panel.setAttribute('aria-labelledby','xCreditsOverviewTitle');
-     const title=node('span');title.id='xCreditsOverviewTitle';OAUI.set(title,'X API 余额');
-     accounts=node('ul');accounts.id='xCreditsAccounts';
-     details=node('dialog');details.id='xCreditDetails';details.setAttribute('aria-labelledby','xCreditDetailsTitle');
-     details.innerHTML='<h2 id="xCreditDetailsTitle"></h2><p data-credit-value></p><time></time><p data-credit-note></p><p data-credit-link-error role="status"></p><button type="button" data-credit-console></button><form method="dialog"><button type="submit"></button></form>';
+     panel=document.createElement('aside');panel.id='xCreditsOverview';panel.setAttribute('aria-labelledby','xCreditsCurrentPayer');
+     panel.innerHTML='<span id="xCreditsCurrentPayer"></span><dl id="xCreditsAmounts"></dl><button id="xCreditsRefresh" type="button" aria-haspopup="dialog"></button><dialog id="xCreditDetails" aria-labelledby="xCreditDetailsTitle"><h2 id="xCreditDetailsTitle"></h2><time></time><dl></dl><p data-credit-note></p><p data-credit-link-error role="status"></p><button type="button" data-credit-console></button> <button type="button" data-credit-billing></button><form method="dialog"><button type="submit"></button></form></dialog>';
+     identity=panel.querySelector('#xCreditsCurrentPayer');amounts=panel.querySelector('#xCreditsAmounts');
+     refreshButton=panel.querySelector('#xCreditsRefresh');
+     OAUI.set(refreshButton,'立即刷新');
+     refreshButton.onclick=event=>{if(event.isTrusted&&snapshot?.payer)void manualRefresh(snapshot.payer,()=>{
+       OAUI.raw(details.querySelector('[data-credit-link-error]'),'');paintDetails();details.showModal();
+     });};
+     details=panel.querySelector('dialog');
      const consoleButton=details.querySelector('[data-credit-console]');
      OAUI.set(consoleButton,'打开 X 开发者控制台');
      consoleButton.onclick=event=>{
@@ -755,39 +836,232 @@ function OAXOverviewCredits({scope,openConsole,label}){
        OAUI.raw(status,'');
        void openConsole().catch(()=>OAUI.set(status,'当前宿主无法打开控制台。'));
      };
-     OAUI.set(details.querySelector('button[type=submit]'),'关闭');panel.append(title,accounts,details);
+     const billingButton=details.querySelector('[data-credit-billing]');
+     OAUI.set(billingButton,'开发者账单');
+     billingButton.onclick=event=>{if(event.isTrusted){details.close();void openBilling();}};
+     OAUI.set(details.querySelector('button[type=submit]'),'关闭');
+     dockSize.observe(panel);
    }
    if(!panel.isConnected)dock.prepend(panel);
-   const layout=JSON.stringify(rows.map(row=>[row.connection_id,label(row)]));
-   if(layout!==accountLayout){
-     accountLayout=layout;
-     if(details.open&&!rows.some(row=>row.connection_id===detailTarget))details.close();
-     items=rows.map(row=>{
-       const item=node('li'),button=node('button'),title=node('b'),value=node('span');
-       item.dataset.creditConnection=row.connection_id;
-       OAUI.raw(title,label(row));
-       value.dataset.creditValue='';button.type='button';button.setAttribute('aria-haspopup','dialog');
-       button.onclick=()=>{detailTarget=row.connection_id;OAUI.raw(details.querySelector('[data-credit-link-error]'),'');details.showModal();sync();};
-       button.append(title,value);item.append(button);return item;
-     });
-     accounts.replaceChildren(...items);
+   OAUI.raw(identity,payerLabel());
+   refreshButton.hidden=!snapshot?.payer;
+   const balance=snapshot?.balance,total=metric('total','总余额',money(balance?.total_balance));
+   if(balance){
+     const time=document.createElement('time'),checked=new Date(balance.observed_at*1000);
+     time.dateTime=checked.toISOString();
+     const stamp=new Intl.DateTimeFormat(document.documentElement.lang,{
+       month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',timeZone:'Asia/Shanghai'
+     }).format(checked);
+     OAUI.set(time,'上次核到 {0}',stamp);total.lastElementChild.append(' ',time);
    }
-   rows.forEach((row,index)=>updateRow(items[index],row,grouped(row)));
+   amounts.replaceChildren(total,metric('daily','今日消费',money(snapshot?.official_today)),
+     metric('monthly','本月消费',money(snapshot?.official_total)));
+   history.update(snapshot?.history);
+   alignTrend();
+   if(details.open)paintDetails();
+ }
+ const history=OAXPayerHistory();
+ function schedule(){
+   clearTimeout(timer);
+   const payer=snapshot?.payer,refresh=snapshot?.refresh;
+   if(disposed||document.hidden||!scope().overview||!payer||!refresh?.enabled||
+      !refresh.connection_id||refreshing.has(payer)||snapshot.refreshBlocked)return;
+   const delay=Math.min(2147483647,Math.max(0,refresh.next_due_at*1000-Date.now()));
+   timer=setTimeout(async()=>{
+     if(document.hidden||!scope().overview||snapshot?.payer!==payer||refreshing.has(payer))return;
+     if(Date.now()<refresh.next_due_at*1000){schedule();return;}
+     const marker=request;refreshing.add(payer);
+     try{
+       const value=await autoRefresh(payer);
+       if(marker!==request||snapshot?.payer!==payer||!scope().overview)return;
+       if(['APP_REQUIRED','DISABLED'].includes(value?.state)){snapshot.refreshBlocked=true;return;}
+       reload(false);
+     }catch{
+       if(marker===request&&snapshot?.payer===payer)snapshot.refreshBlocked=true;
+     }finally{refreshing.delete(payer);schedule();}
+   },delay);
  }
  function sync(){
    if(disposed)return;
    const active=scope();
-   if(!active.overview||!active.rows.length){if(details?.open)details.close();panel?.remove();return;}
-   const groups=new Map();
-   for(const row of active.rows){
-     const app=row.billing?.application_key;
-     if(hex.test(app))groups.set(app,(groups.get(app)||0)+1);
+   if(!active.overview){
+     clearTimeout(timer);
+     if(revision!==null){request++;revision=null;snapshot=null;}
+     if(details?.open)details.close();
+     panel?.remove();workspace.style.removeProperty('--x-balance-clearance');return;
    }
-   const grouped=row=>groups.get(row.billing?.application_key)>1;
-   paintOverview(active.rows,grouped);
+   if(revision===active.revision)return;
+   revision=active.revision;
+   if(!panel?.isConnected)paint();
+   const wanted=++request;
+   void read().then(value=>{
+     if(wanted!==request||disposed||!scope().overview)return;
+     snapshot=value?.currency==='USD'?value:null;paint();schedule();
+   },()=>{
+     if(wanted!==request||disposed||!scope().overview)return;
+     paint();
+   });
  }
- return {sync,dispose(){
-   disposed=true;if(details?.open)details.close();panel?.remove();
+ function reload(reset=false){
+   revision=null;request++;clearTimeout(timer);
+   if(reset){snapshot=null;if(panel?.isConnected)paint();}
+   sync();
+ }
+ document.addEventListener('visibilitychange',schedule);
+ return {sync,reload,dispose(){
+   disposed=true;request++;clearTimeout(timer);document.removeEventListener('visibilitychange',schedule);
+   history.dispose();dockSize.disconnect();workspace.style.removeProperty('--x-balance-clearance');
+   if(details?.open)details.close();panel?.remove();
  }};
+}
+'''
+
+SCRIPT += r'''
+function OAXPayerHistory(){
+ const block=document.getElementById('xPayerTrend'),canvas=block.querySelector('canvas');
+ const plot=canvas.parentElement,output=plot.querySelector('output'),empty=block.querySelector('[data-trend-empty]');
+ const dateBox=block.querySelector('[data-trend-date]'),dateInput=dateBox.querySelector('input');
+ const controls=[...block.querySelectorAll('[data-period]')],day=86400000,hour=3600000;
+ const iso=stamp=>new Date(stamp).toISOString().slice(0,10),shown=stamp=>iso(stamp).slice(5);
+ const time=stamp=>new Date(stamp).toISOString().slice(11,16);
+ const series=['spend','recharge'],names={spend:'花费',recharge:'充值'};
+ const dollars=value=>Number.isFinite(value)?new Intl.NumberFormat(document.documentElement.lang,{
+  style:'currency',currency:'USD',currencyDisplay:'code',maximumFractionDigits:4}).format(value):'未知';
+ let data,period='month',points=[],selected=-1,bounds=null,quantity=0;
+ function render(){
+  const origin=new Date(data?.as_of||Date.now()),year=origin.getUTCFullYear(),m=origin.getUTCMonth();
+  const anchor=Date.UTC(year,m,origin.getUTCDate());
+  dateInput.min=iso(Date.UTC(year-1,m,origin.getUTCDate()));
+  dateInput.max=iso(anchor);
+  if(!dateInput.value||dateInput.value>dateInput.max||dateInput.value<dateInput.min)dateInput.value=dateInput.max;
+  const start=period==='year'?Date.UTC(year,0,1):anchor-(period==='quarter'?90:29)*day;
+  const end=period==='year'?Date.UTC(year+1,0,1):anchor+day;
+  const source=data?.source;
+  const valid=source==='X_OFFICIAL_TRANSACTION_HISTORY'||source==='ISOLATED_DEMO';
+  const rows=new Map(valid&&Array.isArray(data.rows)?data.rows.map(row=>[row.date,row]):[]);
+  points=[];
+  if(period==='day'){
+   const local=Date.parse(dateInput.value+'T00:00:00Z');
+   const hours=new Map(valid&&Array.isArray(data.hours)?data.hours.map(row=>[row.at,row]):[]);
+   for(let index=0;index<24;index++){
+    const from=local+index*hour,to=from+hour,key=new Date(from).toISOString();
+    const row=hours.get(key);
+    points.push({from,to,buckets:series.map(series=>{
+     const value=row?.[series];return Number.isFinite(value)&&value>=0?value:null;
+    })});
+   }
+  }else for(let from=start;from<end;){
+   const to=period==='year'?Date.UTC(year,new Date(from).getUTCMonth()+1,1):
+     Math.min(end,from+(period==='quarter'?7:1)*day);
+   const buckets=series.map(key=>{
+    if(from>anchor)return null;
+    let total=0;
+    for(let date=from;date<to&&date<=anchor;date+=day){
+     const value=rows.get(iso(date))?.[key];
+     if(!Number.isFinite(value)||value<0)return null;
+     total+=value;
+    }
+    return total;
+   });
+   points.push({from,to,buckets});from=to;
+  }
+  quantity=points.filter(row=>row.buckets.some(value=>value!==null)).length;
+  block.dataset.points=String(points.length);
+  block.dataset.visiblePoints=String(quantity);
+  selected=-1;output.hidden=true;empty.hidden=!!quantity;
+  const unit=period==='year'?'按月':period==='quarter'?'按周':period==='day'?'按小时':'按日';
+  block.querySelector('[data-trend-period]').textContent=(period==='day'?'':iso(start)+' — '+iso(end-day)+' · ')+'UTC · USD · '+unit;
+  dateBox.hidden=period!=='day';
+  empty.textContent=period==='day'?'暂无可核实的小时记录。':'暂无可核实的官方支出与充值记录。';
+  const label=block.querySelector('[data-trend-source]');
+  label.textContent=source==='ISOLATED_DEMO'?'隔离演示数据':source==='X_OFFICIAL_TRANSACTION_HISTORY'?'X 官方已核记录':'';
+  requestAnimationFrame(draw);
+ }
+ function draw(){
+  if(!canvas.clientWidth)return;
+  const width=canvas.clientWidth,height=canvas.clientHeight,scale=window.devicePixelRatio||1;
+  const expectedWidth=Math.round(width*scale),expectedHeight=Math.round(height*scale);
+  if(canvas.width!==expectedWidth||canvas.height!==expectedHeight){
+   canvas.width=expectedWidth;canvas.height=expectedHeight;
+  }
+  const c=canvas.getContext('2d'),style=getComputedStyle(block);
+  if(!c)return;
+  c.setTransform(scale,0,0,scale,0,0);c.clearRect(0,0,width,height);
+  if(!quantity){bounds=null;return;}
+  const values=points.flatMap(row=>row.buckets).filter(value=>value!==null),peak=Math.max(0,...values);
+  const power=Math.pow(10,Math.floor(Math.log10(Math.max(peak,0.01)/4)));
+  const scaled=peak/4/power,tick=(scaled<=1?1:scaled<=2?2:scaled<=5?5:10)*power;
+  const top=12,bottom=height-25,left=46,right=width-24;
+  const x=index=>left+(right-left)*index/Math.max(1,points.length-1);
+  const y=value=>bottom-(bottom-top)*value/(4*tick);
+  bounds={left,right};
+  const axis=getComputedStyle(block.querySelector('[data-trend-period]')).color;
+  c.font='11px '+style.fontFamily;c.textBaseline='middle';c.fillStyle=axis;
+  c.strokeStyle=axis;c.lineWidth=1;
+  c.textAlign='right';
+  for(let i=0;i<=4;i++){
+   const value=i*tick,heightY=y(value);
+   c.globalAlpha=.22;c.beginPath();c.moveTo(left,heightY);c.lineTo(right,heightY);c.stroke();c.globalAlpha=1;
+   c.fillText(new Intl.NumberFormat(document.documentElement.lang,{maximumFractionDigits:3}).format(value),left-6,heightY);
+  }
+  const every=width<570?Math.ceil(points.length/5):points.length<=12?1:Math.ceil(points.length/7);
+  const labels=points.map((_,index)=>index).filter(index=>index%every===0);
+  if(points.length-1-labels[labels.length-1]>=Math.floor(every/2)+1)labels.push(points.length-1);
+  c.textAlign='center';
+  for(const index of labels){
+   const caption=period==='year'?(new Date(points[index].from).getUTCMonth()+1)+'月':
+     period==='day'?time(points[index].from):shown(points[index].from);
+   c.fillText(caption,x(index),height-10);
+  }
+  if(selected>=0){
+   c.strokeStyle=axis;c.globalAlpha=.55;c.setLineDash([3,5]);
+   c.beginPath();c.moveTo(x(selected),top);c.lineTo(x(selected),bottom);c.stroke();c.setLineDash([]);c.globalAlpha=1;
+  }
+  series.forEach((key,seriesIndex)=>{
+   c.strokeStyle=c.fillStyle=style.getPropertyValue('--trend-'+key).trim();c.lineWidth=2.5;c.lineJoin=c.lineCap='round';
+   c.beginPath();let started=false;
+   points.forEach((point,index)=>{
+    const value=point.buckets[seriesIndex];
+    if(value===null){started=false;return;}
+    if(started)c.lineTo(x(index),y(value));else c.moveTo(x(index),y(value));
+    started=true;
+   });c.stroke();
+   points.forEach((point,index)=>{
+    const value=point.buckets[seriesIndex];if(value===null)return;
+    const dot=index===selected?4.5:points.length<=15||index===0||index===points.length-1||
+      points[index-1].buckets[seriesIndex]===null||points[index+1].buckets[seriesIndex]===null?2:0;
+    if(dot){c.beginPath();c.arc(x(index),y(value),dot,0,Math.PI*2);c.fill();}
+   });
+  });
+ }
+ function peek(index){
+  if(!points[index])return;
+  selected=index;
+  const {from,to,buckets}=points[index],when=period==='year'?iso(from).slice(0,7):
+    period==='quarter'?shown(from)+' – '+shown(to-day):period==='day'?iso(from)+' '+time(from)+' UTC':iso(from);
+  output.textContent=when+' · '+series.map((key,i)=>names[key]+' '+dollars(buckets[i])).join(' · ');
+  output.hidden=false;draw();
+ }
+ controls.forEach(button=>button.addEventListener('click',()=>{
+  period=button.dataset.period;
+  for(const control of controls)control.setAttribute('aria-pressed',String(button===control));
+  render();
+ }));
+ dateInput.addEventListener('change',render);
+ canvas.addEventListener('pointermove',event=>{
+  if(!bounds||!quantity)return;
+  const local=event.clientX-canvas.getBoundingClientRect().left;
+  peek(Math.max(0,Math.min(points.length-1,Math.round((local-bounds.left)/(bounds.right-bounds.left)*(points.length-1)))));
+ });
+ function clear(){selected=-1;output.hidden=true;draw();}
+ canvas.addEventListener('pointerleave',clear);
+ canvas.addEventListener('blur',clear);
+ canvas.addEventListener('keydown',event=>{
+  if(!quantity||!['ArrowLeft','ArrowRight'].includes(event.key))return;
+  event.preventDefault();
+  if(selected<0)peek(0);else peek(Math.max(0,Math.min(points.length-1,selected+(event.key==='ArrowLeft'?-1:1))));
+ });
+ const resize=new ResizeObserver(draw);resize.observe(canvas);
+ return {update(next){data=next;render();},dispose(){resize.disconnect();}};
 }
 '''

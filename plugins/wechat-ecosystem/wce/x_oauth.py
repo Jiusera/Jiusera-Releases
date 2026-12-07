@@ -33,6 +33,7 @@ class OAuthFlow:
         self.expires = clock() + 300
         self._verifier = secrets.token_urlsafe(48)
         self._state = secrets.token_urlsafe(32)
+        self._result_cookie = secrets.token_urlsafe(32)
         self._stop = threading.Event()
         self._terminal_at = None
         self._committed = False
@@ -55,13 +56,22 @@ class OAuthFlow:
                     self.send_error(400)
                     return
                 if parsed.path == '/x/done' and not parsed.query:
-                    raw = ('<!doctype html><meta charset="utf-8"><title>Jiusera · X</title>'
-                           '<p>本次授权已处理，请返回 Jiusera 查看连接状态。</p>').encode()
+                    from .result_surface_ui import result_page
+                    expected='jiusera_x_result='+flow._result_cookie
+                    cookies=(item.strip() for item in (self.headers.get('Cookie') or '').split(';'))
+                    own_result=any(hmac.compare_digest(item,expected) for item in cookies if item.isascii())
+                    snapshot=flow.snapshot()
+                    saved=own_result and snapshot['state']=='BOUND' and flow._committed
+                    nonce=secrets.token_urlsafe(18)
+                    raw=result_page(nonce,title='Jiusera · X',saved=saved,
+                        failure='本次授权没有确认保存。请返回 Jiusera 查看原账号状态。')
                     self.send_response(200)
                     self.send_header('Content-Type', 'text/html; charset=utf-8')
                     self.send_header('Content-Length', str(len(raw)))
-                    self.send_header('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'")
+                    self.send_header('Content-Security-Policy', f"default-src 'none'; style-src 'nonce-{nonce}'; "
+                                     f"script-src 'nonce-{nonce}'; img-src data:; font-src data:; frame-ancestors 'none'")
                     self.send_header('Cache-Control', 'no-store')
+                    self.send_header('Referrer-Policy','no-referrer')
                     self.end_headers()
                     self.wfile.write(raw)
                     return
@@ -83,6 +93,8 @@ class OAuthFlow:
                     return
                 self.send_response(303)
                 self.send_header('Location', '/x/done')
+                self.send_header('Set-Cookie','jiusera_x_result='+flow._result_cookie+
+                                 '; Path=/x/done; HttpOnly; SameSite=Lax; Max-Age=15')
                 self.send_header('Cache-Control', 'no-store')
                 self.send_header('Referrer-Policy', 'no-referrer')
                 self.end_headers()

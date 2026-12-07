@@ -20,6 +20,7 @@ HTML = '''
  <label>当前上传位置<select id="xNativeMediaSlot"></select></label>
  <label>要上传的原素材本机绝对路径<input id="xNativePath" maxlength="4096" placeholder="仅在单个原媒体尚未上传时填写"></label>
  <label><input id="xNativeAI" type="checkbox">随帖披露 AI 生成的媒体</label>
+ <p class="help" id="xNativePrice"></p>
  <label><input id="xNativeConfirm" type="checkbox">已核对当前账号、原稿和素材，确认此原请求尚未提交给 X。</label>
  <div class="actions">
   <button id="xNativeCheck" type="button">查询原请求</button>
@@ -88,6 +89,12 @@ function OAXNativePublish(tool,current,openLink,ui){
   poll.hidden=!mediaStates.some(s=>['PROCESSING','FINALIZE_UNKNOWN'].includes(s));poll.disabled=!good;
   check.disabled=!good;read.disabled=!good||!['SUCCEEDED','RESULT_UNKNOWN'].includes(postState);
   const spend=current()?.publication_spending?.enabled===true;
+  const row=current();
+  const linked=/(?:https?:\/\/|www\.|(^|[^\p{L}\p{N}_@])[\p{L}\p{N}_-]+\.[\p{L}\p{N}_-]{2,})/iu.test(text.value);
+  const choice=linked?'带链接发帖 · $0.200/请求':'普通发帖 · $0.015/请求';
+  const owner=[row?.publication_payment?.app,row?.publication_payment?.payer].filter(Boolean).join(' · ');
+  $('xNativePrice').textContent=(text.value.trim()?choice+' · ':'')+
+    '付款 '+(owner||'本号当前授权 App')+' · 上传与状态查询未单列价格';
   send.disabled=!good||!spend||!confirm.checked||postState!=='NOT_FOUND'||!text.value.trim()||
    mediaStates.length!==ids().length||!ids().every((id,i)=>['SUCCEEDED','PROCESSING','FINALIZE_UNKNOWN','UPLOADING'].includes(mediaStates[i])||
       staged.has(id)&&mediaStates[i]==='NOT_FOUND');
@@ -123,6 +130,10 @@ function OAXNativePublish(tool,current,openLink,ui){
   if(value.connection_id!==args.connection_id||value.attempt_id!==args.attempt_id)throw new Error('X_ATTEMPT_MISMATCH');
   return value;
  }
+ const authorizationRecovery={
+   X_REFRESH_RESULT_UNKNOWN:'本号续期结果待核。请到本号设置点「重新授权原应用」，完成后核对同一原请求。',
+   X_REAUTHORIZATION_REQUIRED:'X 原授权不可用。请到本号设置点「重新授权原应用」，完成后核对同一原请求。',
+ };
  const labels={NOT_FOUND:'无本机记录',SUCCEEDED:'已受理',RESULT_UNKNOWN:'结果未知',REJECTED:'X 已拒绝',
    UPLOADING:'有已确认的上传进度，可继续原稿',PROCESSING:'X 处理素材中',FINALIZE_UNKNOWN:'可查询原媒体处理结果',
    APPEND_UNKNOWN:'一个分段结果未知，请保留原单，勿重传',
@@ -183,11 +194,12 @@ function OAXNativePublish(tool,current,openLink,ui){
       if(idx>=0){mediaStates[idx]=mediaPhase(record);mediaDiagnostics[idx]=record.diagnostic;}
     }
     if(observed.state==='RESULT_UNKNOWN'&&observed.stage==='media'){paint();return;}
-    status.textContent=observed.error==='X_PUBLICATION_SPEND_DISABLED'?'本号未允许发帖产生费用。':
+    status.textContent=authorizationRecovery[observed.error]||
+      (observed.error==='X_PUBLICATION_SPEND_DISABLED'?'本号未允许发帖产生费用。':
       observed.error==='X_ORIGINAL_MEDIA_RESULT_UNKNOWN'?'相同素材已有结果未知的上传。请查询原请求，勿重传。':
       observed.state==='READBACK_UNCONFIRMED'?'已提交，原帖待核。':
       observed.state==='RESULT_UNKNOWN'?'发帖结果未知，请查询原请求。':
-      labels[observed.state]||observed.error||'原任务待处理。';
+      labels[observed.state]||observed.error||'原任务待处理。');
   }
   async function verify(){
    link.textContent='打开原帖历史链接';
@@ -243,10 +255,10 @@ function OAXNativePublish(tool,current,openLink,ui){
    status.textContent=error.message==='HOST_TIMEOUT'&&which==='send'?'正在等待原请求回执。可查询原请求，请勿重新上传。':
     refused?'当前宿主未开放这项 X 工具。请从原请求继续，不要另建编号。':
     error.message==='X_ORIGINAL_ACCOUNT_MISMATCH'?'原任务属于其他账号，请切回原号。':
-    error.message==='X_REFRESH_RESULT_UNKNOWN'?'本号续期结果待核。请到本号设置点「重新授权原应用」，完成后按原请求查回。':
-    error.message==='X_REFRESH_NOT_SENT'?'本号续期请求未送达。这次发帖尚未提交，可沿原任务再次操作。':
+    authorizationRecovery[error.message]||
+    (error.message==='X_REFRESH_NOT_SENT'?'本号续期请求未送达。这次发帖尚未提交，可沿原任务再次操作。':
     error.message==='X_HTTP_429'?'X 限流。请稍后用原任务查询或继续。':
-    error.message==='X_REAUTHORIZATION_REQUIRED'?'X 原授权不可用。请重新授权原应用，再沿原任务继续。': '未能确认 · '+(/^[A-Z][A-Z0-9_]{2,76}$/.test(error.message)?error.message:'请查询原请求');
+    '未能确认 · '+(/^[A-Z][A-Z0-9_]{2,76}$/.test(error.message)?error.message:'请查询原请求'));
   }finally{if(live()){busy=false;controls();}}
  }
  post.oninput=media.oninput=()=>{if(!busy)resetProbe();};

@@ -9,6 +9,8 @@ from .own_connection_policy import atomic_write, read_optional
 BLOCKED = 'X_SPEND_PUBLICATION_ONLY'
 DISABLED = 'X_PUBLICATION_SPEND_DISABLED'
 CREDITS_UNVERIFIED = 'X_CREDITS_FREE_UNVERIFIED'
+PHONE_PROFILE_FIELDS = 'id,name,username,profile_image_url,description,created_at,public_metrics'
+OWN_FOLLOWER_FIELDS = 'id,name,username,verified,verified_type'
 
 # A wire grant is private to the synchronous operation, API adapter and exact
 # object. Neither a tool argument nor OAuth scopes can grant a route.
@@ -43,6 +45,7 @@ def require_enabled(platform, connection):
     enabled, _ = preference(platform, connection)
     if not enabled or 'tweet.write' not in connection['scope']:
         raise WCEError(DISABLED)
+    platform.phone_bindings.require_current_app(connection)
 
 
 @contextmanager
@@ -63,8 +66,21 @@ def guard(api, method, path, body=None, query=None):
         operation == 'authorization_code' and (method, path) == ('POST', '/2/oauth2/token')
         and isinstance(body, dict) and set(body) == {'client_id','grant_type','code','code_verifier','redirect_uri'}
         and body['client_id'] == target and body['grant_type'] == 'authorization_code'
+        or operation == 'phone_code' and (method, path) == ('POST', '/2/oauth2/token')
+        and isinstance(body, dict) and set(body) == {'client_id','grant_type','code','code_verifier','redirect_uri'}
+        and (body['client_id'],body['redirect_uri']) == target and body['grant_type'] == 'authorization_code'
         or operation == 'binding_identity' and (method, path) == ('GET', '/2/users/me')
         and query == {'user.fields':'id,name,username,profile_image_url'}
+        or operation in {'phone_profile','own_profile_refresh'} and (method, path) == ('GET','/2/users/me')
+        and query == {'user.fields':PHONE_PROFILE_FIELDS}
+        or operation == 'own_followers' and (method,path)==('GET','/2/users/'+target[0]+'/followers')
+        and query == ({'max_results':target[1],'user.fields':OWN_FOLLOWER_FIELDS}
+                      | ({'pagination_token':target[2]} if target[2] is not None else {}))
+        or operation == 'notification_subscription' and (method,path,body,query)==target
+        or operation == 'app_balance' and (method,path)==('GET','/2/usage/credits')
+        and query is None and body is None
+        or operation == 'account_analytics' and method=='GET'
+        and path==target[0] and query==target[1]
         or operation == 'refresh' and (method, path) == ('POST', '/2/oauth2/token')
         and isinstance(body, dict) and body.get('grant_type') == 'refresh_token'
         or operation == 'post' and (method, path) == ('POST', '/2/tweets')

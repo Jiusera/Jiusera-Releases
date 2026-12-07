@@ -155,6 +155,8 @@ APP_BEARER_TARGET = {'connection_id': CID, 'binding_revision': APP_SELECTION}
 APP_BEARER_INTENT = {'type':'string','pattern':r'^[A-Fa-f0-9-]{36}$','maxLength':36}
 APP_BEARER_ENVELOPE = {'type':'string','pattern':r'^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+){4}$',
                        'maxLength':8192}
+PHONE_REQUEST = {'type':'string','pattern':r'^[a-f0-9]{32}$','minLength':32,'maxLength':32}
+CONFIRM_COST = {'type':'boolean','const':True}
 UI_SPEC = {'oneOf': [schema({'operation': {'type': 'string', 'const': op},
                             'arguments': args}) for op, args in (
     ('READ', schema({}, {'authorization_handle':{'type':'string','pattern':'^x-auth-[a-f0-9]{48}$'}})), ('CONFIGURE', schema({'client_id': CLIENT})),
@@ -166,8 +168,9 @@ UI_SPEC = {'oneOf': [schema({'operation': {'type': 'string', 'const': op},
     ('SETUP_BEGIN', schema({}, {'connection_id': CID})),
     ('SETUP_READ', schema({'panel_key': SETUP_KEY}, {'connection_id': CID})),
     ('SETUP_CANCEL', schema({'panel_key': SETUP_KEY})),
-    ('HOME_LOCAL_POSTS', schema(APP_BEARER_TARGET,{'after_receipt_revision':{'type':'string','pattern':'^[0-9]{1,24}$'}})),
+    ('HOME_LOCAL_POSTS', schema(APP_BEARER_TARGET,{'after_receipt_revision':{'type':'string','pattern':'^[0-9]{1,24}$'},'pending_only':{'type':'boolean'}})),
     ('HOME_LOCAL_OVERVIEW', schema({})),
+    ('TODAY_LOCAL', schema({})),
     ('PUBLICATION_SPENDING', schema(APP_BEARER_TARGET)),
     ('PUBLICATION_SPENDING_SAVE', schema(APP_BEARER_TARGET|{
         'enabled':{'type':'boolean'},'expected_enabled':{'type':'boolean'},'confirm':{'type':'boolean','const':True}})),
@@ -182,6 +185,47 @@ UI_SPEC = {'oneOf': [schema({'operation': {'type': 'string', 'const': op},
                                                    'envelope':APP_BEARER_ENVELOPE})),
     ('BILLING', schema({'connection_id': CID, 'expected_application': APP_SELECTION},
                        {'binding_revision': APP_SELECTION})),
+    ('PHONE_APPS',schema({}, {'connection_id':CID,'switch_application':CONFIRM_COST})),
+    ('PHONE_APP_SAVE',schema({'client_id':CLIENT,'name':APP_NAME,'payer':APP_NAME,'purpose':APP_NAME,'confirm':CONFIRM_COST})),
+    ('PHONE_START',schema({'route_id':APP_SELECTION,'request_id':PHONE_REQUEST,'consent':CONFIRM_COST},
+                          APP_BEARER_TARGET|{'switch_application':CONFIRM_COST})),
+    ('PHONE_STATUS',schema({}, {'request_id':PHONE_REQUEST})),
+    ('PHONE_CANCEL',schema({'request_id':PHONE_REQUEST})),
+    ('PAYER_DIRECTORY',schema({'period':{'type':'string','enum':['CURRENT','PREVIOUS']}})),
+    ('PAYER_BALANCE_SNAPSHOT',schema({}, {'period':{'type':'string','enum':['CURRENT','PREVIOUS']}})),
+    ('PAYER_ACTIVATE',schema({'payer':APP_NAME,'confirm':CONFIRM_COST},{'expected_payer':APP_NAME})),
+    ('PAYER_REFRESH_SETTINGS',{'oneOf':[
+        schema({'payer':APP_NAME}),
+        schema({'payer':APP_NAME,'enabled':{'type':'boolean'},
+                'interval_minutes':{'type':'integer','minimum':1},'confirm':CONFIRM_COST},{'connection_id':CID}),
+    ]}),
+    ('PAYER_BALANCE_REFRESH',{'oneOf':[
+        schema({'payer':APP_NAME,'mode':{'type':'string','const':'AUTO'}}),
+        schema({'payer':APP_NAME,'mode':{'type':'string','const':'MANUAL'},
+                'request_id':PHONE_REQUEST,'confirm':CONFIRM_COST}),
+    ]}),
+    ('COST_SETTINGS',schema(APP_BEARER_TARGET)),
+    ('COST_PROFILE_SNAPSHOT',schema(APP_BEARER_TARGET)),
+    ('COST_SAVE',schema(APP_BEARER_TARGET|{'change':{'type':'string','enum':[
+        'legacy_identity','profile_refresh','original_read','preflight','media_upload','media_status',
+        'post_text','post_links','balance_read','followers_list','report_local','report_exposure','report_engagement','report_media']},'enabled':{'type':'boolean'},'confirm':CONFIRM_COST},
+        {'frequency':{'type':'string','enum':['OFF','DAILY','HOURLY']}})),
+    ('COST_PROFILE_AUTO',schema(APP_BEARER_TARGET)),
+    ('COST_PROFILE_AUTO_ALL',schema({})),
+    ('COST_PROFILE_READ_ALL',schema({'request_id':PHONE_REQUEST,'confirm':CONFIRM_COST})),
+    ('COST_BALANCE_READ',schema(APP_BEARER_TARGET|{'request_id':PHONE_REQUEST,'confirm':CONFIRM_COST})),
+    ('COST_REPORT',schema(APP_BEARER_TARGET)),
+    ('COST_REPORT_COLLECT',schema(APP_BEARER_TARGET)),
+    ('ACTIVITY_STATUS',schema(APP_BEARER_TARGET)),
+    ('ACTIVITY_POLL',schema(APP_BEARER_TARGET)),
+    ('ACTIVITY_ENROLL',schema(APP_BEARER_TARGET|{'confirm':CONFIRM_COST})),
+    ('ACTIVITY_CONFIGURE',schema(APP_BEARER_TARGET|{'action':{'type':'string','enum':
+        ['CONNECT','FOLLOW_ON','FOLLOW_OFF','DISCONNECT','RECONCILE']},'confirm':CONFIRM_COST})),
+    ('COST_FOLLOWERS_AUTHORIZE',schema(APP_BEARER_TARGET|{'confirm':CONFIRM_COST})),
+    ('COST_FOLLOWERS_QUOTE',schema(APP_BEARER_TARGET)),
+    ('COST_FOLLOWERS_READ',schema(APP_BEARER_TARGET|{'request_id':PHONE_REQUEST,'confirm':CONFIRM_COST,
+        'max_results':{'type':'integer','minimum':1,'maximum':1000}}, {'previous_request':PHONE_REQUEST})),
+    ('COST_PROFILE_READ',schema(APP_BEARER_TARGET|{'request_id':PHONE_REQUEST,'confirm':CONFIRM_COST})),
     ('RELATIONS_AUTHORIZE', schema({'connection_id': CID}, {'base_only': {'type': 'boolean'}})),
     ('RELATIONS_PAGE', schema({'connection_id': CID, 'direction': {'type': 'string', 'enum': ['following', 'followers']},
                                'max_results': {'type': 'integer', 'minimum': 1, 'maximum': 1000}},
@@ -251,7 +295,7 @@ def descriptors():
         'x.articles.publish': 'Publish a currently authorized X Article by its original successful local draft_attempt_id. Sends at most once for the native Article ID. Save the returned post_id and read it separately.',
         'x.articles.status': 'Read original locally recorded X Article draft and publication. With readback=true, independently GET the known post ID and compare article fields. A missing original post ID or incomplete response never triggers another write.',
         SETUP: 'Put a verified public OAuth 2.0 Client ID and app name into the one-time Jiusera setup handoff from this chat. Draft only; cannot change a binding or start OAuth. Never send secrets.',
-        UI: 'App-only X settings, official OAuth, relationship pages and a user-selected individual unfollow.',
+        UI: 'App-only X settings, official OAuth, local cost controls and consented follower reads.',
     }
     titles = {'x.connections.list':'X accounts · 选择原账号',
               'x.attempt.status':'X original request receipt · 查询原任务',
@@ -329,19 +373,60 @@ class XPlatformRouter:
             if op == 'RELATIONS_PAGE':
                 return x_relations.page(self.x, **a)
             if op == 'RELATIONS_UNFOLLOW':
-                return x_relations.unfollow(self.x, **a)
+                raise WCEError('X_RELATIONS_UNFOLLOW_PAUSED')
             if op in ('PUBLICATION_SPENDING','PUBLICATION_SPENDING_SAVE'):
                 return self.x.publication_spending(a['connection_id'],a['binding_revision'],
                     **({key:a[key] for key in ('enabled','expected_enabled')} if op.endswith('_SAVE') else {}))
+            if op == 'TODAY_LOCAL':
+                from .x_reports import today_operations
+                return today_operations(self.x)
             if op == 'HOME_LOCAL_OVERVIEW':
                 return self.x.home_local_overview()
             if op == 'HOME_LOCAL_POSTS':
-                return self.x.home_local_posts(a['connection_id'],a['binding_revision'],a.get('after_receipt_revision'))
+                return self.x.home_local_posts(a['connection_id'],a['binding_revision'],
+                                               a.get('after_receipt_revision'),a.get('pending_only',False))
             if op.startswith('APP_BEARER_'):
                 return self.x.app_access.panel(op, **a)
             if op == 'BILLING':
                 return self.x.billing(a['connection_id'], a['expected_application'],
                                       **({'binding_revision':a['binding_revision']} if 'binding_revision' in a else {}))
+            if op.startswith('PHONE_'):
+                phone=self.x.phone_bindings
+                if op=='PHONE_APPS':return phone.assigned(**a)
+                if op=='PHONE_APP_SAVE':
+                    return phone.save_route(**{k:v for k,v in a.items() if k!='confirm'})
+                if op=='PHONE_START':return phone.begin(**a)
+                if op=='PHONE_STATUS':return phone.status(a['request_id']) if a else phone.recent()
+                return phone.cancel(a['request_id'])
+            if op.startswith('ACTIVITY_'):
+                from . import x_activity
+                methods={'ACTIVITY_STATUS':x_activity.status,'ACTIVITY_POLL':x_activity.poll,
+                         'ACTIVITY_ENROLL':x_activity.enrollment,'ACTIVITY_CONFIGURE':x_activity.configure}
+                return methods[op](self.x,**{key:value for key,value in a.items() if key!='confirm'})
+            if op=='PAYER_ACTIVATE':
+                return self.x.phone_bindings.activate_payer(**{k:v for k,v in a.items() if k!='confirm'})
+            if op in ('PAYER_DIRECTORY','PAYER_BALANCE_SNAPSHOT','PAYER_REFRESH_SETTINGS','PAYER_BALANCE_REFRESH') or op.startswith('COST_'):
+                from . import x_cost_policy as costs
+                args={k:v for k,v in a.items() if k!='confirm'}
+                if op=='PAYER_DIRECTORY':return costs.billing_directory(self.x,**args)
+                if op=='PAYER_BALANCE_SNAPSHOT':return costs.payer_balance_snapshot(self.x,**args)
+                if op=='PAYER_REFRESH_SETTINGS':return costs.payer_refresh_settings(self.x,**args)
+                if op=='PAYER_BALANCE_REFRESH':return costs.payer_balance_refresh(self.x,**args)
+                if op in ('COST_SETTINGS','COST_SAVE'):return costs.account_policy(self.x,**args)
+                if op=='COST_PROFILE_SNAPSHOT':
+                    row=self.x._connection(args['connection_id'],binding_revision=args['binding_revision'],local=True)
+                    return {'connection_id':args['connection_id'],'profile':row['profile']}
+                if op=='COST_BALANCE_READ':return costs.check_balance(self.x,**args)
+                if op in ('COST_REPORT','COST_REPORT_COLLECT'):
+                    from .x_account_report import account_report
+                    return account_report(self.x,**args,collect=op=='COST_REPORT_COLLECT')
+                if op=='COST_FOLLOWERS_AUTHORIZE':
+                    return self.x.begin(args['connection_id'],follower_grant_revision=args['binding_revision'])
+                if op=='COST_FOLLOWERS_QUOTE':return costs.followers_quote(self.x,**args)
+                if op=='COST_FOLLOWERS_READ':return costs.followers_read(self.x,**args)
+                if op in ('COST_PROFILE_AUTO_ALL','COST_PROFILE_READ_ALL'):
+                    return costs.profiles_all(self.x,**args,mode='AUTO' if op=='COST_PROFILE_AUTO_ALL' else 'MANUAL')
+                return costs.profile_read(self.x,**args,mode='AUTO' if op=='COST_PROFILE_AUTO' else 'MANUAL')
             if op == 'CLAIM_PRODUCTION_ORIGINAL':
                 return self.x.claim_production(a['connection_id'],a['production_id'],a['binding_revision'])
             if op == 'RECOVERY':

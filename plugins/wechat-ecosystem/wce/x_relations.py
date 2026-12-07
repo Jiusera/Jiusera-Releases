@@ -5,7 +5,7 @@ from .contracts import WCEError
 from .own_connection_policy import locked
 from .x_api import XResponseUnknown, identifier, read_problem_codes, READ_UNKNOWN
 
-USER_FIELDS = 'id,name,username,verified,verified_type'
+from .x_spending import OWN_FOLLOWER_FIELDS as USER_FIELDS
 BADGE_TYPES = ('blue', 'business', 'government')
 CONNECTION_STATES = ('blocking', 'follow_request_received', 'follow_request_sent', 'followed_by', 'following', 'muting')
 

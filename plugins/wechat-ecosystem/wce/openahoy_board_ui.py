@@ -1185,6 +1185,11 @@ function OAOpenAhoyBoard({ui,decorate,avatar,manage,reload,openLink,checkService
  ui.onChange(()=>{if(loaded)paint();paintDouyin();});
  paint();
  return {
+   navigationDirectory(directory){
+     const registered=new Map(directory.map(item=>[item.id,item]));
+     return platforms.map(([id,name])=>({id,name:registered.get(id)?.name||name,
+       navigable:Boolean(workspaces[id])&&(registered.has(id)||id===douyin)}));
+   },
    workspaceDirectory(directory){
      return platforms.filter(([id])=>workspaces[id]).flatMap(([id,name])=>{
        const item=directory.find(candidate=>candidate.id===id);
@@ -1204,6 +1209,7 @@ function OAOpenAhoyBoard({ui,decorate,avatar,manage,reload,openLink,checkService
      if(entering){douyinAuthSeen=false;returnedToDouyin();}
    },
    showDouyinSettings,
+   isDouyinOverview:()=>!douyinSelection&&!douyinSettingsOpen,
    hideDouyin(){
      douyinRail.show(false);setDouyinPostTarget(null);douyinVideoDesk.hide();douyinSettingsOpen=false;
      douyinAuthActive=false;clearTimeout(douyinAuthPoll);

@@ -19,7 +19,7 @@ NOTCH_PATH = "M0 0H288Q278 0 278 10V24Q278 38 264 38H24Q10 38 10 24V10Q10 0 0 0Z
 def chrome(icon):
     account_actions = {
         'x': (('x_home', '账号主页', 'person'), ('x_produce', '发帖', 'plus'),
-              ('x_posts', '帖子数据', 'analytics'), ('x_settings', '账号配置', 'gear')),
+              ('x_settings', '账号配置', 'gear')),
         'xiaohongshu': (('xhs_login', '重新登录本号', 'person'),),
         'douyin': (('douyin_identity', '本号设置', 'settings'),),
     }
@@ -61,6 +61,7 @@ def chrome(icon):
  <button id="openAhoyBoardRefresh" class="wb-side-tool" type="button" hidden>刷新连接状态</button>
  <div id="wbWechatTools" role="group" aria-label="公众号工作区" hidden></div>
  <button id="wbSideTool" class="wb-side-tool" type="button" hidden>'''+side_icons+'''</button>
+ <button id="openAhoyPlatformSettings" type="button" class="wb-side-tool" aria-label="平台设置" title="平台设置" aria-haspopup="dialog" aria-controls="openAhoyPlatformDialog" hidden>'''+icon('gear')+'''</button>
 </div>
  <div id="wbCanvasControls" class="wb-context" hidden>
   <button id="wbProject" aria-expanded="false" aria-controls="directorWorkbar" type="button">项目与作品</button>
@@ -79,7 +80,10 @@ def chrome(icon):
   <button data-wb-route="l-unify-home" type="button" aria-label="L-unify" title="L-unify" aria-expanded="false" aria-controls="wbLunifyNavigation">'''+l_unify_symbol()+'''<span>L-unify</span></button>
   </div>
   <div class="wb-openahoy-entry">
-  <button class="wb-openahoy" data-wb-route="openahoy" type="button" aria-label="OpenAhoy" title="OpenAhoy" aria-expanded="false" aria-controls="openAhoyDockNavigation">'''+openahoy_symbol()+'''<span>OpenAhoy</span></button>
+  <button class="wb-openahoy" data-wb-route="openahoy" type="button" aria-label="OpenAhoy" title="OpenAhoy">'''+openahoy_symbol()+'''<span>OpenAhoy</span></button>
+  <div id="openAhoyDockNavigation" class="wb-platform-nav" role="group" aria-label="OpenAhoy 平台">
+   <div class="wb-dock-expansion-items"></div>
+  </div>
   </div>
   <div class="wb-asset-entry">
   <button data-wb-route="jiusera-assets" type="button" aria-label="资产" title="资产" aria-expanded="false" aria-controls="wbAssetNavigation">'''+icon('accounts')+'''<span>资产</span></button>
@@ -106,19 +110,13 @@ def chrome(icon):
   <button id="imw-settings-toggle" type="button" aria-label="工作站设置" title="工作站设置" aria-expanded="false">'''+icon('gear')+'''</button>
   </div>
  </div>
- <div id="openAhoyDockNavigation" class="wb-dock-expansion" role="group" aria-label="OpenAhoy 平台" hidden>
-  <div class="wb-dock-expansion-items">
-  <button id="openAhoyPlatformRefresh" type="button" class="wb-platform-action" aria-label="刷新平台账号" hidden>'''+icon('refresh')+'''</button>
-  <button id="openAhoyPlatformSettings" type="button" class="wb-platform-action" aria-label="平台设置" aria-haspopup="dialog" aria-controls="openAhoyPlatformDialog" hidden>'''+icon('gear')+'''</button>
-  </div>
- </div>
  </nav>
  <span id="wbDockTip" class="wb-dock-tip" aria-hidden="true" hidden></span>
  <span id="wbHomeUpdateStatus" class="jh-screenreader" role="status"></span>
  <span id="openAhoyPlatformStatus" class="jh-screenreader" role="status"></span>
  <dialog id="openAhoyPlatformDialog" aria-labelledby="openAhoyPlatformTitle">
   <h2 id="openAhoyPlatformTitle"></h2>
-  <div id="openAhoyPlatformActions"></div>
+  <div id="openAhoyPlatformActions"><button id="openAhoyPlatformRefresh" type="button">刷新平台账号</button></div>
   <section id="openAhoyNetwork" hidden aria-label="接口连接">
    <label for="openAhoyNetworkMode">接口连接</label>
    <div class="wb-network-choice">
@@ -859,6 +857,11 @@ body.oa-management.oa-native[data-workbench] .wb-dock [data-wb-disclosure][data-
 .wb-dock-expansion-items{
  display:grid;grid-auto-flow:column;grid-auto-columns:var(--wb-group-slot);place-items:center;flex:none
 }
+#openAhoyDockNavigation{--wb-group-slot:var(--wb-dock-slot);display:flex;flex:none}
+body.oa-management.oa-native[data-workbench] .wb-dock .wb-openahoy-entry>.wb-openahoy{
+ inline-size:var(--wb-dock-slot);block-size:var(--wb-dock-edge);padding:0;border-radius:999px
+}
+.wb-openahoy-entry>.wb-openahoy>span:last-child{display:none}
 #openAhoyPlatformStatus{position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip-path:inset(50%)}
 #openAhoyDockNavigation button[hidden]{display:none!important}
 body.oa-management.oa-native[data-workbench] .wb-dock #openAhoyDockNavigation button{
@@ -874,6 +877,9 @@ body.oa-management.oa-native[data-workbench] .wb-dock #openAhoyDockNavigation bu
 #openAhoyDockNavigation button[data-jiu-pressed]::before{
  box-shadow:var(--wb-dock-inset)
 }
+#openAhoyDockNavigation button:disabled{opacity:1;cursor:default}
+#openAhoyDockNavigation button:disabled .oa-platform-mark{filter:grayscale(1);opacity:.5}
+#openAhoyDockNavigation button:disabled::before{opacity:.55;box-shadow:none}
 #openAhoyDockNavigation button[data-platform][aria-pressed=true]::after{
  content:"";position:absolute;inset-inline:0;margin-inline:auto;pointer-events:none;
  inset-block-end:calc((var(--wb-dock-edge) - var(--wb-platform-face-size))/2 + 2px);
@@ -898,7 +904,6 @@ body.oa-management.oa-native[data-workbench] .wb-dock #openAhoyDockNavigation bu
 #openAhoyDockNavigation .oa-platform-logo--dark,
 body[data-color-scheme=dark] #openAhoyDockNavigation .oa-platform-logo--light{display:none}
 body[data-color-scheme=dark] #openAhoyDockNavigation .oa-platform-logo--dark{display:block}
-#openAhoyDockNavigation .wb-platform-action .oa-icon{inline-size:18px;block-size:18px;flex-basis:18px}
 #openAhoyDockNavigation button[data-jiu-pressed] :is(.oa-platform-mark,.oa-icon){translate:0 1px}
 @media(prefers-reduced-motion:no-preference){
  #openAhoyDockNavigation button::before{transition:box-shadow 110ms ease}

@@ -293,7 +293,6 @@ def native_page_body(logo, platform_settings, *, x_home_html="", capability_html
   <div id="wbAudioWorkBody"></div>
  </div>
 </section>'''
-    from .x_relations_ui import HTML as relations_html
     from .wechat_analytics_ui import HTML as analytics_html
     from .wechat_account_home import html as wechat_home
     from .wechat_overview import HTML as wechat_overview_html
@@ -306,7 +305,7 @@ def native_page_body(logo, platform_settings, *, x_home_html="", capability_html
 <button id="xPlatformBack" type="button" aria-label="返回 OpenAhoy" title="返回 OpenAhoy" hidden>'''+icon('arrow')+'''<span>返回 OpenAhoy</span></button>
 <div class="oa-heading"><div id="accountCurrent"><span id="xAccountHeaderAvatar" hidden></span><div><h1 id="pageTitle" data-oa-overflow>选择平台</h1><small id="accountCaption" hidden></small></div></div></div>
 <div class="actions"><div id="accountTools" class="oa-account-tools"><details class="oa-more-settings"><summary aria-label="更多设置" title="更多设置">'''+icon('gear')+'''<span>更多设置</span></summary><div class="oa-more-popover"><button id="accountRules" disabled>编辑本号配置</button><button id="accountCreate" disabled>快速创建配置</button><button id="accountImport" disabled>加载并保存配置</button><div><button id="accountBackend" disabled>打开公众号后台</button></div><p id="wechatBackendHelp" class="help">使用浏览器现有登录，请核对账号。</p><details><summary>账号信息</summary><div id="selectedAccount"></div></details></div></details></div>
-<div class="oa-account-secondary-actions"><button id="xWorkspaceHome" type="button" hidden>返回账号主页</button><button id="capabilityOpenCurrent" type="button" hidden>能力检测</button><button id="xRelationsOpen" type="button" hidden>关系管理</button><button id="xBlueSearchOpen" type="button" hidden>找蓝标账号</button></div><button id="refresh" aria-label="刷新账号" title="刷新账号">'''+icon('refresh')+'''<span>刷新</span></button><button id="showAdd" class="primary" aria-label="绑定账号">'''+icon('plus')+'''<span>绑定账号</span></button></div></header>
+<div class="oa-account-secondary-actions"><button id="xWorkspaceHome" type="button" hidden>返回账号主页</button><button id="capabilityOpenCurrent" type="button" hidden>能力检测</button><button id="xBlueSearchOpen" type="button" hidden>找蓝标账号</button></div><button id="refresh" aria-label="刷新账号" title="刷新账号">'''+icon('refresh')+'''<span>刷新</span></button><button id="showAdd" class="primary" aria-label="绑定账号">'''+icon('plus')+'''<span>绑定账号</span></button></div></header>
 <div id="wechatAccountPicker" hidden>
 <div class="wx-rail-tools">
 <button id="wechatAllAccountsBack" type="button" aria-label="全部公众号" title="全部公众号" aria-controls="wechatAllHome">'''+platform_label('wechat_official_account', '公众号', shared_sources=True)+'''</button>
@@ -328,7 +327,7 @@ def native_page_body(logo, platform_settings, *, x_home_html="", capability_html
 <p id="wechatAccountMissing" class="notice error" role="status" hidden>此公众号连接当前不可用。请选择其他账号，或刷新连接状态。</p>
 <p id="wechatComponentAccessNotice" class="notice" role="status" hidden>已取得公众号授权资料。素材、统计和发表接口待授权服务接通。</p>
 <p id="xAccountMissing" class="notice error" role="status" hidden>此 X 连接当前不可用。请选择其他账号，或刷新连接状态。</p>
-<div id="xAccountEvidence" hidden></div>'''+x_home_html+capability_html+relations_html+'''
+<div id="xAccountEvidence" hidden></div>'''+x_home_html+capability_html+'''
 <p id="notice" class="notice" role="status" aria-live="polite">正在连接管理工具…</p>
 <section id="wechatOfficialAccount" aria-label="公众号资料与权限" hidden>
  <button type="button" id="wechatStatusBack">返回账号</button>

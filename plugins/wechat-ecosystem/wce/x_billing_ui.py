@@ -1,0 +1,802 @@
+"""X binding and billing within the registered OpenAhoy management resource."""
+
+STYLE = '''
+#xPayerDialog:not([open]){display:none}
+#xPayerDialog{width:min(720px,calc(100vw - 28px));max-height:calc(100dvh - 40px);overflow:auto;
+ padding:clamp(14px,3vw,24px);border:1px solid var(--oh-edge,var(--line));border-radius:18px;
+ color:var(--oh-text,var(--ink));background:var(--oh-surface,var(--wb-panel));box-shadow:var(--wb-floating)}
+#xPayerDialog::backdrop{background:#0006}
+#xPayerDialog header,#xPayerDialog footer,.x-payer-entries{display:flex;gap:7px;align-items:center;flex-wrap:wrap}
+#xPayerDialog header h2{margin:0 auto 0 0}
+#xPayerDialog main{display:grid;gap:9px;padding:12px 0}
+#xPayerDialog footer{position:sticky;bottom:0;z-index:2;padding:8px 0 3px;background:var(--oh-surface,var(--wb-panel))}
+#xPayerDialog:has(footer:empty) footer{display:none}
+#xPayerDialog main p{margin:0}
+#xPayerDialog label{display:grid;gap:3px}
+#xPayerDialog input:not([type=checkbox]),#xPayerDialog select{width:100%;min-height:34px}
+#xPayerDialog .x-payer-consent{display:flex;align-items:center;gap:7px}
+#xPayerDialog .x-payer-qr{width:min(230px,75vw);height:auto;margin:4px auto;background:white;padding:9px;border-radius:8px}
+#xPayerDialog .x-payer-block{padding:9px;border-radius:9px;box-shadow:var(--oh-press,var(--wb-inset));display:grid;gap:5px}
+#xPayerDialog .x-payer-account{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px}
+#xPayerDialog .x-payer-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
+#xPayerDialog .x-payer-metrics strong{display:block;font-size:19px;font-variant-numeric:tabular-nums}
+#xPayerDialog .x-payer-policy{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+#xPayerDialog .x-payer-post{white-space:pre-wrap;overflow-wrap:anywhere}
+#xPayerDialog .x-report-chart{min-width:0;display:grid;gap:8px}
+#xPayerDialog .x-report-chart svg{display:block;width:100%;color:var(--wb-active);background:color-mix(in srgb,currentColor 7%,transparent);border-radius:10px}
+#xPayerDialog .x-report-values{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));text-align:center;gap:4px}
+#xPayerDialog .x-report-values span{font-variant-numeric:tabular-nums;overflow-wrap:anywhere;font-size:12px}
+#xPayerDialog .x-rate-table{width:100%;border-collapse:collapse;text-align:left;font-size:13px}
+#xPayerDialog .x-rate-table :is(td,th){padding:6px;border-bottom:1px solid var(--line)}
+#xPayerDialog p,#xPayerDialog small{overflow-wrap:anywhere}
+'''
+
+DIALOG = '''
+<dialog id="xPayerDialog" aria-labelledby="xPayerTitle">
+ <header><h2 id="xPayerTitle"></h2><button id="xPayerClose" type="button" aria-label="关闭">×</button></header>
+ <main id="xPayerContent"></main><footer id="xPayerFooter"></footer>
+ <p id="xPayerStatus" class="help" role="status"></p>
+</dialog>'''
+
+OVERVIEW = '''
+<nav class="x-payer-entries" aria-label="X 授权与账单">
+ <button id="xPayerBind" type="button" aria-label="扫码绑定 X 账号" title="扫码绑定 X 账号">
+  <span aria-hidden="true">＋</span><span>绑定账号</span>
+ </button>
+ <button id="xPayerBilling" type="button">开发者账单</button>
+ <button id="xPayerAllProfiles" type="button">批量更新粉丝总数</button>
+</nav>'''
+
+ACCOUNT = '''
+<button id="xPayerProfile" type="button">本号资料</button>
+<button id="xPayerReport" type="button">七天运营报表</button>
+<button id="xPayerActivity" type="button">账号通知</button>
+<button id="xPayerFollowers" type="button">粉丝名单</button>
+<button id="xPayerRebind" type="button">扫码续绑本号</button>'''
+
+SCRIPT = r'''
+function OAXPayer(call,current,openLink,refresh,balanceChanged,desktopAuthorize){
+ const $=id=>document.getElementById(id),dialog=$('xPayerDialog'),body=$('xPayerContent'),
+       footer=$('xPayerFooter'),state=$('xPayerStatus');
+ const make=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
+ const button=(text,act,cls)=>{const b=make('button',text,cls);b.type='button';b.onclick=e=>{if(e.isTrusted)void act(e);};return b;};
+ const labelled=(label,input)=>{const l=make('label',label);l.append(input);return l;};
+ const selected=()=>{const row=current();return row?.platform_id==='x'&&row.binding_revision?
+   {connection_id:row.connection_id,binding_revision:row.binding_revision}:null;};
+ const id=()=>crypto.randomUUID().replaceAll('-','');
+ const money=n=>typeof n==='number'?new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:3}).format(n):'未知';
+ const stamp=n=>typeof n==='number'?new Date(n*1000).toLocaleString():'未知';
+ const source='本机原回执 · 金额只估算已确认发帖，媒体与读取费用未计入';
+ let revision=0,phase='',timer=0,billingPeriod='CURRENT',monitor='',profilePolicy=null,autoBusy=false,lastBound='';
+ const storageKey='jiusera.x-phone-panel.';
+ const profileScopeKey='jiusera.x-profile-scope.v1';
+ const stored=(key,fallback)=>{try{return JSON.parse(localStorage.getItem(key))??fallback;}catch{return fallback;}};
+ const remember=(key,value)=>{try{localStorage.setItem(key,JSON.stringify(value));}catch{}};
+ const consentWords='同意本次 X 账号资料读取可能计费，费用归下方所选 App。';
+ const errors={X_COST_OPTION_DISABLED:'本号对应费用开关已关闭。',X_PHONE_RELAY_NOT_READY:'官网扫码回调尚未就绪。',X_PHONE_ROUTE_UNAVAILABLE:'App 尚未分配。',
+   X_PAYER_SELECTION_REQUIRED:'请先在开发者账单选择当前开发者账户。',
+   X_PAYER_SELECTION_CHANGED:'当前开发者账户已变化，请重开账单再选择。',
+   X_PAYER_AUTHORIZATION_REQUIRED:'本号还未授权当前开发者账户的 App。请到开发者账单重新关联本号。',
+   X_PAYER_BALANCE_APP_REQUIRED:'请先在开发者账单选择已开启余额读取的 App。',
+   X_PHONE_AUTHORIZATION_IN_PROGRESS:'工作区已有原扫码交易，请回到原账号查看。',X_AUTHORIZATION_ACCOUNT_MISMATCH:'扫码账号与原账号不同，原绑定未覆盖。',
+   X_SELECT_EXISTING_ACCOUNT:'该账号已有连接，请从原账号页发起续绑。',X_REAUTHORIZATION_REQUIRED:'本号授权已过期，请先完成原账号续绑。',
+   X_ACTIVITY_NOT_ENABLED:'官网通知接收暂未开放。',X_FOLLOWER_GRANT_NOT_ENABLED:'本版暂未开放补授权限。',
+   X_ACTIVITY_NOT_ENROLLED:'原 App 的官网签名收件尚未登记。可生成同号接入资料给管理员。',
+   X_ACTIVITY_SITE_UNAVAILABLE:'通知服务暂不可读；保留原订阅和消息。',
+   X_ACTIVITY_RECONCILIATION_REQUIRED:'原请求结果待核。请先核对订阅，再决定是否继续。',
+   X_ACTIVITY_SUBSCRIPTION_CONFLICT:'X 中已有同类订阅，仍由其原服务控制。',
+   X_ACTIVITY_FOLLOW_NOT_AUTHORIZED:'该 App 还没有网站端的关注、取关接入授权。',
+   X_ACTIVITY_DISABLE_REQUIRED:'请先在原账号的「账号通知」停用并核实已创建的订阅。',
+   X_ACTIVITY_CONNECT_FIRST:'请先完成该 App 的通知接入。',
+   X_HTTP_403:'X 拒绝本 App 或当前账号执行这项操作，请核对权限。',
+   X_HTTP_402:'所选 App 的额度不足，原付款 App 保持不变。',
+   X_HTTP_429:'X 限流，按原 App 窗口等待。',
+   X_KEYCHAIN_ACCESS_REQUIRED:'请先解锁本机钥匙串，再重开 Jiusera 核对该 App。',
+   X_READ_PERMISSION_DENIED:'X 未向当前 App 或账号开放此分析。请在原 App 核对资格。',
+   X_READ_AUTHORIZATION_REQUIRED:'原账号授权无法检查；请续绑同一个 App。',
+   X_APP_BEARER_REQUIRED:'请在该号开发者应用设置中保存同一 App 的 Bearer Token。',
+   X_PHONE_USE_DESKTOP_FOR_EXISTING_SCOPE:'本号已有附加权限，请用桌面授权 X 续绑，以保留原权限。',
+   X_RELATIONS_SCOPE_REQUIRED:'本号缺少 X 的 follows.read 授权，无法读取名单。',
+   X_PHONE_RETURN_CONFIRM_UNAVAILABLE:'本机已绑定，手机结果页暂无法确认。',
+   X_READ_QUOTA_EXCEEDED:'X 返回额度不足。本号原 App 保持不变，可由付款方到 X Console 查看。',X_READ_RATE_LIMITED:'X 限流，请等待本号原窗口恢复。'};
+ const message=e=>errors[e?.message]||(/^[A-Z_0-9]{5,80}$/.test(e?.message||'')?e.message:'暂时无法核实');
+ const safe=async(op,args)=>{
+  const answer=await call(op,args);
+  if(answer?.isError||!answer?.structuredContent)throw Error(answer?.structuredContent?.error||'X_PANEL_UNAVAILABLE');
+  return answer.structuredContent;
+ };
+ function show(title,mode,content=[],buttons=[]){
+  clearTimeout(timer);
+  const key=++revision;phase=mode;
+  $('xPayerTitle').textContent=title;state.textContent='';
+  body.replaceChildren(...content);footer.replaceChildren(...buttons);
+  if(!dialog.open)dialog.showModal();
+  return key;
+ }
+ function failure(token,error){if(token===revision&&dialog.open)state.textContent=message(error);}
+ function close(){if(dialog.open)dialog.close();}
+ $('xPayerClose').onclick=close;
+ dialog.addEventListener('close',()=>{revision++;phase='';clearTimeout(timer);});
+ const back=()=>button('返回',close);
+ const same=(left,right)=>left&&right&&left.connection_id===right.connection_id&&left.binding_revision===right.binding_revision;
+
+ async function binding(target,switchApplication=false){
+  const token=show('扫码绑定 X 账号','phone',[make('p','正在读取已分配的应用…')],[back()]);
+  const storage=storageKey+(target?.connection_id||'new');
+  const migration=switchApplication?{switch_application:true}:{};
+  const participants=target?{connection_id:target.connection_id,...migration}:{};
+  let remembered=null;try{remembered=localStorage.getItem(storage);}catch{}
+  try{
+   const prior=await safe('PHONE_STATUS',remembered?{request_id:remembered}:{});
+   if(token!==revision)return;
+   if((prior.expected_connection_id||null)===(target?.connection_id||null)&&['STARTING','AWAITING_AUTHORIZATION','CLAIMING','CHECKING_PROFILE','SESSION_ON_ORIGINAL_PROCESS'].includes(prior.state)){
+    phoneProgress(prior,target,storage);return;
+   }
+  }catch(error){if(token!==revision)return;}
+  try{
+   const assigned=await safe('PHONE_APPS',participants),rows=assigned.apps;
+   if(token!==revision)return;
+   if(assigned.state==='RELAY_NOT_ENABLED'){
+    body.replaceChildren(make('p','官网扫码绑定尚未开通。'+
+      (switchApplication?'可继续查看当前开发者账户账单。':'可使用原桌面授权入口。')));
+    footer.replaceChildren(back(),switchApplication?button('开发者账单',billing):
+      button(target?'重新授权原应用':'打开桌面授权',()=>{close();void desktopAuthorize(target);}));
+    return;
+   }
+   if(!rows?.length){
+    body.replaceChildren(make('p',assigned.state==='PAYER_SELECTION_REQUIRED'?errors.X_PAYER_SELECTION_REQUIRED:
+      target?errors.X_PAYER_AUTHORIZATION_REQUIRED:'请先在开发者账单登记当前开发者账户和 App。'));
+    footer.replaceChildren(back(),button('开发者账单',billing));return;
+   }
+   const select=make('select');for(const row of rows){const opt=make('option',row.name+' · '+row.purpose);opt.value=row.route_id;select.append(opt);}
+   const payer=make('p'),agree=make('input');agree.type='checkbox';
+   const consent=labelled(consentWords,agree);consent.className='x-payer-consent';
+   const choose=()=>rows.find(row=>row.route_id===select.value);
+   const paint=()=>{payer.textContent='应用 '+choose().name+' · 付款方 '+choose().payer;agree.checked=false;start.disabled=true;};
+   const start=button('同意并生成二维码',async()=>{
+    if(!agree.checked||target&&!switchApplication&&!same(target,selected()))return;
+    const request_id=id();
+    try{localStorage.setItem(storage,request_id);}catch{}
+    agree.disabled=select.disabled=start.disabled=true;
+    try{
+     const next=await safe('PHONE_START',{route_id:choose().route_id,request_id,consent:true,...(target||{}),...migration});
+     if(token===revision&&dialog.open)phoneProgress(next,target,storage);
+    }catch(error){failure(token,error);agree.disabled=select.disabled=false;start.disabled=!agree.checked;}
+   },'primary');start.disabled=true;
+   select.onchange=paint;agree.onchange=()=>start.disabled=!agree.checked;
+   body.replaceChildren(labelled('已分配 App',select),payer,make('p',switchApplication?
+     '请用原运营账号重新授权这个 App。历史回执保留；新权限及发帖费用由新授权控制。':
+     '使用手机在 X 官方授权页确认。授权后本机会核验一次本号身份。'),consent);
+   footer.replaceChildren(back(),start);paint();
+  }catch(error){failure(token,error);}
+ }
+ function phoneProgress(value,target,storage){
+  const token=show('扫码绑定 X 账号','phone',[],[back()]);
+  const cancel=button('取消原交易',async()=>{
+   try{const next=await safe('PHONE_CANCEL',{request_id:value.request_id});if(token===revision)paint(next);}
+   catch(error){failure(token,error);}
+  });
+  function paint(next){
+   if(token!==revision||!dialog.open)return;
+   if((next.expected_connection_id||null)!==(target?.connection_id||null))return;
+   clearTimeout(timer);
+   const list=[make('p','应用 '+(next.application||'—')+' · 付款方 '+(next.payer||'—'))];
+   if(next.state==='AWAITING_AUTHORIZATION'&&/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(next.qr_image||'')){
+    const img=make('img',undefined,'x-payer-qr');img.alt='扫描后前往 X 官方授权';img.src=next.qr_image;list.push(img,make('p','用手机扫码后在 X 官方页面确认。'));
+   }
+   if(next.state==='BOUND'){
+    const row=next.receipt?.profile||{};
+    list.push(make('strong','已绑定 @'+(row.username||'—')),make('p','X 用户 ID '+(row.id||'—')));
+    if(lastBound!==value.request_id){lastBound=value.request_id;void refresh();}
+    footer.replaceChildren(back());body.replaceChildren(...list);
+    if(next.error)failure(token,Error(next.error));
+    return;
+   }
+   const live=['STARTING','AWAITING_AUTHORIZATION','CLAIMING','CHECKING_PROFILE','SESSION_ON_ORIGINAL_PROCESS'].includes(next.state);
+   list.push(make('p',({STARTING:'正在准备本次二维码…',AWAITING_AUTHORIZATION:'等待手机确认',CLAIMING:'手机确认已收到，正在核对原交易',
+    CHECKING_PROFILE:'正在完成本次资料核验',SESSION_ON_ORIGINAL_PROCESS:'原扫码事务由另一工作台进程持有，请返回原页。',
+    DENIED:'手机已拒绝授权。',EXPIRED:'本次扫码已过期。',CANCELLED:'原交易已取消。',FAILED:'原交易未完成。'})[next.state]||'等待核实'));
+   body.replaceChildren(...list);
+   footer.replaceChildren(back(),...(live&&next.state!=='SESSION_ON_ORIGINAL_PROCESS'?[cancel]:live?[]:
+     [button('返回授权选择',()=>binding(target))]));
+   if(next.error)failure(token,Error(next.error));
+   if(live)timer=setTimeout(async()=>{
+    if(token!==revision)return;
+    try{paint(await safe('PHONE_STATUS',{request_id:value.request_id}));}
+    catch(error){failure(token,error);}
+   },1000);
+  }
+  paint(value);
+ }
+
+ async function profile(target){
+  if(!target)return;
+  const token=show('本号资料','profile',[],[back()]);
+  function paint(record){
+   if(token!==revision||!same(target,selected()))return;
+   const p=record.profile||{},readAt=stamp(p.read_at);
+   const rows=[['名称',p.name],['账号',p.username?'@'+p.username:null],['X 用户 ID',p.id],['简介',p.description],
+              ['创建时间',p.created_at],['粉丝数',p.followers_count],['关注数',p.following_count],['帖子数',p.post_count]];
+   const cells=rows.map(([name,value])=>make('p',name+' · '+(value??'未知')));
+   if(/^https:\/\/pbs\.twimg\.com\/profile_images\/[A-Za-z0-9_./-]+$/.test(p.profile_image_url||'')){
+    const img=make('img');img.src=p.profile_image_url;img.alt='本号头像';img.width=44;img.height=44;cells.unshift(img);
+   }
+   body.replaceChildren(...cells,make('small','来源 X 本号资料 · 上次核到 '+readAt));
+  }
+  try{paint(await safe('COST_PROFILE_SNAPSHOT',target));}catch(error){failure(token,error);}
+  if(token!==revision)return;
+  footer.replaceChildren(back(),button('粉丝名单',()=>followers(target)),button('手动核对资料',()=>{
+   if(!same(target,selected()))return;
+   promptPaid('核对本号资料','一次读取账号资料和粉丝总数。X 可能对 /users/me 计费，费用归原 App。',async()=>{
+    await safe('COST_PROFILE_READ',{...target,request_id:id(),confirm:true});await refresh();return profile(target);
+   },()=>profile(target));
+  }));
+ }
+ function promptPaid(title,text,act,after,confirmation='确认本次读取'){
+  const key=show(title,'confirm',[make('p',text)],[button('返回',after),
+   button(confirmation,async e=>{
+    e.currentTarget.disabled=true;
+    try{await act();}catch(error){failure(key,error);}
+   },'primary')]);
+ }
+ function authorizeFollowers(target){
+  promptPaid('补授粉丝名单读取权限','在 X 官方为本号和原 App 新增 follows.read。返回时只做一次可能计费的同号身份核验，本次不读取名单。',async()=>{
+   const started=await safe('COST_FOLLOWERS_AUTHORIZE',{...target,confirm:true});
+   const handle=started.authorization_handle;
+   if(!/^x-auth-[0-9a-f]{48}$/.test(handle||'')||!/^https:\/\/x\.com\/i\/oauth2\/authorize\?/.test(started.authorization_url||''))
+    throw Error('X_AUTHORIZATION_RESULT_UNKNOWN');
+   const key=show('等待 X 授权','followers-auth',
+    [make('p','在 X 官方使用原账号完成授权，工作台会核对结果。')],
+    [button('取消本次',async()=>{await safe('CANCEL',{authorization_handle:handle});await followers(target);})]);
+   try{await openLink(started.authorization_url);}
+   catch(error){failure(key,error);}
+   async function poll(){
+    if(key!==revision)return;
+    try{
+     const {authorization}=await safe('READ',{authorization_handle:handle});
+     if(key!==revision)return;
+     if(authorization.state==='BOUND'){
+      await refresh();
+      const account=selected();
+      if(key===revision&&account?.connection_id===target.connection_id)await followers(account);
+     }else if(['AWAITING_AUTHORIZATION','EXCHANGING'].includes(authorization.state))timer=setTimeout(poll,1000);
+     else state.textContent=message(Error(authorization.result?.error||authorization.state));
+    }catch(error){failure(key,error);}
+   }
+   void poll();
+  },()=>followers(target),'同意并前往 X 授权');
+ }
+
+ async function followers(target,previous_request){
+  if(!target||!same(target,selected()))return;
+  const goBack=()=>profile(target);
+  const key=show('粉丝名单','followers',[make('p','正在读取本机设置…')],[button('返回',goBack)]);
+  try{
+   const value=await safe('COST_FOLLOWERS_QUOTE',target);
+   if(key!==revision||!same(target,selected()))return;
+   const description=make('p',value.followers_count==null?'本号已存粉丝数未知。':
+    '本号上次记录 '+value.followers_count+' 人 · '+stamp(value.observed_at));
+   if(!value.enabled||!value.granted){
+    const why=!value.enabled?'粉丝名单默认关闭，可在费用开关中启用。':
+      value.grant_available?'当前 X 授权缺少 follows.read。':'本号未获粉丝名单权限，本版暂未开放补授。';
+    body.replaceChildren(description,make('p',why));
+    if(!value.enabled)footer.append(button('费用开关',()=>policy(target,()=>followers(target))));
+    else if(value.grant_available)footer.append(button('补授权限',()=>authorizeFollowers(target), 'primary'));
+    return;
+   }
+   const limit=make('input');limit.type='number';limit.min='1';limit.max='1000';limit.step='1';limit.required=true;
+   limit.value=value.followers_count!=null&&value.followers_count>0?Math.min(20,value.followers_count):20;
+   const estimate=make('small');
+   const updateEstimate=()=>{const count=limit.valueAsNumber;if(Number.isInteger(count)&&count>=1&&count<=1000)
+    estimate.textContent='最多 '+count+' 人，预计上限 '+money(count*value.unit_estimate_usd)+' · 实际由 X 按返回资源计费。';
+    else estimate.textContent='填写本页最多读取人数（1–1000）。';};
+   limit.addEventListener('input',updateEstimate);updateEstimate();
+   body.replaceChildren(description,labelled('本次最多读取人数',limit),estimate);
+   footer.append(button('确认本次读取',async e=>{
+    if(key!==revision||!same(target,selected())||!limit.reportValidity())return;
+    e.currentTarget.disabled=true;limit.disabled=true;
+    const request_id=id();
+    try{
+     const page=await safe('COST_FOLLOWERS_READ',{...target,request_id,confirm:true,max_results:limit.valueAsNumber,
+      ...(previous_request?{previous_request}:{})});
+     if(key!==revision||!same(target,selected()))return;
+     if(page.state!=='OBSERVED'){state.textContent='本次结果待核，未自动重读。';return;}
+     const users=(page.users||[]).map(user=>make('p',user.name+' · @'+user.username,'x-payer-block'));
+     show('粉丝名单','followers-result',[make('small','X 本次返回 '+page.received_count+' 人 · '+stamp(page.observed_at)+
+      (page.partial?' · 部分结果':'')),...(users.length?users:[make('p','本页未返回粉丝。')])],
+      [button('返回',goBack),...(page.has_next?[button('下一页 · 重新确认',()=>followers(target,request_id))]:[])]);
+    }catch(error){failure(key,error);}
+   },'primary'));
+  }catch(error){failure(key,error);}
+ }
+
+ const notificationLabels={'post.delete':'删帖','oauth.revoke':'OAuth 撤销',
+   'follow.follow':'新关注','follow.unfollow':'取消关注'};
+ async function notificationPanel(target,notice=''){
+  if(!target||!same(target,selected()))return;
+  const key=show('账号通知','activity',[make('p','正在读取本机记录…')],[back()]);
+  try{
+   const record=await safe('ACTIVITY_STATUS',target);
+   if(key!==revision||!same(target,selected()))return;
+   if(record.available===false){
+    body.replaceChildren(make('p','官网通知接收尚未开通。'));
+    if(Object.keys(record.subscriptions).length){
+     body.append(make('p','原订阅记录仍在。'));
+     footer.append(button('停用原订阅',()=>promptPaid('停用原订阅','取消原 App 下本号的原订阅，端点价格待核。',async()=>{
+      await safe('ACTIVITY_CONFIGURE',{...target,action:'DISCONNECT',confirm:true});
+      return notificationPanel(target);
+     },()=>notificationPanel(target),'确认停用')));
+    }
+    return;
+   }
+   const list=make('div',undefined,'x-payer-block');
+   for(const [type,label] of Object.entries(notificationLabels)){
+    const upstream=record.subscriptions[type];
+    const text=type==='oauth.revoke'?(record.enabled?'等待官方事件':'支持后默认接收'):
+      upstream==='ACTIVE'?(type.startsWith('follow.')&&!record.follow?'本机已停收，X 订阅仍待取消':'已订阅'):
+       upstream==='START_UNKNOWN'?'开通结果待核':upstream==='STOP_UNKNOWN'?'关闭结果待核':
+       type==='post.delete'&&!record.enabled?'支持并授权后默认接收':'未订阅';
+    list.append(make('div',label+' · '+text));
+   }
+   const entries=make('div',undefined,'x-payer-block');
+   let painted='';
+   function paintNotices(notices){
+    const marker=JSON.stringify(notices);
+    if(painted===marker)return;
+    painted=marker;
+    entries.replaceChildren(make('strong','本号已收到'));
+    for(const event of [...notices].reverse()){
+     entries.append(make('p',notificationLabels[event.event_type]+' · '+new Date(event.occurred_at).toLocaleString()+
+      (event.source_id?' · 用户 '+event.source_id:event.post_id?' · 帖子 '+event.post_id:'')));
+    }
+    if(!notices.length)entries.append(make('small','当前没有可核对的通知。'));
+   }
+   paintNotices(record.notices);
+   let reading=false;
+   async function inbox(){
+    if(key!==revision||!same(target,selected())||reading)return;
+    clearTimeout(timer);
+    if(!document.hidden){
+     reading=true;
+     try{
+      const result=await safe('ACTIVITY_POLL',target);
+      if(key===revision&&same(target,selected()))paintNotices(result.notices);
+      if(result.has_more&&key===revision){timer=setTimeout(inbox,150);return;}
+     }catch(error){failure(key,error);}
+     finally{reading=false;}
+    }
+    if(key===revision)timer=setTimeout(inbox,10000);
+   }
+   const controls=make('div',undefined,'x-payer-entries');
+   function action(op,title,copy){
+    promptPaid(title,copy,async()=>{
+     await safe('ACTIVITY_CONFIGURE',{...target,action:op,confirm:true});
+     return notificationPanel(target);
+    },()=>notificationPanel(target),'确认此项操作');
+   }
+   controls.append(button('生成接入资料',async()=>{
+    try{
+     const data=await safe('ACTIVITY_ENROLL',{...target,confirm:true});
+     if(key!==revision||!same(target,selected()))return;
+     show('同号通知接入资料','activity-enroll',[
+      make('p','请让此 App 的管理员把这份非秘密资料交给 Jiusera 官网配置人员。'),
+      make('pre',JSON.stringify(data,null,2),'x-payer-post'),
+      make('small','生成及查看资料不请求 X。官网回执就绪后再连接。')
+     ],[button('返回',()=>notificationPanel(target))]);
+    }catch(error){failure(key,error);}
+   }));
+   if(!record.enabled)controls.append(button('连接通知',()=>action('CONNECT','连接原 App 的通知',
+      '经原 App 授权的删帖和撤销事件默认接收。X 事件价格表列为不计费，订阅和核对端点单价待核。')));
+   else {
+    const stillSubscribed=record.subscriptions['follow.follow']||record.subscriptions['follow.unfollow'];
+    const follow=record.follow||stillSubscribed?['FOLLOW_OFF','关闭关注与取关通知','将取消本号已登记的两类通知，保留删帖与撤销通知。']:
+      ['FOLLOW_ON','开启关注与取关通知','X 公布 $0.010／事件。工作台关闭时，订阅仍可能按事件计费。'];
+    controls.append(button(follow[1],()=>action(...follow)));
+   }
+   if(record.enabled||Object.keys(record.subscriptions).length){
+    controls.append(button('停用全部通知',()=>action('DISCONNECT','停用原 App 下本号全部通知',
+     '尝试取消本插件登记的订阅；停收后未核实远端取消前仍显示待处理。')));
+    controls.append(button('核对订阅',()=>action('RECONCILE','核对原 App 订阅','仅查本号在 X 的订阅状态，端点价格待核。')));
+   }
+   if(record.enabled)controls.append(button('检查收到的通知',inbox));
+   body.replaceChildren(make('p','按本号和原 App 隔离 · 新关注和取消关注默认关闭。'),list,controls,entries);
+   if(record.enabled)timer=setTimeout(inbox,100);
+   state.textContent=notice;
+  }catch(error){failure(key,error);}
+ }
+
+ function allProfiles(){
+  promptPaid('批量更新粉丝总数','每个已启用资料读取的绑定账号最多请求一次 /users/me，费用归各自 App。端点价格未单列。',async()=>{
+   const key=revision;
+   const result=await safe('COST_PROFILE_READ_ALL',{request_id:id(),confirm:true});
+   if(dialog.open&&key===revision){
+    const accounts=result.accounts||[],success=accounts.filter(row=>row.state==='OBSERVED').length;
+    show('粉丝总数更新','profile-all',[make('p',accounts.length?'已更新 '+success+' 个账号 · 待核 '+(accounts.length-success)+' 个。':'当前没有开启资料读取的绑定账号。')],
+     [button('完成',close)]);
+   }
+   await refresh();
+  },close);
+ }
+
+
+ const reportNames={posts:'本机已知发帖量',impressions:'曝光',media_views:'媒体观看',engagements:'互动总量',likes:'喜欢',
+   retweets:'转发',quote_tweets:'引用',replies:'回复',bookmarks:'书签',shares:'分享',unlikes:'取消喜欢',follows:'关注',
+   unfollows:'取关',app_install_attempts:'应用安装尝试',app_opens:'打开应用',detail_expands:'展开详情',email_tweet:'邮件分享',
+   hashtag_clicks:'话题点击',permalink_clicks:'固定链接点击',url_clicks:'网址点击',user_profile_clicks:'资料页点击',
+   cta_url_clicks:'视频行动链接点击',cta_watch_clicks:'视频观看按钮点击',play_from_tap:'点击播放',playback25:'播放至 25%',
+   playback50:'播放至 50%',playback75:'播放至 75%',playback_complete:'完整播放',playback_start:'开始播放',
+   video_views:'视频观看',watch_time_ms:'观看时长（毫秒）',impression_count:'累计曝光',like_count:'累计喜欢',
+   repost_count:'累计转发',reply_count:'累计回复',quote_count:'累计引用',bookmark_count:'累计书签',delta:'相邻采样粉丝差值'};
+ async function reportPanel(target,preferred='local'){
+  if(!target||!same(target,selected()))return;
+  const token=show('七天运营报表','report',[make('p','正在读取同号报表…')],[back()]);
+  try{
+   const result=await safe('COST_REPORT',target);
+   if(token!==revision||!same(target,selected()))return;
+   const titles={local:'本机回执 · 按发帖日',post:'X 帖子分析 · 官方逐日',media:'X 视频分析 · 官方逐日',
+    follower_samples:'粉丝 · 本机采样差值'};
+   const captions={local:'只覆盖已知回执和可信本号缓存。互动是本帖累计值，按发帖日归组。0 篇只表示本机窗口未找到。',
+    post:'按 X 的事件日期聚合，仅覆盖本机能证明归属的近期帖子。各日资源覆盖可不同。',
+    media:'仅覆盖同号原回执已核到的视频或 GIF；未知媒体与缺字段留空。',
+    follower_samples:'仅比较相邻 UTC 日期的实际采样。这个变化量没有逐次关注和取关的事件含义。'};
+   const source=make('select'),metric=make('select'),chart=make('div',undefined,'x-report-chart');
+   const states={OFF:'采集关闭',NOT_COLLECTED:'待采集',NO_KNOWN_POSTS:'没有可核对归属的本号帖子',
+    NO_KNOWN_MEDIA:'没有可核对归属的视频或 GIF',RESULT_UNKNOWN:'原查询待核，未自动重读',PARTIAL:'覆盖不全',
+    BINDING_CHANGED_THIS_WINDOW:'本统计窗口已换授权，下一窗口继续采集。'};
+   for(const [name,label] of Object.entries(titles)){
+    const option=make('option',label);option.value=name;source.append(option);
+   }
+   source.value=preferred;
+   function draw(){
+    const name=source.value,data=result.sources[name]||{state:'OFF'},key=metric.value;
+    const points=result.dates.map(date=>{
+     if(name==='follower_samples')return data[date]||null;
+     const day=data.daily?.[date];
+     if(name==='local')return key==='posts'&&day?{value:day.posts}:day?.metrics?.[key]||null;
+     return day?.[key]||null;
+    });
+    const values=points.filter(Boolean).map(point=>point.value);
+    const items=[make('small',captions[name])];
+    if(data.state&&data.state!=='OBSERVED')items.push(make('p',states[data.state]||message(Error(data.state))));
+    if(data.resources!=null)items.push(make('small','本次范围 '+data.resources+' 项'+(data.observed_at?' · '+stamp(data.observed_at):'')));
+    if(data.new_fields_next_window?.length)items.push(make('small','新开启的指标将在下一统计窗口采集，避免对本窗口重复读取。'));
+    if(name==='local'&&data.cached_metrics_observed_at)items.push(make('small','本机缓存核到 '+stamp(data.cached_metrics_observed_at)));
+    if(!values.length){chart.replaceChildren(...items,make('p','这一指标暂无可核数据。'));return;}
+    const ns='http://www.w3.org/2000/svg';
+    const svg=document.createElementNS(ns,'svg');svg.setAttribute('viewBox','0 0 560 132');
+    svg.setAttribute('aria-hidden','true');
+    const max=Math.max(0,...values),min=Math.min(0,...values);
+    const coords=points.map((point,i)=>point&&[28+i*84,108-(point.value-min)/(max-min||1)*83]);
+    let start=null;
+    for(const point of coords){
+     if(point){
+      if(start){
+       const line=document.createElementNS(ns,'line');
+       for(const [k,v] of Object.entries({x1:start[0],y1:start[1],x2:point[0],y2:point[1],stroke:'currentColor','stroke-width':3}))
+        line.setAttribute(k,v);
+       svg.append(line);
+      }
+      const dot=document.createElementNS(ns,'circle');
+      for(const [k,v] of Object.entries({cx:point[0],cy:point[1],r:4,fill:'currentColor'}))dot.setAttribute(k,v);
+      svg.append(dot);
+     }
+     start=point;
+    }
+    const readout=make('div',undefined,'x-report-values');
+    result.dates.forEach((date,i)=>{
+     const point=points[i],cell=make('span',date.slice(5)+' · '+(point?.value??'—'));
+     if(point?.contributors!=null)cell.title='有值资源 '+point.contributors;
+     if(point?.from_at)cell.title=stamp(point.from_at)+' → '+stamp(point.to_at);
+     readout.append(cell);
+    });
+    chart.replaceChildren(...items,svg,readout);
+   }
+   function choose(){
+    const name=source.value,data=result.sources[name],days=Object.values(data?.daily||{});
+    const available=name==='follower_samples'?['delta']:name==='local'?['posts',...new Set(days.flatMap(row=>Object.keys(row.metrics)))]:[...new Set(days.flatMap(Object.keys))];
+    const options=available.map(key=>{const o=make('option',reportNames[key]||key);o.value=key;return o;});
+    metric.replaceChildren(...options);metric.disabled=!available.length;draw();
+   }
+   source.onchange=choose;metric.onchange=draw;choose();
+   body.replaceChildren(make('p',result.dates[0]+' – '+result.dates.at(-1)+'（UTC）'),
+    labelled('数据来源',source),labelled('指标',metric),chart);
+   footer.replaceChildren(back(),button('采集和通知设置',()=>policy(target,()=>reportPanel(target,source.value))));
+  }catch(error){failure(token,error);}
+ }
+
+ const priceRows=[
+  ['普通发帖','$0.015／请求'],['带链接发帖','$0.200／请求'],['发帖前查重、原单原帖核对','Posts Read $0.005／返回资源'],
+  ['上传图片、查媒体处理','端点价格待核'],['查 X Credits 余额','端点价格待核'],
+  ['本号资料、粉丝总数','User Read 通用 $0.010／返回用户；/users/me 端点价格待核'],
+  ['粉丝名单','$0.010／返回关系资源'],['关注与取关通知','$0.010／事件'],
+  ['删帖通知','X 事件价格表列不计费'],['OAuth 撤销通知','X 事件价格表列不计费'],
+  ['帖子、视频分析','端点价格待核'],['本机回执、账单快照','零新增 X 请求']
+ ];
+ function rateTable(){
+  const table=make('table',undefined,'x-rate-table'),head=make('tr');
+  for(const label of ['操作','X 公布价格或核实状态'])head.append(make('th',label));
+  const thead=make('thead'),tbody=make('tbody');thead.append(head);
+  for(const [action,price] of priceRows){
+   const row=make('tr');const title=make('th',action);title.scope='row';row.append(title,make('td',price));tbody.append(row);
+  }
+  table.append(thead,tbody);return table;
+ }
+
+ const policies={
+  legacy_identity:['桌面续绑身份核验','端点价格未单列。首次扫码的独立同意仍按单次处理。'],
+  profile_refresh:['资料与粉丝总数','同一份 /users/me。端点价格未单列。'],
+  report_local:['本机七天运营报表','使用本机原回执与缓存，零新增 X 请求。'],
+  report_exposure:['官方逐日曝光与观看','费用归原 App，分析端点价格待核。'],
+  report_engagement:['官方逐日互动','与曝光共用同一帖子分析请求。端点价格待核。'],
+  report_media:['官方逐日视频分析','只查原回执证明归属的媒体。分析端点价格待核。'],
+  balance_read:['手动查 X Credits 余额','仅用该 App 的受管凭据。无自动心跳，端点价格待核。'],
+  followers_list:['粉丝名单','只允许手动逐页确认。已公布 · $0.010/返回关系资源。'],
+  original_read:['原帖核对','已公布 · 帖子读取通用价。关闭时原单保持待核，发送流程暂停。'],
+  preflight:['发布前查重','已公布 · 帖子读取通用价，按原发帖委托范围。'],
+  media_upload:['媒体传输','尚无明确价 · 官方价目未单列媒体上传。'],
+  media_status:['媒体处理状态','尚无明确价 · 未单列状态查询端点。'],
+  post_text:['普通发帖','已公布 · $0.015/请求。'],
+  post_links:['带链接发帖','已公布 · $0.200/请求。']
+ };
+ async function policy(target,returnTo){
+  const token=show('账号费用控制','limits',[make('p','正在读本机设置…')],[button('返回',returnTo)]);
+  try{
+   const value=await safe('COST_SETTINGS',target);
+   if(token!==revision)return;
+   const fields=make('div',undefined,'x-payer-policy');
+   const rate=make('select');
+   for(const [key,label] of [['OFF','只手动'],['DAILY','每日'],['HOURLY','每小时']]){
+    const option=make('option',label);option.value=key;rate.append(option);
+   }
+   rate.value=value.frequency;rate.disabled=!value.options.profile_refresh;
+   const save=async(change,enabled,extra={})=>{
+    try{
+     await safe('COST_SAVE',{...target,change,enabled,confirm:true,...extra});
+     if(token===revision)await policy(target,returnTo);
+     monitor='';profilePolicy=null;
+    }catch(error){failure(token,error);}
+   };
+   Object.entries(policies).forEach(([key,[label,help]])=>{
+    const field=make('div',undefined,'x-payer-block'),input=make('input');input.type='checkbox';input.checked=value.options[key];
+    input.setAttribute('role','switch');
+    input.onchange=e=>{
+     if(!e.isTrusted)return;
+     input.disabled=true;
+     if(input.checked&&['report_exposure','report_engagement','report_media'].includes(key)){
+      const confirmation=show('开启 '+label,'report-consent',[make('p',help),
+       make('small','每个 UTC 统计窗口仅按原绑定和可证资源采集。可随时关闭。')],
+       [button('取消',()=>policy(target,returnTo)),button('同意此 App 采集',async()=>{
+        try{
+         await safe('COST_SAVE',{...target,change:key,enabled:true,confirm:true});
+         if(confirmation===revision)await policy(target,returnTo);
+         void auto();
+        }catch(error){failure(confirmation,error);}
+       },'primary')]);
+      return;
+     }
+     void save(key,input.checked,key==='profile_refresh'?{frequency:input.checked?rate.value:'OFF'}:{});
+    };
+    const cb=labelled(label,input);cb.className='x-payer-consent';
+    field.append(cb,make('small',help));
+    if(key==='profile_refresh'){
+     const scope=make('select');
+     for(const [value,text] of [['CURRENT','当前账号'],['ALL','所有已开启账号']]){
+      const item=make('option',text);item.value=value;scope.append(item);
+     }
+     scope.value=stored(profileScopeKey,'CURRENT');
+     scope.onchange=e=>{if(e.isTrusted)remember(profileScopeKey,scope.value);};
+     field.append(labelled('自动更新频率',rate),labelled('本工作台自动更新范围',scope));
+    }
+    fields.append(field);
+   });
+   rate.onchange=e=>{if(e.isTrusted)void save('profile_refresh',true,{frequency:rate.value});};
+   body.replaceChildren(make('p',value.route_id?'设置适用于该账号的原 App 和付款归属。':'设置适用于该账号的现有授权 App。'),
+    make('p',value.publication_spending.enabled?'本号原发帖费用总开关已开启。':'本号原发帖费用总开关已关闭。'),
+    fields,button('账号通知与订阅',()=>notificationPanel(target)),
+    make('small','查看本机余额快照零新增请求。User Read 通用价为 $0.010/返回用户，/users/me 未单列。X 的 UTC 日内去重为尽力机制，实际费用以 X Console 为准。'));
+  }catch(error){failure(token,error);}
+ }
+ async function billing(){
+  const token=show('开发者账单','billing',[make('p','正在读本机原回执…')],[
+   button('去 X 充值 ↗',()=>openLink('https://console.x.com/')),
+   button('前往 X Console ↗',()=>openLink('https://console.x.com/'))]);
+  const period=make('select');
+  for(const [value,label] of [['CURRENT','本月'],['PREVIOUS','上月']]){
+   const item=make('option',label);item.value=value;period.append(item);
+  }
+  period.value=billingPeriod;
+  period.onchange=()=>{billingPeriod=period.value;void billing();};
+  try{
+   const data=await safe('PAYER_DIRECTORY',{period:billingPeriod});
+   if(token!==revision)return;
+   const snapshot=await safe('PAYER_BALANCE_SNAPSHOT',{period:billingPeriod});
+   if(token!==revision)return;
+   const developer=make('div',undefined,'x-payer-account');
+   developer.append(make('strong',data.current_payer||'请选择当前开发者账户'),
+    button(data.current_payer?'换绑开发者账户':'选择开发者账户',()=>chooseDeveloper(data)));
+   if(data.current_payer)developer.append(button('登记本账户 App',()=>setup(data.current_payer,true)),
+    button('余额刷新设置',()=>balanceSettings(data.current_payer)));
+   const metrics=make('div',undefined,'x-payer-metrics');
+   for(const [label,value] of [['官方账户余额',snapshot.balance?.total_balance],['账期官方消费',snapshot.official_total],
+     ['本机发帖估算',snapshot.estimate_usd]]){
+    const box=make('div',undefined,'x-payer-block');box.append(make('small',label),make('strong',money(value)));metrics.append(box);
+   }
+   const makeGroup=(group,active)=>{
+    const node=make('section',undefined,'x-payer-block');
+    const title=make('div',undefined,'x-payer-account'),tools=make('div',undefined,'x-payer-entries');
+    if(active)tools.append(button('余额提醒',()=>reminder(group)));
+    if(active&&group.balance_target)tools.append(button('查本 App 余额',()=>promptPaid('查 X Credits 余额',
+     '本次只请求 '+group.name+' 的余额。付款：'+(group.payer||'本 App')+'。端点价格未单列。',async()=>{
+      await safe('COST_BALANCE_READ',{...group.balance_target,request_id:id(),confirm:true});
+      balanceChanged();await billing();
+     },billing)));
+    title.append(make('strong',group.name),tools);
+    node.append(title,make('p','付款方 '+(group.payer||'未知')+' · 业务 '+(group.purpose||'未登记')));
+    if(!group.accounts?.length)node.append(make('small','未绑定运营账号'));
+    for(const row of group.accounts||[]){
+     const id={connection_id:row.connection_id,binding_revision:row.binding_revision};
+     const line=make('div',undefined,'x-payer-account');
+     line.append(make('span',row.handle+' · 已确认 '+row.posts+' 帖 / '+row.media+' 件 · 待核 '+row.unknown+' · 估算 '+money(row.estimate_usd)));
+     if(active&&!row.historical)line.append(button('费用开关',()=>policy(id,billing)));
+     if(!active&&!row.historical&&data.current_payer)line.append(button('重新授权 '+row.handle,()=>binding(id,true)));
+     node.append(line);
+    }
+    return node;
+   };
+   const groups=(data.groups||[]).filter(group=>data.current_payer&&group.payer===data.current_payer).map(group=>makeGroup(group,true));
+   const history=make('details');
+   history.append(make('summary','历史 App 与原账本'),
+    ...(data.groups||[]).filter(group=>!data.current_payer||group.payer!==data.current_payer).map(group=>makeGroup(group,false)));
+   const quick=make('div',undefined,'x-payer-entries');
+   quick.append(button('操作价格 USD',()=>show('X 操作价格 · USD','price-sheet',[
+    make('p','普通发帖 $0.015／请求 · 带链接 $0.200／请求'),
+    make('small','价目归操作所用 App；各 App 与已登记付款方见开发者账单。'),rateTable()],
+    [button('返回账单',billing),button('前往 X Console ↗',()=>openLink('https://console.x.com/'))])));
+   body.replaceChildren(developer,quick,labelled('账期（UTC）',period),metrics,make('p',source+' · '+data.period_utc+' · '+stamp(data.observed_at)),
+    ...groups, ...(history.childElementCount>1?[history]:[]),
+    make('h3','操作价格 · USD'),make('small','实际费用归各号操作所用 App，以 X Console 为准。'),rateTable());
+  }catch(error){failure(token,error);}
+ }
+ function reminder(group){
+  const key='jiusera.x-balance-reminder.'+group.route_id;
+  const input=make('input');input.type='number';input.min='0';input.step='0.01';
+  input.value=stored(key,25);
+  show('余额提醒','balance',[make('p',group.name+' · '+(group.payer||'付款方未知')),
+   labelled('本机提醒线 USD',input),
+   make('p','官方余额未读取，提醒状态待观测。可由付款方在 X Developer Console 配置自动充值。')],
+   [button('返回账单',billing),button('保存提醒线',()=>{
+    if(input.value===''||!input.reportValidity())return;
+    remember(key,input.valueAsNumber);void billing();
+   }),button('在 X 查看自动充值 ↗',()=>openLink('https://console.x.com/'))]);
+ }
+ async function activateDeveloper(payer,expected){
+  await safe('PAYER_ACTIVATE',{payer,confirm:true,...(expected?{expected_payer:expected}:{})});
+  balanceChanged(true);await billing();
+ }
+ async function balanceSettings(payer){
+  const token=show('余额刷新设置','refresh-settings',[],[button('返回账单',billing)]);
+  try{
+   const policy=await safe('PAYER_REFRESH_SETTINGS',{payer});
+   if(token!==revision)return;
+   const enabled=make('input');enabled.type='checkbox';enabled.checked=policy.enabled;
+   const interval=make('input');interval.type='number';interval.min='1';interval.step='1';
+   interval.value=policy.interval_minutes;
+   const select=make('select');
+   const unset=make('option','请选择 App');unset.value='';select.append(unset);
+   for(const row of policy.accounts){
+    const option=make('option',row.app+' · '+row.handle);option.value=row.connection_id;select.append(option);
+   }
+   select.value=policy.connection_id||'';
+   body.replaceChildren(make('strong',payer),labelled('自动刷新（工作台在 X 总览可见时）',enabled),
+    labelled('间隔（分钟）',interval),labelled('余额查询 App',select),
+    make('p','X 未单列余额查询费率。启用自动刷新即同意按这个 App 的归属查询。'),
+    ...(!policy.accounts.length?[make('p','请先为当前开发者账户下的运营号开启余额读取，并配置该 App 的 Bearer Token。')]:[]));
+   footer.replaceChildren(button('返回账单',billing),button('保存刷新设置',async event=>{
+    if(!interval.reportValidity()||!interval.value)return;
+    const control=event.currentTarget;control.disabled=true;
+    try{
+     await safe('PAYER_REFRESH_SETTINGS',{payer,enabled:enabled.checked,interval_minutes:interval.valueAsNumber,
+      ...(select.value?{connection_id:select.value}:{}),confirm:true});
+     balanceChanged();await billing();
+    }catch(error){failure(token,error);control.disabled=false;}
+   },'primary'));
+  }catch(error){failure(token,error);}
+ }
+ async function manualBalance(payer,showDetails){
+  const token=show('立即刷新 X 余额','refresh-confirm',[],[back(),
+   button('余额详情',()=>{close();showDetails();})]);
+  try{
+   const policy=await safe('PAYER_REFRESH_SETTINGS',{payer});
+   if(token!==revision)return;
+   const app=policy.accounts.find(row=>row.connection_id===policy.connection_id);
+   if(!app){
+    body.append(make('p',errors.X_PAYER_BALANCE_APP_REQUIRED));
+    footer.append(button('余额刷新设置',()=>balanceSettings(payer)));return;
+   }
+   body.append(make('p',payer+' · '+app.app),make('p','本次仅查询一次余额。X 未单列该接口费率。'));
+   const request_id=id();
+   footer.append(button('确认刷新',async event=>{
+    const control=event.currentTarget;control.disabled=true;
+    try{
+     const result=await safe('PAYER_BALANCE_REFRESH',{payer,mode:'MANUAL',request_id,confirm:true});
+     balanceChanged();
+     if(result.state==='OBSERVED'){if(token===revision)close();return;}
+     if(token===revision)state.textContent=result.state==='APP_REQUIRED'?errors.X_PAYER_BALANCE_APP_REQUIRED:
+      '本次未取得新余额。保留上次有效金额和采样时间。';
+    }catch(error){failure(token,error);}
+   },'primary'));
+  }catch(error){failure(token,error);}
+ }
+ function chooseDeveloper(data){
+  const select=make('select');
+  for(const payer of data.registered_payers||[]){
+   if(payer===data.current_payer)continue;
+   const opt=make('option',payer);opt.value=payer;select.append(opt);
+  }
+  const hasOptions=select.options.length>0;
+  const save=button('确认设为当前',async e=>{
+   const control=e.currentTarget;control.disabled=true;
+   try{await activateDeveloper(select.value,data.current_payer);}
+   catch(error){failure(token,error);control.disabled=false;}
+  },'primary');
+  const token=show('选择当前开发者账户','payer',[
+   make('p','更换后，使用旧 App 的运营号需重新授权。原回执仍归原 App。'),
+   ...(hasOptions?[labelled('开发者账户',select)]:[])
+  ],[button('返回账单',billing),button('登记新开发者账户',()=>setup(data.current_payer)),...(hasOptions?[save]:[])]);
+ }
+ function setup(expected,addApp=false){
+  const fields=[['payer','付款方'],['purpose','独立业务用例'],['name','App 名称'],['client_id','公开 OAuth Client ID']];
+  const values={};
+  const nodes=fields.map(([key,label])=>{const input=make('input');input.maxLength=key==='client_id'?4096:80;
+   input.autocomplete='off';input.required=true;
+   if(key==='payer'&&addApp){input.value=expected;input.readOnly=true;}
+   values[key]=input;return labelled(label,input);});
+  const token=show(addApp?'登记本账户 App':'登记新开发者账户','payer',[...nodes,make('p','登记现有公开 Native App。手机绑定需另行开通官网回调。同一用例沿用原 App。')],
+   [button('返回账单',billing),button(addApp?'保存 App':'登记并设为当前',async e=>{
+    const data=Object.fromEntries(Object.entries(values).map(([key,input])=>[key,input.value.trim()]));
+    if(Object.values(data).some(x=>!x))return;
+    const save=e.currentTarget;save.disabled=true;
+    try{
+     await safe('PHONE_APP_SAVE',{...data,confirm:true});
+     if(addApp){balanceChanged();await billing();}else await activateDeveloper(data.payer,expected);
+    }
+    catch(error){failure(token,error);save.disabled=false;}
+   },'primary')]);
+ }
+
+ async function auto(){
+  const target=selected(),home=$('xHome'),overview=$('xOverview');
+  const visible=node=>node&&!node.hidden&&node.getClientRects().length>0;
+  if(autoBusy||document.hidden||!(visible(home)||visible(overview)))return;
+  const all=stored(profileScopeKey,'CURRENT')==='ALL';
+  if(!all&&!target)return;
+  const marker=target&&target.connection_id+':'+target.binding_revision;
+  autoBusy=true;
+  try{
+   if(target&&visible(home)){
+    void safe('COST_REPORT_COLLECT',target).catch(()=>{});
+    if(!dialog.open||phase!=='activity')void safe('ACTIVITY_POLL',target).catch(()=>{});
+   }
+   if(all){
+    const result=await safe('COST_PROFILE_AUTO_ALL',{});
+    if(result.accounts?.some(row=>row.state==='OBSERVED'))await refresh();
+   }else{
+    if(monitor!==marker){profilePolicy=await safe('COST_SETTINGS',target);monitor=marker;}
+    if(profilePolicy?.options.profile_refresh&&profilePolicy.frequency!=='OFF'&&!document.hidden&&same(target,selected())){
+     const result=await safe('COST_PROFILE_AUTO',target);
+     if(result.state==='OBSERVED'&&same(target,selected()))await refresh();
+    }
+   }
+  }catch{}finally{autoBusy=false;}
+ }
+ setInterval(auto,60_000);
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)void auto();});
+ const bind=(element,fn)=>$(element).addEventListener('click',event=>{if(event.isTrusted)void fn();});
+ bind('xPayerBind',()=>binding(null));bind('xPayerRebind',()=>{const t=selected();if(t)return binding(t);});
+ bind('xPayerBilling',billing);bind('xPayerProfile',()=>profile(selected()));bind('xPayerFollowers',()=>followers(selected()));
+ bind('xPayerAllProfiles',allProfiles);
+ bind('xPayerReport',()=>reportPanel(selected()));
+ bind('xPayerActivity',()=>notificationPanel(selected()));
+ return {auto,billing,manualBalance};
+}
+'''

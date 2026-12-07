@@ -167,7 +167,7 @@ def _receipt(x, cid, kind, attempt, binding, **options):
 def _safe(row):
     public = {key:row[key] for key in ('attempt_id','state','phase','error','readback_state',
                                     'native_readback','check_after_secs','next_check_at','confirmed_bytes',
-                                    'error_kind','query_error','query_error_kind') if key in row}
+                                    'error_kind','query_error','query_error_kind','payer_route') if key in row}
     if row.get('kind') == 'upload':
         if step := recovery(row):
             public['recovery'] = step
@@ -288,6 +288,15 @@ def _pending_original(x,cid,account,request,new_uploads):
         return result | {'recovery':'CHECK_ORIGINAL_RECEIPT' if unknown & new_uploads else 'MEDIA_ISOLATED'}
 
 
+def authorization_recovery(error, cid):
+    if error not in ('X_REFRESH_RESULT_UNKNOWN', 'X_REAUTHORIZATION_REQUIRED'):
+        return {}
+    return {'authorization_recovery': {
+        'tool': 'x.ui.action', 'operation': 'AUTHORIZE', 'arguments': {'expected_connection_id': cid},
+        'user_action_required': True, 'identity_read_may_cost': True,
+    }}
+
+
 def _finish(x, cid, attempt, binding, prior, known_post_id=None):
     if prior['state']=='REJECTED':
         return {'state':'PLATFORM_REJECTED','stage':'post','post':_safe(prior)}
@@ -297,7 +306,7 @@ def _finish(x, cid, attempt, binding, prior, known_post_id=None):
         previous = _safe(prior)
         previous.pop('url', None)
         state = 'RESULT_UNKNOWN' if prior['state']=='RESULT_UNKNOWN' else 'READBACK_UNCONFIRMED'
-        return {'state':state,'stage':'readback','previous_post':previous,'error':error.code}
+        return {'state':state,'stage':'readback','previous_post':previous,'error':error.code} | authorization_recovery(error.code,cid)
     current = _safe(observed)
     if current.get('url') and current.get('readback_state') == 'MATCHED':
         return {'state':'MATCHED','stage':'readback','post':current,'url':current['url']}
@@ -418,6 +427,9 @@ def _run(x, schedules, cid, request, action, text, media, binding_revision, *,
         if prior_submission=='UNKNOWN':
             return result|{'state':'ORIGINAL_SUBMISSION_UNCONFIRMED','stage':'post'}
         x_spending.require_enabled(x,account)
+        from .x_cost_policy import post_choice, require_cost
+        require_cost(x,account,post_choice(text))
+        require_cost(x,account,'original_read')
         if legacy:
             if intent is None and prior_submission!='NOT_SUBMITTED':
                 return result|{'state':'ORIGINAL_SUBMISSION_UNCONFIRMED','stage':'post'}
@@ -511,7 +523,7 @@ def _run(x, schedules, cid, request, action, text, media, binding_revision, *,
                                  expected_sha256=digests[key])
             except WCEError as error:
                 return result|{'state':'MEDIA_UNCONFIRMED' if row else 'NOT_SUBMITTED','stage':'media',
-                               'error':error.code,'upload_attempt_id':key}
+                               'error':error.code,'upload_attempt_id':key} | authorization_recovery(error.code,cid)
             require(row.get('input', {}).get('sha256')==digests[key],'X_ATTEMPT_CONFLICT')
             result['uploads'].append(_safe(row))
             if row['state']!='SUCCEEDED':
@@ -521,7 +533,7 @@ def _run(x, schedules, cid, request, action, text, media, binding_revision, *,
             row=x.create(cid,post_attempt,text,upload_attempt_ids=selected or None,binding_revision=binding,
                          made_with_ai=made_with_ai,production_post=True)
         except WCEError as error:
-            return result|{'state':'NOT_SUBMITTED','stage':'post','error':error.code}
+            return result|{'state':'NOT_SUBMITTED','stage':'post','error':error.code} | authorization_recovery(error.code,cid)
         if row['state']=='RESULT_UNKNOWN':
             return result|{'state':'RESULT_UNKNOWN','stage':'post','post':_safe(row)}
         return result|_finish(x,cid,post_attempt,binding,row)
@@ -563,6 +575,12 @@ def _start(x, schedules, cid, text, media, binding_revision, topic_guard=None):
                 isolated.append(previous)
         if _receipt(x,cid,'post',request+'-post',binding)['state']=='NOT_FOUND':
             x_spending.require_enabled(x,account)
+            from .x_cost_policy import post_choice, require_cost
+            require_cost(x,account,post_choice(text))
+            require_cost(x,account,'original_read')
+            if (saved or {}).get('production_id')!=request:
+                if new_uploads:require_cost(x,account,'media_upload')
+                if topic_guard:require_cost(x,account,'preflight')
         # Keep prior unknown media originals addressable after admitting a
         # distinct draft. Unknown post submissions never release the slot.
         atomic_write(current,{'production_id':request,'isolated_media':isolated},maximum=None)
@@ -597,4 +615,6 @@ def execute(x, schedules, connection_id, action, production_id=None, text=None, 
         identity = {'production_id':production_id} if production_id else {}
         if post_attempt_id:
             identity['post_attempt_id'] = post_attempt_id
-        return {'state':'LOCAL_BLOCKED','connection_id':connection_id,'error':error.code}|identity
+        recovery = authorization_recovery(error.code,connection_id)
+        return {'state':'LOCAL_BLOCKED','connection_id':connection_id,'error':error.code}|identity|recovery|(
+            {'stage':'authorization'} if recovery else {})

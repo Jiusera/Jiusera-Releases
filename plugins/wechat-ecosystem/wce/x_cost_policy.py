@@ -1,0 +1,419 @@
+"""Explicit local X cost choices, scoped to a connection and its credential App."""
+
+from datetime import datetime, timezone
+from hashlib import sha256
+import math
+import re
+from secrets import token_hex
+
+from .contracts import Secret, WCEError
+from .own_connection_policy import atomic_write, locked, read_optional
+from .x_api import identifier
+from .x_discovery import require
+from . import x_spending
+
+PUBLISHED_PRICES = {'post_text':0.015,'post_links':0.200,'original_read':0.005,'preflight':0.005,'followers_list':0.010}
+CHOICES = {'legacy_identity':True,'profile_refresh':False,'original_read':True,
+           'preflight':True,'media_upload':True,'media_status':True,'post_text':True,'post_links':True,
+           'balance_read':False,'followers_list':False,'report_local':False,
+           'report_exposure':False,'report_engagement':False,'report_media':False}
+ADDED_CHOICES={'balance_read','followers_list','report_local','report_exposure','report_engagement','report_media'}
+FREQUENCIES={'HOURLY':3600,'DAILY':86400}
+DOTTED_HOST=re.compile(r'(?:https?://|www\.|(?<![\w@])[\w-]+\.[\w-]{2,})',re.I)
+
+
+def post_choice(text):
+    return 'post_links' if DOTTED_HOST.search(text) else 'post_text'
+
+
+def _file(platform,c,prefix):
+    return platform.root/(prefix+c['credential_scope']+'.json')
+
+
+def settings(platform,c):
+    row=read_optional(_file(platform,c,'pay-policy-'))
+    if row is None:return {'options':CHOICES.copy(),'frequency':'OFF'}
+    require(type(row) is dict and set(row)=={'options','frequency'} and type(row['options']) is dict
+            and (set(CHOICES)-ADDED_CHOICES)<=set(row['options'])<=(set(CHOICES)|{'recent_posts','follow_notifications'}) and all(type(v) is bool for v in row['options'].values())
+            and row['frequency'] in {'OFF',*FREQUENCIES},'X_COST_POLICY_INVALID')
+    return row|{'options':{key:row['options'].get(key,value) for key,value in CHOICES.items()}}
+
+
+def require_cost(platform,c,choice):
+    require(settings(platform,c)['options'][choice],'X_COST_OPTION_DISABLED')
+    # This explicit same-App identity check recovers an original credential;
+    # it must still work after the selected payer changes.
+    if choice != 'legacy_identity':
+        platform.phone_bindings.require_current_app(c)
+
+
+def account_policy(platform,connection_id,binding_revision,change=None,enabled=None,frequency=None):
+    with locked(platform.root/'connection.lock'):
+        c=platform._connection(connection_id,binding_revision=binding_revision,local=True)
+        current=settings(platform,c)
+        if change is not None:
+            require(change in CHOICES and type(enabled) is bool,'X_COST_POLICY_INVALID')
+            if frequency is not None:
+                require(change=='profile_refresh' and frequency in {'OFF',*FREQUENCIES},'X_COST_POLICY_INVALID')
+                if not enabled:frequency='OFF'
+            current['options'][change]=enabled
+            if change=='profile_refresh':
+                current['frequency']=(frequency or current['frequency']) if enabled else 'OFF'
+            atomic_write(_file(platform,c,'pay-policy-'),current)
+        return {'connection_id':connection_id,'binding_revision':binding_revision,
+                'route_id':c.get('payer_route'),
+                'publication_spending':platform._spending_view(c),**current}
+
+
+def _authorized_access(platform,c,permissions=('users.read','tweet.read')):
+    from .x_platform import _stored_tokens
+    require(c['state']=='BOUND' and c['expires_at']>platform.clock()+30,'X_REAUTHORIZATION_REQUIRED')
+    require(set(permissions)<=set(c['scope']),'X_READ_PERMISSION_DENIED')
+    platform.phone_bindings.require_current_app(c)
+    saved=platform.keychain.load(c['credential_scope'])
+    require(saved is not None,'X_REAUTHORIZATION_REQUIRED')
+    return Secret(_stored_tokens(saved)['access_token'])
+
+
+def _receipt_path(platform,c,kind,request):
+    require(type(request) is str and re.fullmatch('[a-f0-9]{32}',request),'X_COST_REQUEST_INVALID')
+    digest=sha256((c['credential_scope']+':'+kind+':'+request).encode()).hexdigest()
+    return platform.root/('approved-read-'+digest+'.json')
+
+
+def profile_read(platform,connection_id,binding_revision,mode,request_id=None):
+    snapshot=platform._load()
+    c=platform._connection(connection_id,snapshot,binding_revision=binding_revision,local=True)
+    require_cost(platform,c,'profile_refresh')
+    lock=_file(platform,c,'profile-stats-').with_suffix('.lock')
+    with locked(lock):
+        snapshot=platform._load()
+        account=platform._connection(connection_id,snapshot,binding_revision=binding_revision,local=True)
+        require(account['credential_scope']==c['credential_scope'],'X_BINDING_CHANGED')
+        policy=settings(platform,account)
+        require(policy['options']['profile_refresh'],'X_COST_OPTION_DISABLED')
+        last=_file(platform,c,'profile-stats-')
+        history=read_optional(last) or {}
+        if mode=='AUTO':
+            delay=FREQUENCIES.get(policy['frequency'])
+            if delay is None or platform.clock()<history.get('sent_at',c['profile'].get('read_at',0))+delay:
+                return {'state':'NOT_DUE'}
+            request_id=sha256((str(history.get('sent_at',0))+':'+str(delay)).encode()).hexdigest()[:32]
+        path=_receipt_path(platform,c,'profile',request_id)
+        old=read_optional(path)
+        if old is not None:
+            require(old['binding_revision']==binding_revision,'X_COST_REQUEST_INVALID')
+            return old
+        token=_authorized_access(platform,account)
+        at=platform.clock()
+        pending={'state':'RESULT_UNKNOWN','connection_id':connection_id,'binding_revision':binding_revision,'sent_at':at}
+        atomic_write(path,pending)
+        samples=history.get('samples',[])
+        atomic_write(last,{'sent_at':at,'samples':samples})
+        with x_spending.request(platform.api,'own_profile_refresh'):
+            profile=platform.api.profile(token,phone=True)
+        require(profile['id']==account['profile']['id'],'X_ORIGINAL_ACCOUNT_MISMATCH')
+        with locked(platform.root/'connection.lock'):
+            value=platform._load()
+            current=platform._connection(connection_id,value,binding_revision=binding_revision,local=True)
+            require(current['credential_scope']==c['credential_scope'],'X_BINDING_CHANGED')
+            current['profile']=profile|{'read_at':at}
+            platform._save(value)
+        if 'followers_count' in profile:
+            from .x_account_report import add_follower_sample
+            atomic_write(last,{'sent_at':at,'samples':add_follower_sample(samples,at,profile['followers_count'])})
+        result=pending|{'state':'OBSERVED','profile':current['profile'],'observed_at':at}
+        atomic_write(path,result)
+        return result
+
+
+def profiles_all(platform,mode,request_id=None):
+    results=[]
+    for cid,connection in platform._load()['connections'].items():
+        if connection['state']!='BOUND':
+            continue
+        revision=platform._binding_revision(connection)
+        try:
+            policy=settings(platform,connection)
+            if not policy['options']['profile_refresh']:
+                continue
+            result=profile_read(platform,cid,revision,mode,request_id)
+        except WCEError as error:
+            results.append({'connection_id':cid,'state':str(error)})
+        else:
+            results.append({'connection_id':cid,'state':result['state']})
+    return {'accounts':results}
+
+
+def followers_quote(platform,connection_id,binding_revision):
+    c=platform._connection(connection_id,binding_revision=binding_revision,local=True)
+    p=c['profile']
+    return {'enabled':settings(platform,c)['options']['followers_list'],
+            'granted':'follows.read' in c['scope'],
+            'grant_available':platform.follower_scope_write_available,
+            'followers_count':p.get('followers_count'),
+            'observed_at':p.get('read_at'),'unit_estimate_usd':PUBLISHED_PRICES['followers_list']}
+
+
+def followers_read(platform,connection_id,binding_revision,request_id,max_results,previous_request=None):
+    from .x_relations import _page_result
+    c=platform._connection(connection_id,binding_revision=binding_revision,local=True)
+    require_cost(platform,c,'followers_list')
+    require('follows.read' in c['scope'],'X_RELATIONS_SCOPE_REQUIRED')
+    require(type(max_results) is int and 1<=max_results<=1000,'X_RELATIONS_REQUEST_INVALID')
+    path=_receipt_path(platform,c,'followers',request_id)
+    with locked(path.with_suffix('.lock')):
+        c=platform._connection(connection_id,binding_revision=binding_revision,local=True)
+        require_cost(platform,c,'followers_list')
+        stamp={'binding_revision':binding_revision,'previous_request':previous_request,'max_results':max_results}
+        old=read_optional(path)
+        if old is not None:
+            require(all(old.get(key)==value for key,value in stamp.items()),'X_COST_REQUEST_INVALID')
+            return {key:value for key,value in old.items() if key!='next_cursor'}
+        cursor=None
+        if previous_request is not None:
+            prior=read_optional(_receipt_path(platform,c,'followers',previous_request))
+            require(prior and prior.get('next_cursor') and prior.get('binding_revision')==binding_revision,
+                    'X_OWN_FOLLOWER_CURSOR_UNAVAILABLE')
+            cursor=prior['next_cursor']
+        token=_authorized_access(platform,c,('users.read','tweet.read','follows.read'))
+        owner=identifier(c['profile']['id'])
+        pending=stamp|{'state':'RESULT_UNKNOWN','sent_at':platform.clock()}
+        atomic_write(path,pending)
+        with x_spending.request(platform.api,'own_followers',(owner,max_results,cursor)):
+            response=platform.api.own_followers(token,owner,max_results,cursor)
+        page=_page_result(response,max_results,cursor)
+        platform._connection(connection_id,binding_revision=binding_revision,local=True)
+        next_cursor=page.pop('next_token')
+        result=pending|page|{'state':'OBSERVED','has_next':next_cursor is not None,'observed_at':platform.clock()}
+        atomic_write(path,result|{'next_cursor':next_cursor})
+        return result
+
+
+def check_balance(platform,connection_id,binding_revision,request_id):
+    from .x_app_access import AppAccess
+    account=platform._connection(connection_id,binding_revision=binding_revision,local=True)
+    require_cost(platform,account,'balance_read')
+    scope=AppAccess.scope(account)
+    cache=platform.root/('app-balance-'+scope+'.json')
+    receipt=_receipt_path(platform,{'credential_scope':scope},'balance',request_id)
+    with locked(cache.with_suffix('.lock')):
+        account=platform._connection(connection_id,binding_revision=binding_revision,local=True)
+        require_cost(platform,account,'balance_read')
+        old=read_optional(receipt)
+        if old is not None:
+            return old
+        token=platform.app_access.token(account)
+        pending={'state':'RESULT_UNKNOWN','sent_at':platform.clock()}
+        atomic_write(receipt,pending)
+        with x_spending.request(platform.api,'app_balance'):
+            value=platform.api.credits(token)
+        platform._connection(connection_id,binding_revision=binding_revision,local=True)
+        result={'state':'OBSERVED','observed_at':platform.clock(),**value}
+        atomic_write(cache,result)
+        atomic_write(receipt,result)
+        return result
+
+
+def _balance_sample(platform, app):
+    from .x_app_access import AppAccess
+
+    path=platform.root/('app-balance-'+AppAccess.scope(app)+'.json')
+    try:
+        cached=read_optional(path)
+    except (WCEError,OSError):
+        return None
+    if type(cached) is not dict or cached.get('state')!='OBSERVED':
+        return None
+    stamp=cached.get('observed_at')
+    total=cached.get('total_balance')
+    if (type(stamp) not in (int,float) or not 0<stamp<=8640000000000
+            or type(total) not in (int,float) or not total>=0
+            or type(total) is float and not math.isfinite(total)):
+        return None
+    result={'total_balance':total,'observed_at':stamp}
+    for field in ('prepaid_balance','free_balance'):
+        amount=cached.get(field)
+        if (type(amount) in (int,float) and (type(amount) is int or math.isfinite(amount))
+                and (field=='prepaid_balance' or amount>=0)):
+            result[field]=amount
+    grants=cached.get('free_grants')
+    if type(grants) is list:
+        result['free_grants']=[{'amount':grant['amount'],'expires_at':grant.get('expires_at')}
+            for grant in grants if type(grant) is dict and type(grant.get('amount')) in (int,float)
+            and grant['amount']>=0 and (type(grant['amount']) is int or math.isfinite(grant['amount']))
+            and type(grant.get('expires_at')) in (str,type(None))]
+    return result
+
+
+def _payer_balance(platform, routes, payer):
+    samples=[sample for app in routes.values() if app['payer']==payer
+             if (sample:=_balance_sample(platform,app)) is not None]
+    newest=max(samples,key=lambda sample:sample['observed_at'],default=None)
+    if newest is not None and any(sample!=newest and sample['observed_at']==newest['observed_at'] for sample in samples):
+        return None
+    return newest
+
+
+def _refresh_path(platform,payer):
+    from .x_platform import fingerprint
+    return platform.root/('payer-balance-refresh-'+fingerprint(['x-payer-refresh',payer])+'.json')
+
+
+def _refresh_state(platform,payer):
+    return read_optional(_refresh_path(platform,payer)) or {'enabled':False,'interval_minutes':15}
+
+
+def _refresh_view(platform,payer,sample):
+    state=_refresh_state(platform,payer)
+    return state|{'next_due_at':max(
+        max(state.get('last_attempt',0),(sample or {}).get('observed_at',0))+state['interval_minutes']*60,
+        state.get('retry_at',0))}
+
+
+def _refresh_accounts(platform,routes,payer):
+    clients={row['client_id']:row for row in routes.values() if row['payer']==payer}
+    accounts=platform._load()['connections'].values()
+    return [{'connection_id':account['connection_id'],'binding_revision':platform._binding_revision(account),
+             'app':clients[account['client_id']]['name'],'handle':'@'+account['profile']['username']}
+            for account in accounts if account['state'] in ('BOUND','REFRESHING') and account.get('client_id') in clients
+            and settings(platform,account)['options']['balance_read']]
+
+
+def payer_refresh_settings(platform,payer,*,enabled=None,interval_minutes=None,connection_id=None):
+    routes=platform.phone_bindings.routes()
+    require(platform.phone_bindings.current_payer(routes)==payer,'X_PAYER_SELECTION_CHANGED')
+    path=_refresh_path(platform,payer)
+    if enabled is not None:
+        require(type(interval_minutes) is int and interval_minutes>0,'X_PAYER_INTERVAL_INVALID')
+        with locked(path.with_suffix('.lock')):
+            require(platform.phone_bindings.current_payer(platform.phone_bindings.routes())==payer,'X_PAYER_SELECTION_CHANGED')
+            options=_refresh_accounts(platform,routes,payer)
+            account=next((option for option in options if option['connection_id']==connection_id),None)
+            require(account is not None or not enabled and connection_id is None,'X_PAYER_BALANCE_APP_REQUIRED')
+            state=_refresh_state(platform,payer)|{'enabled':enabled,'interval_minutes':interval_minutes,
+                                                  'connection_id':connection_id}
+            atomic_write(path,state)
+    return {'payer':payer,'accounts':_refresh_accounts(platform,routes,payer),
+            **_refresh_view(platform,payer,_payer_balance(platform,routes,payer))}
+
+
+def payer_balance_refresh(platform,payer,mode,request_id=None):
+    path=_refresh_path(platform,payer)
+    with locked(path.with_suffix('.lock')):
+        routes=platform.phone_bindings.routes()
+        require(platform.phone_bindings.current_payer(routes)==payer,'X_PAYER_SELECTION_CHANGED')
+        sample=_payer_balance(platform,routes,payer)
+        state=_refresh_view(platform,payer,sample)
+        now=platform.clock()
+        if mode=='AUTO' and not state['enabled']:
+            return {'state':'DISABLED'}
+        if request_id and state.get('last_request')==request_id:
+            return {'state':state.get('last_result','RESULT_UNKNOWN'),'next_due_at':state['next_due_at']}
+        if now<state.get('retry_at',0) or mode=='AUTO' and now<state['next_due_at']:
+            return {'state':'WAITING','next_due_at':state['next_due_at']}
+        options=_refresh_accounts(platform,routes,payer)
+        connection=state.get('connection_id')
+        target=next((option for option in options if option['connection_id']==connection),None)
+        if target is None:
+            return {'state':'APP_REQUIRED'}
+        request=request_id or token_hex(16)
+        state.pop('next_due_at')
+        state.update(last_request=request,last_attempt=now,last_result='RESULT_UNKNOWN',retry_at=0)
+        atomic_write(path,state)
+        try:
+            result=check_balance(platform,target['connection_id'],target['binding_revision'],request)
+            state['last_result']=result['state']
+        except WCEError as error:
+            state['last_result']='RATE_LIMITED' if error.code=='X_HTTP_429' else 'FAILED'
+            state['retry_at']=getattr(error,'retry_at',0) or 0
+        atomic_write(path,state)
+        return {'state':state['last_result'],'next_due_at':_refresh_view(platform,payer,sample)['next_due_at']}
+
+
+def payer_balance_snapshot(platform, period=None):
+    """Project only the selected payer's local balance and original ledger."""
+    routes=platform.phone_bindings.routes()
+    payer=platform.phone_bindings.current_payer(routes)
+    history={'source':'UNAVAILABLE','as_of':datetime.fromtimestamp(platform.clock(),timezone.utc).date().isoformat()}
+    if payer is None:
+        return {'currency':'USD','state':'SELECT_REQUIRED' if routes else 'NOT_CONFIGURED','payer':None,
+                'balance':None,'official_total':None,'estimate_usd':None,'history':history}
+    newest=_payer_balance(platform,routes,payer)
+    refresh=_refresh_view(platform,payer,newest)
+    if period is None:
+        return {'currency':'USD','state':'CURRENT','payer':payer,'balance':newest,
+                'official_today':None,'official_total':None,'refresh':refresh,'history':history}
+    ledger=billing_directory(platform,period,payer=payer,include_app_balances=False)
+    confirmed=[row['estimate_usd'] for group in ledger['groups'] for row in group['accounts'] if row['posts']]
+    return {'currency':'USD','state':'CURRENT','payer':payer,'balance':newest,
+            'period_utc':ledger['period_utc'],'official_today':None,'official_total':ledger['official_total'],
+            'refresh':refresh,'history':history,
+            'estimate_usd':round(sum(confirmed),3) if confirmed else None}
+
+
+def billing_directory(platform,period,*,payer=None,include_app_balances=True):
+    from .x_platform import fingerprint
+    state=platform._load()
+    now=datetime.fromtimestamp(platform.clock(),timezone.utc)
+    month=now.month if period=='CURRENT' else (now.month-2)%12+1
+    year=now.year-(period=='PREVIOUS' and now.month==1)
+    groups={}
+    ownership={}
+    registered=platform.phone_bindings.routes()
+    current=platform.phone_bindings.current_payer(registered)
+    def register(connection_id,active,historical):
+        client=active.get('client_id',state['client_id'])
+        key=active.get('payer_route') or fingerprint(['x-phone-app',client])
+        configured=registered.get(key)
+        if payer is not None and (configured or {}).get('payer')!=payer:
+            return
+        group=groups.setdefault(key,{'route_id':key,'name':configured['name'] if configured else active.get('application_name') or '既有共享 App',
+                                    'payer':configured['payer'] if configured else None,
+                                    'purpose':configured['purpose'] if configured else None,'accounts':[]})
+        row={'connection_id':connection_id,'binding_revision':platform._binding_revision(active),
+             'handle':'@'+active['profile']['username'],'posts':0,'media':0,'estimate_usd':0.0,'unknown':0,
+             'historical':historical}
+        if not historical and 'client_id' in active and include_app_balances:
+            from .x_app_access import AppAccess
+            group['balance']=read_optional(platform.root/('app-balance-'+AppAccess.scope(active)+'.json'))
+            if (not registered or configured and configured['payer']==current) and settings(platform,active)['options']['balance_read']:
+                group.setdefault('balance_target',{'connection_id':connection_id,'binding_revision':row['binding_revision']})
+        group['accounts'].append(row)
+        ownership[active['credential_scope']]=row
+
+    for connection_id,active in state['connections'].items():
+        register(connection_id,active,active['state']=='DISCONNECTED')
+        for prior in state.get('retired',{}).get(connection_id,{}).values():
+            register(connection_id,prior,True)
+    for key,configured in registered.items():
+        if payer is not None and configured['payer']!=payer:
+            continue
+        groups.setdefault(key,platform.phone_bindings.route_view(key,configured)|{'accounts':[]})
+    if ownership:
+        from .own_account_metadata import read_metadata
+        for path in platform.root.iterdir():
+            if not re.fullmatch(r'[a-f0-9]{64}\.json',path.name):continue
+            receipt=read_metadata(path)
+            if type(receipt) is not dict or receipt.get('kind') not in {'post','upload'}:continue
+            row=ownership.get(receipt.get('application_scope'))
+            if not row or receipt.get('connection_id')!=row['connection_id']:continue
+            if platform._attempt_path(row['connection_id'],receipt['kind'],receipt.get('attempt_id'))!=path:continue
+            stamp=receipt.get('created_at')
+            if type(stamp) not in (float,int):continue
+            try: moment=datetime.fromtimestamp(stamp,timezone.utc)
+            except (ValueError,OverflowError,OSError):continue
+            if (moment.year,moment.month)!=(year,month):continue
+            if receipt.get('state')=='RESULT_UNKNOWN':
+                row['unknown']+=1
+            if receipt.get('state')!='SUCCEEDED':continue
+            if receipt['kind']=='upload':row['media']+=1
+            else:
+                text=(receipt.get('input') or {}).get('text')
+                if type(text) is not str:continue
+                row['posts']+=1
+                row['estimate_usd']=round(row['estimate_usd']+PUBLISHED_PRICES[post_choice(text)],3)
+    return {'period_utc':f'{year:04d}-{month:02d}','observed_at':platform.clock(),
+            'official_balance':None,'official_total':None,'current_payer':current,
+            'registered_payers':list(dict.fromkeys(row['payer'] for row in registered.values())),
+            'groups':list(groups.values())}

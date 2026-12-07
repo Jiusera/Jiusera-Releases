@@ -144,10 +144,11 @@ html:not([data-jiu-card-pointer]) .oa-wechat-account-actions summary:focus-visib
  background:color-mix(in srgb,var(--wb-active) 25%,var(--oh-surface));
  color:var(--ink);font-size:15px;font-weight:700;line-height:1;overflow:hidden
 }
-.oa-wechat-account-facts{display:flex;align-items:baseline;flex-wrap:wrap;gap:1px 6px;min-width:0}
-.oa-wechat-account-card .oa-account-audience{font-size:12px;font-weight:630;font-variant-numeric:tabular-nums;
+:is(.oa-wechat-account-facts,.oa-x-account-facts){display:flex;align-items:baseline;flex-wrap:wrap;gap:1px 6px;min-width:0}
+.oa-wechat-account-card .oa-account-audience,#platformAccountRail .oa-x-account-card .oa-account-audience{
+ font-size:12px;font-weight:630;font-variant-numeric:tabular-nums;
  color:var(--ink);white-space:normal;line-height:1.27;overflow-wrap:anywhere}
-.oa-wechat-account-card.is-selected .oa-account-audience{color:var(--wb-active)}
+.oa-wechat-account-card.is-selected .oa-account-audience,#platformAccountRail .oa-x-account-card.is-selected .oa-account-audience{color:var(--wb-active)}
 .oa-wechat-account-card .oa-account-audience[data-stale]{color:var(--muted);font-weight:550}
 .oa-wechat-account-card .oa-wechat-account-warning{color:var(--danger);font-weight:650}
 .oa-wechat-account-details{margin:0 0 4px;padding:9px 5px 6px;border-block:1px solid color-mix(in srgb,var(--ink) 12%,transparent);

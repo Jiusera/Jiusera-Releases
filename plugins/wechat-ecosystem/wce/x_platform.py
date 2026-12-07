@@ -23,6 +23,7 @@ from .x_api import CALLBACK, RELATION_SCOPES, SCOPES, XHTTP, XResponseUnknown, i
 from .x_operations import OPTIONAL_READ_SCOPES
 from .x_application import CLIENT_ID
 from . import x_spending
+from .x_cost_policy import post_choice, require_cost
 from .x_oauth import AuthorizationAccountMismatch, OAuthFlow
 from .x_discovery import (DISCOVERY_TYPES, home_feed, post_data, post_display_media, post_page_read, references, reply_matches, require,
                           search_options, single_post_read)
@@ -44,7 +45,7 @@ def valid_scopes(scopes):
     if type(scopes) is not list or any(type(scope) is not str for scope in scopes):
         return False
     optional = tuple(scope for scope in OPTIONAL_READ_SCOPES if scope in scopes)
-    base = RELATION_SCOPES if 'follows.read' in scopes else SCOPES
+    base = RELATION_SCOPES if 'follows.write' in scopes else SCOPES + (('follows.read',) if 'follows.read' in scopes else ())
     return scopes == list(base + optional)
 
 
@@ -96,10 +97,14 @@ class XPlatform:
         self.api = api or XHTTP()
         self._keychain = keychain
         self._app_access = None
+        self._phone_bindings = None
         self.flow_factory, self.clock = flow_factory, clock
         self.flow = None
         self.flow_handle = None
         self.schedules = None
+        # .141 reads the whole registry strictly and predates a read-only
+        # follows grant. Keep new grants paused while .141 is the rollback.
+        self.follower_scope_write_available = False
 
     @property
     def keychain(self):
@@ -114,6 +119,18 @@ class XPlatform:
             from .x_app_access import AppAccess
             self._app_access = AppAccess(self)
         return self._app_access
+
+    @staticmethod
+    def activity_keychain():
+        from .x_activity import ActivityKeychain
+        return ActivityKeychain()
+
+    @property
+    def phone_bindings(self):
+        if self._phone_bindings is None:
+            from .x_phone_binding import PhoneBindings
+            self._phone_bindings = PhoneBindings(self)
+        return self._phone_bindings
 
     def _prepare(self):
         if not os.path.lexists(self.root):
@@ -142,7 +159,7 @@ class XPlatform:
             raise WCEError('X_CLIENT_ID_INVALID')
         def check(cid, c):
             base = {'connection_id','profile','scope','expires_at','state','credential_scope'}
-            if type(c) is not dict or set(c) - {'removal_marker','binding_revision'} not in (base, base | {'client_id', 'application_name'}) or type(c['profile']) is not dict:
+            if type(c) is not dict or set(c) - {'removal_marker','binding_revision','payer_route'} not in (base, base | {'client_id', 'application_name'}) or type(c['profile']) is not dict:
                 raise WCEError('X_CONNECTION_INVALID')
             if 'binding_revision' in c and (type(c['binding_revision']) is not str
                                             or re.fullmatch('[a-f0-9]{64}',c['binding_revision']) is None):
@@ -151,7 +168,11 @@ class XPlatform:
                                           or re.fullmatch('[a-f0-9]{32}', c['removal_marker']) is None):
                 raise WCEError('X_CONNECTION_INVALID')
             if 'client_id' in c and (value['schema'] != 3 or not valid_client_id(c['client_id'])
-                                     or c['client_id'] == CLIENT_ID or not valid_application_name(c['application_name'])):
+                                     or c['client_id'] == CLIENT_ID and 'payer_route' not in c
+                                     or not valid_application_name(c['application_name'])):
+                raise WCEError('X_CONNECTION_INVALID')
+            if 'payer_route' in c and ('client_id' not in c
+                                       or c['payer_route']!=fingerprint(['x-phone-app',c['client_id']])):
                 raise WCEError('X_CONNECTION_INVALID')
             user=identifier(c['profile'].get('id'))
             scope=fingerprint(['x',c.get('client_id', value['client_id']),user])
@@ -219,7 +240,7 @@ class XPlatform:
                             'DISCONNECTED' if c['state']=='DISCONNECTED' else 'ACTION_REQUIRED',
                     'presentation':{'display_name':profile['name'],'avatar':None},
                     'binding_revision':self._binding_revision(c),
-                    'publication_spending':self._spending_view(c),'username':profile['username'],'profile_image_url':profile.get('profile_image_url'),
+                    'publication_spending':self._spending_view(c),'publication_payment':self.publication_payment(c),'username':profile['username'],'profile_image_url':profile.get('profile_image_url'),
                     **({k:profile[k] for k in ('followers_count','read_at') if k in profile}),
                     'authorization':{'scopes':list(c['scope']),'state':authorization},
                     **({'billing':{'selection':c['credential_scope'],
@@ -235,6 +256,17 @@ class XPlatform:
     @staticmethod
     def _binding_revision(connection):
         return connection.get('binding_revision', fingerprint(['binding',connection['credential_scope']]))
+
+    def publication_payment(self, connection):
+        route_id=connection.get('payer_route')
+        configured=None
+        if route_id:
+            try:
+                configured=self.phone_bindings.routes().get(route_id)
+            except WCEError:
+                pass
+        return {'app':connection.get('application_name') or (configured or {}).get('name') or '既有共享 App',
+                'payer':(configured or {}).get('payer')}
 
     def _spending_view(self, connection):
         enabled, basis = x_spending.preference(self, connection)
@@ -281,11 +313,14 @@ class XPlatform:
             if self._binding_revision(connection) != binding_revision:
                 raise WCEError('X_CONNECTION_CHANGED')
             if connection['state'] != 'DISCONNECTED':
-                connection['state'] = 'DISCONNECTED'
-                connection['removal_marker'] = secrets.token_hex(16)
-                for grant in value.get('retired', {}).get(cid, {}).values():
-                    grant['state'] = 'DISCONNECTED'
-                self._save(value)
+                from .x_activity import activity_lock, requires_stop
+                with locked(activity_lock(self,connection),nonblocking=True):
+                    require(not requires_stop(self,connection),'X_ACTIVITY_DISABLE_REQUIRED')
+                    connection['state'] = 'DISCONNECTED'
+                    connection['removal_marker'] = secrets.token_hex(16)
+                    for grant in value.get('retired', {}).get(cid, {}).values():
+                        grant['state'] = 'DISCONNECTED'
+                    self._save(value)
         return {'connection_id': cid, 'state': 'DISCONNECTED', 'remote_revocation': 'NOT_REQUESTED'}
 
     def automation_binding(self, cid):
@@ -367,7 +402,7 @@ class XPlatform:
         return self.begin(cid, **saved['draft'])
 
     def begin(self, expected_connection_id=None, *, client_id=None, application_name=None, expected_user_id=None,
-              relations=None, read_scope=None):
+              relations=None, read_scope=None, follower_grant_revision=None):
         value = self._load()
         own_app = client_id is not None
         prior = value['connections'].get(expected_connection_id)
@@ -388,8 +423,21 @@ class XPlatform:
             raise WCEError('X_CONNECTION_NOT_FOUND')
         # Reauthorizing the same application can keep permissions the owner already granted.
         same_application = prior and client_id == prior.get('client_id', value['client_id'])
-        keep_relations = relations is None and same_application and 'follows.read' in prior['scope']
-        scopes = RELATION_SCOPES if relations is True or keep_relations else SCOPES
+        prior_scopes = prior['scope'] if same_application else ()
+        if follower_grant_revision is not None:
+            require(self.follower_scope_write_available, 'X_FOLLOWER_GRANT_NOT_ENABLED')
+            require(expected_connection_id and same_application and client_id and relations is None and read_scope is None,
+                    'X_BINDING_CHANGED')
+            require(self._binding_revision(prior)==follower_grant_revision,'X_BINDING_CHANGED')
+            require('follows.read' not in prior_scopes,'X_FOLLOWER_SCOPE_ALREADY_GRANTED')
+            require_cost(self,prior,'followers_list')
+        relation_read='follows.read' in prior_scopes or follower_grant_revision is not None
+        if relations is True or (relations is None and 'follows.write' in prior_scopes):
+            scopes=RELATION_SCOPES
+        elif relations is None and relation_read:
+            scopes=SCOPES+('follows.read',)
+        else:
+            scopes=SCOPES
         if read_scope is not None and read_scope not in OPTIONAL_READ_SCOPES:
             raise WCEError('X_OPERATIONS_SCOPE_REQUIRED')
         if relations is not False:
@@ -399,8 +447,13 @@ class XPlatform:
             identifier(expected_user_id)
             if expected_connection_id is not None and expected_connection_id != 'x-' + expected_user_id:
                 raise WCEError('X_AUTHORIZATION_ACCOUNT_MISMATCH')
-        if not same_application or not set(scopes).issubset(prior['scope']):
+        allowed=set(prior_scopes)
+        if follower_grant_revision is not None:
+            allowed.add('follows.read')
+        if not same_application or not set(scopes).issubset(allowed):
             raise WCEError('X_BINDING_IDENTITY_FREE_UNVERIFIED')
+        if follower_grant_revision is None:
+            require_cost(self,prior,'legacy_identity')
         # All host processes share this OS lock for the fixed callback listener.
         if self.flow:
             if self.flow.snapshot()['state'] in {'AWAITING_AUTHORIZATION', 'EXCHANGING'}:
@@ -412,7 +465,10 @@ class XPlatform:
             return self._finish(client, tokens, guard, expected_connection_id=expected_connection_id,
                                 application_name=application_name, expected_scope=prior['credential_scope'] if prior else None,
                                 expected_user_id=expected_user_id, removal_markers=removal_markers, scopes=scopes,
-                                report_legacy_scopes=relations is False)
+                                report_legacy_scopes=relations is False,
+                                payer_route=prior.get('payer_route') if same_application else None,
+                                expected_binding=follower_grant_revision,
+                                follower_grant=follower_grant_revision is not None)
         self.flow = self.flow_factory(client_id, self.api, finish, **({'scopes': scopes} if scopes != SCOPES else {}))
         self.flow_handle='x-auth-'+secrets.token_hex(24)
         result = {'state':'AWAITING_AUTHORIZATION', 'authorization_handle':self.flow_handle,
@@ -433,12 +489,24 @@ class XPlatform:
 
     def _finish(self, client_id, token_value, guard=nullcontext, *, expected_connection_id=None,
                 application_name=None, expected_scope=None, expected_user_id=None, removal_markers=None,
-                scopes=SCOPES, report_legacy_scopes=False):
+                scopes=SCOPES, report_legacy_scopes=False, verified_profile=None, payer_route=None,
+                expected_binding=None, follower_grant=False, switch_application=False):
         secret = credential(token_value, scopes=scopes)
         expires_at = _credential_expiry(token_value, self.clock())
         tokens = json.loads(secret.reveal_for_adapter())
-        with x_spending.request(self.api, 'binding_identity'):
-            profile = self.api.profile(Secret(tokens['access_token']))
+        if verified_profile is None:
+            if expected_connection_id is not None:
+                original=self._load()['connections'].get(expected_connection_id)
+                if follower_grant:
+                    require(original and self._binding_revision(original)==expected_binding,'X_BINDING_CHANGED')
+                if original is not None:
+                    require_cost(self,original,'followers_list' if follower_grant else 'legacy_identity')
+            with x_spending.request(self.api, 'phone_profile' if follower_grant else 'binding_identity'):
+                profile = self.api.profile(Secret(tokens['access_token']),phone=True) if follower_grant else self.api.profile(Secret(tokens['access_token']))
+            if follower_grant:
+                profile['read_at']=self.clock()
+        else:
+            profile = verified_profile | {'read_at':self.clock()}
         cid = 'x-' + identifier(profile['id'])
         if ((expected_user_id is not None and profile['id'] != expected_user_id)
                 or (expected_connection_id is not None and cid != expected_connection_id)):
@@ -456,16 +524,23 @@ class XPlatform:
                 raise WCEError('X_CONNECTION_CHANGED')
             if expected_scope is not None and previous['credential_scope'] != expected_scope:
                 raise WCEError('X_APPLICATION_CHANGED')
+            if expected_binding is not None:
+                require(previous and self._binding_revision(previous)==expected_binding and
+                        (previous.get('client_id',value['client_id'])!=client_id if switch_application else
+                         previous.get('client_id',value['client_id'])==client_id),
+                        'X_BINDING_CHANGED')
             if previous and previous['state'] != 'DISCONNECTED' and expected_connection_id is None and (application_name is not None or 'client_id' in previous):
                 raise WCEError('X_SELECT_EXISTING_ACCOUNT')
-            if application_name is not None and (not valid_client_id(client_id) or client_id == CLIENT_ID
+            if payer_route is not None:
+                require(payer_route==fingerprint(['x-phone-app',client_id]),'X_PHONE_ROUTE_INVALID')
+            if application_name is not None and (not valid_client_id(client_id) or client_id == CLIENT_ID and not payer_route
                                                   or not valid_application_name(application_name)):
                 raise WCEError('X_OWN_CLIENT_ID_REQUIRED')
             scope = fingerprint(['x', client_id, profile['id']])
             c = {'connection_id': 'x-' + profile['id'], 'profile': profile, 'scope': list(scopes),
                  'expires_at': expires_at,
                  'state': 'BOUND', 'credential_scope': scope, 'binding_revision': secrets.token_hex(32)}
-            if (expected_connection_id==cid and previous and previous['state']=='REFRESH_UNKNOWN'
+            if (expected_connection_id==cid and previous and previous['state'] in ('REFRESH_UNKNOWN','REFRESHING','AUTHORIZATION_INVALID')
                     and previous['credential_scope']==scope and set(previous['scope'])==set(scopes)):
                 # Same grant owner, application and permissions. Unsent work still
                 # references this binding; its original attempt receipts remain authoritative.
@@ -479,6 +554,7 @@ class XPlatform:
                 if previous and previous['credential_scope'] != scope:
                     retired[previous['credential_scope']] = previous
                 c.update(client_id=client_id, application_name=application_name)
+                if payer_route is not None:c['payer_route']=payer_route
             # A different scope can be made durable before changing its live pointer.
             # Keep the historical marker for callers of the original shared-app path.
             elif previous is None or previous['credential_scope'] == scope:
@@ -489,6 +565,10 @@ class XPlatform:
                 x_spending.save(self, c, False)
             value['connections'][cid] = c
             self._save(value)
+            if verified_profile is not None:
+                require(self._load()['connections'].get(cid)==c,'X_PHONE_LOCAL_READBACK_FAILED')
+                stored=self.keychain.load(scope)
+                require(stored is not None and _stored_tokens(stored)==tokens,'X_PHONE_LOCAL_READBACK_FAILED')
         result = {'connection_id': c['connection_id'], 'profile': profile, 'scopes': list(scopes), 'state': 'BOUND'}
         if report_legacy_scopes:
             current = sum(row['scope'] != list(SCOPES) for row in value['connections'].values())
@@ -505,6 +585,8 @@ class XPlatform:
         return {'state': state or 'CANCELLED'}
 
     def close(self):
+        if self._phone_bindings is not None:
+            self._phone_bindings.close()
         if self._app_access is not None:
             self._app_access.close()
         if self.flow:
@@ -624,6 +706,7 @@ class XPlatform:
             owner = identifier(account['profile']['id'])
             require(cid == 'x-' + owner, 'X_IDENTITY_CHANGED')
             require({'users.read', 'tweet.read'} <= set(account['scope']), 'X_READ_PERMISSION_DENIED')
+            require_cost(self,account,'preflight')
             token = self._access(snapshot, cid, publishing=publishing)
             with x_spending.request(self.api, 'main_posts', owner):
                 raw = self.api.main_posts(token, owner, start_time, cursor)
@@ -639,7 +722,7 @@ class XPlatform:
             return None
         return saved.get('feed') if isinstance(saved,dict) and saved.get('binding_revision')==binding_revision else None
 
-    def home_local_posts(self, cid, binding_revision, after_receipt_revision=None):
+    def home_local_posts(self, cid, binding_revision, after_receipt_revision=None, pending_only=False):
         """Read the newest local receipts without accessing credentials or X."""
         with locked(self.root / 'connection.lock'):
             snapshot = self._load()
@@ -651,10 +734,10 @@ class XPlatform:
                 return {'state':'UNCHANGED','connection_id':cid,'binding_revision':binding_revision,
                         'receipt_revision':revision}
             attempts=[]
-            items=self._home_post_items(snapshot,{cid:account},attempts)
+            items=self._home_post_items(snapshot,{cid:account},attempts,pending_only=pending_only)
             from .x_production import local_media_attempts
             attempts.extend(local_media_attempts(self,cid,snapshot,account))
-            feed=self._bound_home_feed(cid,binding_revision)
+            feed=None if pending_only else self._bound_home_feed(cid,binding_revision)
             profile={k:v for k,v in account['profile'].items() if k in ('id','name','username','profile_image_url','followers_count','read_at')}
             return {'state':'OBSERVED','connection_id':cid,'binding_revision':binding_revision,
                     'observed_at':self.clock(),'receipt_revision':revision,'profile':profile,'home_feed':feed,
@@ -718,7 +801,7 @@ class XPlatform:
         counts=post.get('public_metrics')
         if isinstance(counts,dict):
             metrics={key:value for key,value in counts.items()
-                     if key in ('like_count','repost_count','retweet_count','reply_count','quote_count')
+                     if key in ('like_count','repost_count','retweet_count','reply_count','quote_count','bookmark_count','impression_count')
                      and type(value) is int and 0<=value<=2**53-1}
             if 'retweet_count' in metrics:
                 metrics.setdefault('repost_count',metrics.pop('retweet_count'))
@@ -788,7 +871,7 @@ class XPlatform:
                 result['profile_probe']={'state':x_spending.BLOCKED,'dispatched':False}
             return result
 
-    def _home_post_items(self,snapshot,accounts,attempts=None,*,overview_metadata=False):
+    def _home_post_items(self,snapshot,accounts,attempts=None,*,overview_metadata=False,pending_only=False):
         posts = {}
         for path in self._recent_receipt_paths():
             try:
@@ -813,6 +896,8 @@ class XPlatform:
                         code=receipt.get('error')
                         attempts.append({'attempt_id':receipt['attempt_id'],'recorded_at':stamp,'state':receipt['state'],
                                          **({'error':code} if isinstance(code,str) and re.fullmatch(r'X_[A-Z0-9_]{1,80}',code) else {})})
+                    continue
+                if pending_only:
                     continue
                 result = receipt.get('result')
                 post_id = identifier(result.get('post_id')) if isinstance(result,dict) else None
@@ -966,10 +1051,17 @@ class XPlatform:
                 self.require_publication_intent(cid, attempt_id, production_post)
                 if re.fullmatch(r'x-scheduled-[a-f0-9]{32}-post', attempt_id):
                     require(self.scheduled_attempt(cid, 'post', attempt_id), 'X_SCHEDULE_ORIGINAL_RUN_REQUIRED')
+            account=state['connections'][cid]
+            if kind=='upload':
+                require_cost(self,account,'media_upload')
+            else:
+                require_cost(self,account,post_choice(content['text']))
+                require_cost(self,account,'original_read')
             token = self._access(state,cid,publishing=True)
             receipt = {'connection_id': cid, 'kind': kind, 'attempt_id': attempt_id, 'fingerprint': digest,
                        'state': 'RESULT_UNKNOWN', 'created_at': self.clock(), 'input': content,
-                       'application_scope': state['connections'][cid]['credential_scope']}
+                       'application_scope': account['credential_scope']}
+            if 'payer_route' in account:receipt['payer_route']=account['payer_route']
             atomic_write(path, receipt, maximum=None)
             if kind != 'upload':
                 with x_spending.request(self.api, 'post'):
@@ -988,6 +1080,8 @@ class XPlatform:
             receipt['error'] = error.code
             if isinstance(error, XResponseUnknown):
                 receipt['error_kind'] = error.kind
+            if receipt['kind']=='upload' and getattr(error, 'media_transport', None):
+                receipt['media_transport'] = error.media_transport
             if re.fullmatch(r'X_HTTP_4[0-9]{2}', error.code) and error.code != 'X_HTTP_408':
                 receipt['state'] = 'REJECTED'
         except Exception:
@@ -1161,10 +1255,13 @@ class XPlatform:
             self.require_publication_intent(cid, attempt_id, production_post)
             if re.fullmatch(r'x-scheduled-[a-f0-9]{32}-post', attempt_id):
                 require(self.scheduled_attempt(cid, 'post', attempt_id), 'X_SCHEDULE_ORIGINAL_RUN_REQUIRED')
+            require_cost(self,c,post_choice(text))
+            require_cost(self,c,'original_read')
             token = self._access(value, cid, publishing=True)
             receipt = {'connection_id': cid, 'kind': 'post', 'attempt_id': attempt_id,
                        'fingerprint': digest, 'state': 'RESULT_UNKNOWN', 'created_at': self.clock(),
                        'input': content, 'application_scope': c['credential_scope']}
+            if 'payer_route' in c:receipt['payer_route']=c['payer_route']
             atomic_write(path, receipt, maximum=None)
 
             def send(access):
@@ -1332,6 +1429,7 @@ class XPlatform:
             return receipt | {'readback_state': 'INSUFFICIENT_EVIDENCE'}
         if self._post_has_other_receipt(path, post_id):
             return receipt | {'readback_state': 'POST_ID_CONFLICT'}
+        require_cost(self,c,'original_read')
         token = self._access(value, cid, receipt, publishing=True)
         with x_spending.request(self.api, 'post_readback', post_id):
             result = self.api.post(token, post_id, include_note=True)
@@ -1406,6 +1504,7 @@ class XPlatform:
                 return receipt | {'readback_state': 'NO_UNIQUE_MATCH'}
             if receipt['state'] == 'RESULT_UNKNOWN' and receipt.get('charged_timeline_check') and reconciled is None:
                 return receipt | {'readback_state':receipt['charged_timeline_check']}
+            require_cost(self,c,'original_read')
             token = self._access(value, cid, receipt, publishing=True)
             if native:
                 # On an interrupted GET, the last known match remains historical.

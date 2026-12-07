@@ -16,7 +16,7 @@ from .contracts import WCEError
 from .own_account_metadata import read_metadata
 from .own_connection_policy import atomic_write
 from .own_connection_policy import locked
-from .x_api import XResponseUnknown, identifier
+from .x_api import XResponseUnknown, identifier, media_transport_fields
 from . import x_spending
 
 SEGMENT_BYTES=4*1024*1024  # below official 8 MB multipart maximum
@@ -153,6 +153,8 @@ def error(row,exc):
     if type(code)is str and code.startswith('X_HTTP_4') and code!='X_HTTP_408':row['state']='REJECTED'
     if isinstance(exc, XResponseUnknown):
         row['error_kind'] = exc.kind
+    if getattr(exc, 'media_transport', None):
+        row['media_transport'] = exc.media_transport
     # UNKNOWN retains its in-flight phase; no new INIT/APPEND/FINALIZE.
 
 
@@ -192,8 +194,10 @@ def accept(x,row,value,*,ready=False):
     row['result']=result
     row.pop('query_error',None)
     row.pop('query_error_kind',None)
+    row.pop('query_media_transport',None)
     if 'error' not in row:
         row.pop('error_kind',None)
+        row.pop('media_transport',None)
 
 
 def poll(x,cid,path,row,*,publication_media=False,binding_revision=None):
@@ -203,7 +207,7 @@ def poll(x,cid,path,row,*,publication_media=False,binding_revision=None):
     if not known.get('media_id')or row.get('phase')not in {'FINALIZE_UNKNOWN','PROCESSING'}:return row
     if known['expires_at']<=x.clock():return save(path,row|{'state':'EXPIRED','error':'X_MEDIA_EXPIRED'})
     if x.clock()<row.get('next_check_at',0):return row
-    token=_media_access(x,cid,row,binding_revision,publication_media)
+    token=_media_access(x,cid,row,binding_revision,publication_media,choice='media_status')
     try:
         with x_spending.request(x.api, 'media_status', known['media_id']):
             value=x.api.media_status(token,known['media_id'])
@@ -216,8 +220,11 @@ def poll(x,cid,path,row,*,publication_media=False,binding_revision=None):
         # A failed GET is not a failed upload: retain the original phase/identity.
         row['query_error']=getattr(exc,'code','X_RESPONSE_UNKNOWN')if isinstance(exc,WCEError)else 'X_RESPONSE_UNKNOWN'
         row.pop('query_error_kind', None)
+        row.pop('query_media_transport', None)
         if isinstance(exc, XResponseUnknown):
             row['query_error_kind'] = exc.kind
+        if getattr(exc, 'media_transport', None):
+            row['query_media_transport'] = exc.media_transport
     return save(path,row)
 
 
@@ -233,6 +240,9 @@ def failure_details(row):
         fields.update(code=code, http_status=int(status[1]))
     if kind in ('TIMEOUT', 'TRANSPORT_ERROR', 'RESPONSE_DECODE_ERROR'):
         fields.update(code='X_RESPONSE_UNKNOWN', error_kind=kind)
+    transport = row.get('query_media_transport' if query else 'media_transport')
+    if isinstance(transport, dict):
+        fields.update(media_transport_fields(transport))
     return fields
 
 
@@ -253,11 +263,13 @@ def recovery(row):
     return None
 
 
-def _media_access(x,cid,row,binding_revision,publication_media):
+def _media_access(x,cid,row,binding_revision,publication_media,*,choice='media_upload'):
+    from .x_cost_policy import require_cost
     with locked(x.root/'connection.lock'):
         snapshot=x._load()
-        x._connection(cid,snapshot,binding_revision=binding_revision)
+        connection=x._connection(cid,snapshot,binding_revision=binding_revision)
         x.require_upload_publication(cid,row['attempt_id'],publication_media)
+        require_cost(x,connection,choice)
         return x._access(snapshot,cid,row,publishing=True)
 
 
@@ -409,6 +421,7 @@ def upload(x,cid,attempt_id,path,*,binding_revision=None,publication_media=False
                          'state':'UPLOADING','created_at':x.clock(),'input':content,'media_protocol':'X_V2_CHUNKED',
                          'phase':'PREPARED','media_type':mime,'media_category':category,'source_state':pin,
                          'application_scope':connection['credential_scope']}
+                    if 'payer_route' in connection:row['payer_route']=connection['payer_route']
                 row.update(source_key=source_key,original_source_state=original_pin)
                 save(receipt_path,row)
         return advance(x,cid,receipt_path,row,artifact,publication_media=publication_media,
