@@ -1,62 +1,29 @@
-"""Read-only cross-account WeChat editorial home and bundled recommendations."""
+"""Read-only cross-account WeChat editorial home."""
 
 HTML = '''
 <section id="wechatAllHome" aria-label="全部公众号" hidden>
- <div class="wx-issue-grid">
   <section class="wx-issue-news" aria-label="近期发表">
+   <p id="wxAllOverviewNote" role="status">暂无可展示的已发表图文</p>
    <ol id="wxAllFeatured"></ol>
    <section id="wxAllUpdates" aria-labelledby="wxAllUpdatesTitle" hidden>
     <header><h3 id="wxAllUpdatesTitle">更多图文</h3><button id="wxAllShowMore" type="button" hidden>继续浏览</button></header>
     <ol id="wxAllRecent"></ol>
    </section>
   </section>
-  <aside class="wx-issue-extras" aria-label="精选能力">
-   <div id="wxAllRecommendationsSlot"></div>
-   <section class="wx-issue-concept" aria-labelledby="wxIssueConceptTitle">
-    <div class="wx-issue-browser" aria-hidden="true">
-     <div class="wx-issue-browser-bar"><i></i><i></i><i></i><span></span></div>
-     <div class="wx-issue-browser-body"><span></span><span><i></i><i></i><i></i></span><b>↗</b></div>
-    </div>
-    <div><p>概念预告</p><h3 id="wxIssueConceptTitle">OpenAhoy 浏览器扩展</h3>
-    <p>从网页选取灵感，带回创作工作台。</p></div>
-   </section>
-  </aside>
- </div>
 </section>
-<aside id="wxRecommendations" aria-label="Jiusera 官方推荐" hidden>
- <button id="wxRecommendationLead" type="button" class="wx-recommendation-card">
-  <img alt=""><span><small class="wx-promo-caption">Jiusera · 模板示例</small>
-   <small class="wx-promo-label">公众号模板</small><strong>灵感手记</strong>
-   <span class="wx-promo-detail">把一段灵感写成一篇图文</span><span>预览模板 ↗</span></span>
- </button>
-</aside>
-<dialog id="wxRecommendationDialog" aria-labelledby="wxRecommendationDialogTitle">
- <header><h2 id="wxRecommendationDialogTitle"></h2><button id="wxRecommendationClose" type="button">关闭</button></header>
- <div id="wxRecommendationDialogBody"></div>
- <div id="wxRecommendationDialogActions" class="actions"></div>
-</dialog>
 '''
 
 STYLE = '''
 #wechatAllHome,#wxHomeData{
- --wx-summary-rule:color-mix(in srgb,var(--ink) 14%,transparent);
  min-width:0;min-height:0;align-content:start
 }
 #wechatAllHome{container-type:inline-size;overflow:auto;overscroll-behavior:contain;
  padding:5px 7px 20px;box-sizing:border-box}
 body.oa-management.oa-native.oa-wechat-overview #wechatWorkspaceMain #wechatAllHome{inline-size:100%;margin-inline:0}
-@media(min-width:700px){
- body.oa-management.oa-native.oa-wechat-view.oa-wechat-overview .oa-shell>.oa-content{
-  padding-inline:clamp(12px,1.2vw,22px) clamp(39px,3.2vw,50px)
- }
- body.oa-management.oa-native.oa-wechat-view.oa-wechat-overview #nativeWorkspace:not([hidden]){
-  --wx-workspace-gap:clamp(10px,1vw,16px)
- }
-}
 #wechatAllHome h2,#wechatAllHome h3,#wechatAllHome p,#wechatAllHome ol{margin:0}
-#wechatAllHome :is(p:empty,[hidden]),#wxRecommendations[hidden],#wxAllRecommendationsSlot:empty{display:none!important}
-.wx-issue-grid{display:grid;grid-template-columns:minmax(0,1fr) clamp(172px,18cqw,222px);gap:clamp(12px,1.35cqw,19px);align-items:start}
-.wx-issue-news,.wx-issue-extras{min-width:0}
+#wechatAllHome :is(p:empty,[hidden]){display:none!important}
+.wx-issue-news{min-width:0}
+#wechatAllHome #wxAllOverviewNote{color:var(--muted);font-size:13px;padding-block:8px}
 #wxAllFeatured,#wxAllRecent{padding:0;list-style:none}
 #wxAllFeatured{display:grid;grid-template-columns:minmax(0,1fr);align-items:start;gap:12px}
 #wxAllFeatured:has(>li:nth-child(2)){grid-template-columns:minmax(0,2.35fr) minmax(0,1fr)}
@@ -120,92 +87,26 @@ body.oa-management.oa-native.oa-wechat-overview #wechatWorkspaceMain #wechatAllH
  body.oa-management.oa-native.oa-wechat-overview #wechatWorkspaceMain #wechatAllHome{
   inline-size:calc(100% + 28px);margin-inline:-14px;padding-inline:21px
  }
- body.oa-wechat-overview :is(#wechatAccountPicker #accounts>.account,
- #wechatAllHome :is(.wx-issue-feature,.wx-issue-update,.wx-recommendation-card)){
+ body.oa-wechat-overview #wechatAllHome :is(.wx-issue-feature,.wx-issue-update,.wx-recommendation-card){
   transition:transform 135ms ease-out
  }
- body.oa-wechat-overview :is(#wechatAccountPicker #accounts>.account,
- #wechatAllHome :is(.wx-issue-feature,.wx-issue-update,.wx-recommendation-card))[data-card-press-rest]{
+ body.oa-wechat-overview #wechatAllHome :is(.wx-issue-feature,.wx-issue-update,.wx-recommendation-card)[data-card-press-rest]{
   transform:none;transition:none
  }
 }
 .oa-native #wechatAllHome #wxAllShowMore{min-height:29px;border-radius:7px;padding:2px 8px}
-.wx-issue-concept{display:grid;gap:9px;padding:11px;border-radius:13px;border:1px solid var(--wx-summary-rule);
- background:var(--oh-surface,var(--surface));margin-block-start:11px}
-.wx-issue-concept h3{font-size:14px;line-height:1.3;padding-block:2px 3px}
-.wx-issue-concept p{font-size:11px;color:var(--muted);line-height:1.4}
-.wx-issue-concept p:first-child{color:var(--wb-active,var(--accent));font-weight:700}
-.wx-issue-browser{border-radius:8px;padding:6px 8px;background:#213a37;color:#f4f5e9}
-.wx-issue-browser-bar{display:flex;align-items:center;gap:3px;margin-block-end:7px}
-.wx-issue-browser-bar i{width:4px;height:4px;border-radius:50%;background:#b0c1a9}
-.wx-issue-browser-bar span{height:5px;background:#45655f;border-radius:5px;flex:1;margin-inline-start:4px}
-.wx-issue-browser-body{display:grid;grid-template-columns:2fr 3fr auto;align-items:center;gap:6px}
-.wx-issue-browser-body>span:first-child{block-size:24px;background:linear-gradient(142deg,#87a997,#3f6159);border-radius:3px}
-.wx-issue-browser-body>span:nth-child(2){display:grid;gap:4px}
-.wx-issue-browser-body i{height:3px;border-radius:2px;background:#77998a}
-.wx-issue-browser-body i:last-child{width:70%}
-.wx-issue-browser-body b{font-size:14px;line-height:1;padding:3px;border-radius:4px;background:#516b64}
-#wechatAllHome #wxRecommendations,#wxHomeData #wxRecommendations{min-width:0;align-self:start}
-#wxRecommendationDialog header{display:flex;justify-content:space-between;align-items:center;gap:8px}
-.oa-management.oa-native[data-workbench] #wxRecommendations .wx-recommendation-card{
- display:block;position:relative;overflow:hidden;padding:0;border:0;border-radius:14px;isolation:isolate;
- width:100%;min-height:135px;color:#fff;text-align:start;background:#273e3a!important;
- box-shadow:var(--oh-control)!important;white-space:normal
-}
-.wx-recommendation-card img{display:block;width:100%;height:100%;min-height:135px;max-height:225px;position:absolute;inset:0;object-fit:cover}
-.wx-recommendation-card>span{position:relative;display:grid;gap:3px;align-content:end;min-height:155px;
- padding:15px;background:linear-gradient(0deg,rgba(15,27,27,.92),rgba(18,28,26,.28) 85%)}
-.wx-recommendation-card strong{font-size:20px;line-height:1.2}
-.wx-recommendation-card small,.wx-recommendation-card span span{font-size:12px}
-#wxRecommendations .wx-recommendation-card :is(span,small,strong){color:white}
-#wxRecommendations :is(.wx-promo-label,.wx-promo-detail){display:none}
-#wechatAllHome #wxRecommendations .wx-promo-caption{display:none}
-#wechatAllHome #wxRecommendations .wx-promo-label{display:block;font-weight:660}
-#wechatAllHome #wxRecommendations .wx-promo-detail{display:block;line-height:1.35}
-.oa-management.oa-native[data-workbench] #wechatAllHome #wxRecommendations .wx-recommendation-card{
- border-radius:13px;min-height:clamp(142px,16cqw,165px);box-shadow:none!important
-}
-#wechatAllHome .wx-recommendation-card>span{min-height:clamp(142px,16cqw,165px);box-sizing:border-box;padding:12px;gap:3px;
- background:linear-gradient(0deg,rgba(15,27,27,.94),rgba(18,28,26,.18) 95%)}
-#wechatAllHome .wx-recommendation-card strong{font-size:19px;font-weight:740}
-#wechatWorkspaceMain #wechatAllHome .wx-recommendation-card:focus{outline:none}
-#wechatWorkspaceMain #wechatAllHome .wx-recommendation-card:focus-visible strong{
- text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:4px
-}
-#wechatWorkspaceMain #wechatAllHome :is(.wx-issue-feature,.wx-issue-update,.wx-recommendation-card){
- backface-visibility:hidden
-}
-#wechatWorkspaceMain #wechatAllHome :is(.wx-issue-feature,.wx-issue-update,.wx-recommendation-card)
- >.jiu-card-motion-face{display:none}
-#wechatWorkspaceMain #wechatAllHome :is(.wx-issue-feature,.wx-issue-update)[data-card-hover],
-.oa-management.oa-native[data-workbench] #wechatAllHome #wxRecommendations .wx-recommendation-card[data-card-hover]{
+#wechatWorkspaceMain #wechatAllHome :is(.wx-issue-feature,.wx-issue-update){backface-visibility:hidden}
+#wechatWorkspaceMain #wechatAllHome :is(.wx-issue-feature,.wx-issue-update)>.jiu-card-motion-face{display:none}
+#wechatWorkspaceMain #wechatAllHome :is(.wx-issue-feature,.wx-issue-update)[data-card-hover]{
  z-index:2;
  box-shadow:0 9px 23px -12px color-mix(in srgb,var(--ink) 55%,transparent),
    0 -6px 17px -11px color-mix(in srgb,var(--oh-highlight,white) 80%,transparent)!important
 }
-#wxRecommendationDialog{width:min(calc(100% - 26px),660px);max-height:82dvh;overflow:auto;
- border:1px solid var(--oh-line,var(--line));border-radius:18px;padding:20px;background:var(--oh-surface,var(--surface));color:var(--ink)}
-#wxRecommendationDialog::backdrop{background:rgba(13,20,20,.48)}
-#wxRecommendationDialog article{max-width:560px;margin:10px auto 18px;line-height:1.72}
-#wxRecommendationDialog article img{max-width:100%;height:auto;border-radius:8px}
-#wxRecommendationDialog article figure{margin-inline:0}
-#wxRecommendationDialogBody ul{list-style:none;padding:0;display:grid;gap:7px}
-#wxRecommendationDialogBody li button{width:100%;text-align:start;white-space:normal}
-@media(min-width:1000px){
- #wxHomeData:has(#wxRecommendations:not([hidden])){grid-template-columns:minmax(0,1fr) minmax(190px,25%);column-gap:21px}
- #wxHomeData #wxRecommendations{grid-column:2;grid-row:1}
- :is(.wx-home-statband,.wx-home-actions){grid-column:1/-1}
-}
-@media(max-width:999px){#wxHomeData #wxRecommendations{order:2}}
 @container (max-width:660px){
- .wx-issue-grid{grid-template-columns:minmax(0,1fr);gap:14px}
- .wx-issue-extras{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 11px}
- .wx-issue-concept{margin-block-start:0}
 }
 @container (max-width:535px){
  #wxAllFeatured:has(>li:nth-child(2)),#wxAllRecent{grid-template-columns:minmax(0,1fr)}
  .wx-issue-feature .wx-issue-digest{display:none}
- .wx-issue-extras{grid-template-columns:minmax(0,1fr);gap:8px}
  .wx-issue-update .wx-overview-copy{min-height:51px;align-content:center}
 }
 
@@ -347,6 +248,9 @@ function OAWechatOverview(readPublished,displayName,open,bindContext){
    const peer=others.find(group=>accountKey(group)!==accountKey(lead)&&coverFor(group.entries[0]))||
      others.find(group=>accountKey(group)!==accountKey(lead))||others[0];
    const features=[lead,peer].filter(Boolean);
+   const note=$('wxAllOverviewNote');
+   note.hidden=features.length>0;
+   if(!note.hidden)ui.set(note,results.some(slot=>slot.pending)?'正在读取近期发表…':'暂无可展示的已发表图文');
    $('wxAllFeatured').replaceChildren(...features.map((group,index)=>story(group,rows,true,index===0)));
    const updates=roundRobin(groups.filter(group=>!features.includes(group)));
    const list=$('wxAllRecent'),shown=updates.slice(0,visibleUpdates);
@@ -403,62 +307,10 @@ function OAWechatOverview(readPublished,displayName,open,bindContext){
    };
    void Promise.all(Array.from({length:Math.min(queued.length,3)},worker));
  }
- return {target,unavailable:()=>target(null)};
-}
-
-function OAWechatRecommendations(goOverview,openTemplates,bindContext){
- const $=id=>document.getElementById(id),ui=OAUI;
- const panel=$('wxRecommendations'),dialog=$('wxRecommendationDialog'),body=$('wxRecommendationDialogBody'),actions=$('wxRecommendationDialogActions');
- const example=$('wechatSampleArticle')?.cloneNode(true);
- const image=example?.querySelector('img');
- let active=false,canUse=false,trigger=null;
- const lead=$('wxRecommendationLead');
- bindContext?.(lead,lead,()=>lead.closest('#wechatAllHome')?[{
-   label:ui.format('预览模板'),run:()=>show('template',lead)
- }]:[]);
- const items=[
-   ...(image?[{id:'template',title:'灵感手记',label:'模板示例'}]:[]),
-   {id:'overview',title:'多号运营总览',label:'新功能体验'}
- ];
- function action(label,call){
-   const element=document.createElement('button');element.type='button';ui.set(element,label);element.onclick=call;return element;
- }
- function show(kind,source){
-   if(!active)return;
-   body.replaceChildren();actions.replaceChildren();
-   if(!dialog.open){trigger=source;dialog.showModal();}
-   if(kind==='all'){
-     ui.set($('wxRecommendationDialogTitle'),'Jiusera 官方推荐');
-     const list=document.createElement('ul');
-     for(const item of items){
-       const row=document.createElement('li');
-       row.append(action('{0} · {1}',()=>show(item.id,source)));
-       ui.set(row.firstChild,'{0} · {1}',ui.message(item.label),ui.message(item.title));list.append(row);
-     }
-     body.append(list);
-   }else if(kind==='template'&&example){
-     ui.set($('wxRecommendationDialogTitle'),'灵感手记 · 模板示例');
-     const sample=example.cloneNode(true);sample.removeAttribute('id');
-     for(const field of sample.querySelectorAll('[id]'))field.removeAttribute('id');
-     body.append(sample);
-     if(canUse)actions.append(action('到本号选择模板',()=>{dialog.close();openTemplates();}));
-   }else{
-     ui.set($('wxRecommendationDialogTitle'),'多号运营总览');
-     const caption=document.createElement('p');ui.set(caption,'新功能体验。浏览当前工作区各号的近期发表。');body.append(caption);
-     actions.append(action('打开全部公众号',()=>{dialog.close();goOverview();}));
-   }
-   if(kind!=='all')actions.append(action('查看全部',()=>show('all',source)));
-   $('wxRecommendationClose').focus();
- }
- $('wxRecommendationClose').onclick=()=>dialog.close();
- dialog.addEventListener('close',()=>{if(trigger?.getClientRects().length)trigger.focus({preventScroll:true});trigger=null;});
- $('wxRecommendationLead').onclick=()=>show('template',$('wxRecommendationLead'));
- if(image)$('wxRecommendationLead').querySelector('img').src=image.src;
- return {target(destination,eligible){
-   if(dialog.open&&(!destination||panel.parentElement!==destination))dialog.close();
-   active=!!destination;canUse=Boolean(eligible);panel.hidden=!destination||!items.length;
-   if(destination&&panel.parentElement!==destination)destination.append(panel);
-   $('wxRecommendationLead').hidden=!image;
+ return {target,unavailable(){
+   target(null);
+   ui.set($('wxAllOverviewNote'),'暂时无法读取近期发表');
  }};
 }
+
 '''

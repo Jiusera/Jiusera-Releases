@@ -38,13 +38,16 @@ body.oa-management.oa-native[data-workbench=l-unify] {
   --wb-dock-surface: var(--wb-panel);
   --wb-dock-ink: light-dark(#242424, #f3f3f3);
 }
-.oa-management.oa-native[data-workbench]:not([data-workbench=l-unify]) .wb-dock {
+/* Geometry belongs to the whole dock, including the IMW surface. */
+.oa-management.oa-native[data-workbench] .wb-dock {
   --wb-dock-gap: 4px;
+  gap: 4px;
+  padding: 4px;
+}
+.oa-management.oa-native[data-workbench]:not([data-workbench=l-unify]) .wb-dock {
   --wb-dock-group-surface: var(--wb-panel);
   --wb-dock-group-raised: var(--wb-raised);
   --wb-dock-group-inset: var(--wb-inset);
-  gap: 4px;
-  padding: 4px;
   border-radius: 26px;
   background: var(--wb-panel);
   border-color: transparent;
@@ -204,12 +207,12 @@ body.oa-management.oa-native[data-workbench=l-unify] {
 @media (max-width: 820px) {
   body.oa-management.oa-native[data-workbench] { --wb-transport-control: 43px; }
   body.oa-management.oa-native[data-workbench=l-unify] { --wb-dock-reserve: 106px; }
-  .oa-management.oa-native[data-workbench]:not([data-workbench=l-unify]) .wb-dock { padding: 2px; }
-  .oa-management.oa-native[data-workbench]:not([data-workbench=l-unify]) .wb-dock-entries {
+  .oa-management.oa-native[data-workbench] .wb-dock { padding: 2px; }
+  .oa-management.oa-native[data-workbench] .wb-dock-entries {
     padding: 0;
     scroll-padding-inline: 0;
   }
-  .oa-management.oa-native[data-workbench] .wb-dock button { --wb-raised: -1px -1px 3px var(--wb-highlight), 1px 1px 3px var(--wb-shadow); }
+  .oa-management.oa-native[data-workbench] .wb-dock :is(button,#xCreditsAmounts>div) { --wb-raised: -1px -1px 3px var(--wb-highlight), 1px 1px 3px var(--wb-shadow); }
   .oa-management.oa-native[data-workbench=canvas] .dd-canvas-toolbar > .dd-actions:last-child {
     width: max-content;
     max-width: calc(100% - 12px);

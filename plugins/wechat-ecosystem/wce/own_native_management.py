@@ -47,7 +47,7 @@ SCRIPT = r'''
  const lateReads=new Map();
  const cardContext=OACardContext(OAUI);
  const accountPanel=$('accountPanel'),accountList=$('accounts'),platformNavigation=$('platformNavigation');
- const addWechatAccount=document.createElement('button');
+ const addWechatAccount=document.createElement('button'),addXhsAccount=document.createElement('button');
  const addXAccount=$('xPayerBind');
  const compactAccounts=matchMedia('(max-width:560px)');
  const wechatSide=$('wbWechatTools'),wechatBack=$('wechatWorkspaceBack');
@@ -64,7 +64,8 @@ SCRIPT = r'''
  const dockPlatformButtons=new Map();
  let lastDockRoute='';
  let wasWechat=false;
- let accountsExpanded=false,renderedAccounts=[];
+ let accountsExpanded=false,renderedAccounts=new Map(),renderedPlatform='';
+ const railEmpty=document.createElement('p');railEmpty.className='empty';
  const audienceCache=new Map();
  const floatingMenus='details.oa-more-settings[open],details.oa-account-menu[open],details.oa-task-menu[open]';
  function closeFloatingMenus(except=null){
@@ -101,9 +102,10 @@ SCRIPT = r'''
  const douyinPlatform='douyin';
  const xhsPlatform='xiaohongshu';
  const accountRoutes=new Set([wechatPlatform,xPlatform,xhsPlatform,douyinPlatform]);
+ const platformInfoRoute=id=>Object.hasOwn(OAPlatformInfoNames,id);
  let profileReadIntent=0,profileReadOwner='';
  let xPage='overview',xBindingOpen=false;
- const xPageFor=(page,connection)=>page==='capabilities'?page:!connection?'overview':page==='tools'||page==='drafts'?page:
+ const xPageFor=(page,connection)=>page==='capabilities'||page==='billing'?page:!connection?'overview':page==='tools'||page==='drafts'?page:
    ['settings','config','platform-settings','preferences'].includes(page)?'settings':'home';
  let wechatPage='all',wechatConnection='',wechatMissing=false,platformConnection='',boardEntry=null;
  const wechatPages=['home','monitor','settings','profile','articles','article-data','media','readers','messages','comments',
@@ -120,6 +122,9 @@ SCRIPT = r'''
  const isXWorkspace=()=>view==='platform'&&activePlatform===xPlatform;
  const checkingPlatform=()=>isXWorkspace()?xPage==='capabilities':isWechat()&&wechatPage==='capabilities';
  const isAccountWorkspace=()=>view==='platform'&&(activePlatform===xPlatform||activePlatform===xhsPlatform);
+ OAPlatformBranding.decorate($('wechatAllAccountsBack'),wechatPlatform,'公众号',OAUI,'rail');
+ OAPlatformBranding.decorate($('xPlatformOverviewBack'),xPlatform,'X',OAUI,'rail');
+ OAPlatformBranding.decorate($('platformAccountRailName'),xhsPlatform,'小红书',OAUI,'rail');
  const notice=(text,error=false,...values)=>{OAUI.set($('notice'),text,...values);$('notice').className='notice'+(error?' error':'');};
  const key=row=>JSON.stringify([row.platform_id,row.connection_id]);
  const platform=id=>directory.find(p=>p.id===id);
@@ -165,7 +170,7 @@ SCRIPT = r'''
    if(value==='studio-showcase')return 'jiusera-assets';
    if(value==='settings')return 'about';
    if(modelAliases.has(value))return 'models';
-   return value==='about'||value==='published'||['models','audio-workspace','profile','music-recipes',douyinPlatform].includes(value)||lunifyRoutes.has(value)||value==='openahoy'||studioRoutes.has(value)||platformNames.has(value)?value:'';
+   return value==='about'||value==='published'||['models','audio-workspace','profile','music-recipes',douyinPlatform].includes(value)||lunifyRoutes.has(value)||value==='openahoy'||studioRoutes.has(value)||platformNames.has(value)||platformInfoRoute(value)?value:'';
  }
  function routeFromURL(){
    const hash=location.hash.slice(1),query=new URLSearchParams(location.search),fragment=new URLSearchParams(hash);
@@ -216,7 +221,7 @@ SCRIPT = r'''
  function clearAccountQuery(url){
    for(const field of ['view','platform']){
      const target=route(url.searchParams.get(field));
-     if(accountRoutes.has(target)||target==='models')url.searchParams.delete(field);
+     if(accountRoutes.has(target)||platformInfoRoute(target)||target==='models')url.searchParams.delete(field);
    }
    if(routeFromURL()==='models')for(const field of ['group','provider'])url.searchParams.delete(field);
    if(accountRoutes.has(routeFromURL())){
@@ -233,7 +238,7 @@ SCRIPT = r'''
      if(target)fragment.set('view',target);
      if(accountRoutes.has(target)){
        if(connection)fragment.set('connection_id',connection);
-       if(tab==='capabilities'&&(target===wechatPlatform||target===xPlatform))fragment.set('tab',tab);
+       if((tab==='capabilities'&&(target===wechatPlatform||target===xPlatform))||(tab==='billing'&&target===xPlatform))fragment.set('tab',tab);
        else{
          if(target===wechatPlatform&&connection&&wechatPages.includes(tab)&&tab!=='home')fragment.set('tab',tab);
          if(target===xPlatform&&connection&&xPageFor(tab,connection)!=='home')fragment.set('tab',xPageFor(tab,connection));
@@ -440,7 +445,7 @@ SCRIPT = r'''
    OAUI.set($('showAdd').querySelector('span'),addLabel);OAUI.attr($('showAdd'),'aria-label',addLabel);OAUI.attr($('showAdd'),'title',addLabel);
    $('showAdd').disabled=!ready||refreshing||launching||!p?.binding_supported||
      (activePlatform==='xiaohongshu'&&!(xhsManagement?.canBegin()));
-   addWechatAccount.disabled=$('showAdd').disabled;
+   addWechatAccount.disabled=addXhsAccount.disabled=$('showAdd').disabled;
    $('accountRules').disabled=!ready||refreshing||!row||(componentOnly(row)&&row.state!=='BOUND_IDLE')||!platform(row.platform_id)?.settings_supported||!editors.has(row.platform_id);
    $('accountImport').disabled=$('accountRules').disabled;
    $('accountCreate').disabled=$('accountRules').disabled;
@@ -459,9 +464,9 @@ SCRIPT = r'''
    $('projectContextPanel').hidden=!contextOpen;
    const x=isXWorkspace(),row=x?current():null,home=Boolean(row&&xPage==='home'&&!xBindingOpen);
    $('xHome').hidden=!home;
-   $('xOverview').hidden=!x||Boolean(platformConnection)||xBindingOpen||checkingPlatform();
+   $('xOverview').hidden=!x||xPage!=='overview'||Boolean(platformConnection)||xBindingOpen;
    $('xWorkspaceHome').hidden=!row||xPage==='home'||xBindingOpen||checkingPlatform();
-   $('xPlatformOverviewBack').setAttribute('aria-current',x&&!platformConnection&&!checkingPlatform()?'page':'false');
+   $('xPlatformOverviewBack').setAttribute('aria-current',x&&xPage==='overview'&&!platformConnection?'page':'false');
    if(x){
      $('settingsPanel').hidden=checkingPlatform()||!xBindingOpen&&(!row||xPage==='home');
      syncXHome();xOverviewCredits.sync();syncXToday();
@@ -475,19 +480,23 @@ SCRIPT = r'''
  }
  async function selectPlatform(id,{focus,user,connection,page}){
    showMedia('');const intent=++platformEpoch;selectEpoch++;selectionIntent++;navigationEpoch++;
-   const wasWechatCheck=isWechat()&&checkingPlatform();
+   const sameRail=id===activePlatform&&(isWechat()||isAccountWorkspace());
+   const keepSelection=sameRail&&connection&&current()?.connection_id===connection;
+   const nextXPage=xPageFor(page,connection);
    closeXTools();activePlatform=id;
-   if(id===xPlatform){xPage=xPageFor(page,connection);contextOpen=false;projectContext.deactivate();}
+   if(id===xPlatform){xPage=nextXPage;contextOpen=false;projectContext.deactivate();}
    else $('xHome').hidden=$('xOverview').hidden=$('xWorkspaceHome').hidden=true;
 
    accountsExpanded=user||!compactAccounts.matches;
    if(isWechat()){
      wechatPage=wechatAccountPage(connection,page);
-     wechatConnection=connection;wechatMissing=false;selected='';
-     contextOpen=false;projectContext.deactivate();projectContext.target(id,'',rows);
+     wechatConnection=connection;wechatMissing=false;if(!keepSelection)selected='';
+     contextOpen=false;projectContext.deactivate();projectContext.target(id,keepSelection?connection:'',rows);
    }
-   if(isAccountWorkspace()){platformRail.collapse();platformConnection=connection;selected='';}
-   if(id===wechatPlatform&&wasWechatCheck!==checkingPlatform())renderedAccounts=[];
+   if(isAccountWorkspace()){
+     if(!sameRail)platformRail.collapse();
+     platformConnection=connection;if(!keepSelection)selected='';
+   }
    paintAccountHeader();renderView();renderPlatforms();await renderAccounts();if(closed||intent!==platformEpoch||view!=='platform'||activePlatform!==id)return;showSettings(id);
    if(id==='x'&&ready&&current()&&xPage!=='home'&&!contextOpen&&!checkingPlatform()){
      await xManagement.activate();
@@ -495,7 +504,8 @@ SCRIPT = r'''
    }else xManagement.deactivate();
    if(id==='xiaohongshu'&&ready&&!contextOpen)xhsManagement.activate();else xhsManagement.deactivate();
    $('xCapabilities').hidden=id!=='x';
-   if(focus&&checkingPlatform())capabilityCheck.focus();
+   if(isXWorkspace()&&xPage==='billing')xPayer.focusBilling();
+   else if(focus&&checkingPlatform())capabilityCheck.focus();
    else if(focus)(isWechat()?$('wechatAllAccountsBack'):isXWorkspace()&&!platformConnection?$('xPlatformOverviewBack'):isAccountWorkspace()?$('xPlatformBack'):platformButton())?.focus({preventScroll:true});
  }
  function profileImage(a,label){
@@ -623,7 +633,6 @@ SCRIPT = r'''
    toggle.textContent=wechat?'':'⋯';toggle.dataset.oaHint='';
    if(wechat){
      menu.classList.add('oa-wechat-account-actions');
-     const chevron=document.createElement('span');chevron.setAttribute('aria-hidden','true');toggle.append(chevron);
      toggle.setAttribute('aria-expanded','false');
      menu.addEventListener('toggle',()=>toggle.setAttribute('aria-expanded',String(menu.open)));
    }
@@ -856,12 +865,13 @@ SCRIPT = r'''
    OAUI.attr(element,'title',when,date);
    if(stamp)OAUI.set(stamp,when,date);
  }
- function accountCard(row,readAudience){
+ function accountCard(row,duplicate){
    const el=document.createElement('div'),pick=document.createElement('button');
    const label=document.createElement('span'),title=document.createElement('strong'),state=document.createElement('small');
    const id=key(row),display=row.recovery?row.label:name(row),wechatCard=row.platform_id===wechatPlatform&&!row.recovery;
    const xCard=row.platform_id===xPlatform;
    el.className='account';el.dataset.accountKey=id;
+   if([wechatPlatform,xPlatform,xhsPlatform].includes(row.platform_id))el.classList.add('oa-account-jelly');
    if(wechatCard)el.classList.add('oa-wechat-account-card');
    if(xCard)el.classList.add('oa-x-account-card');
    pick.type='button';pick.className='account-select';
@@ -880,7 +890,6 @@ SCRIPT = r'''
      facts.className='oa-wechat-account-facts';total.className='oa-account-audience';
      total.dataset.audienceOwner=JSON.stringify([row.connection_id,row.binding_revision,row.component_grant?.generation,row.component_grant?.state]);
      OAUI.set(total,'粉丝数暂不可用');facts.append(total);
-     const duplicate=rows.some(item=>item.platform_id===wechatPlatform&&key(item)!==id&&name(item)===name(row));
      if(duplicate){
        const identifier=row.account_id||row.connection_id,tail=document.createElement('span');
        OAUI.attr(pick,'aria-label','{0} · {1}',display||row.account_id,identifier.slice(-8));
@@ -893,7 +902,6 @@ SCRIPT = r'''
        if(!wechatBindingStale(row))state.classList.add('oa-wechat-account-warning');
        label.append(state);
      }
-     if(!checkingPlatform()&&readAudience)void readWechatAudience(row).then(value=>showAudience(total,value));
    }else if(xCard){
      const total=document.createElement('small'),facts=document.createElement('span');
      facts.className='oa-x-account-facts';total.className='oa-account-audience';
@@ -907,10 +915,8 @@ SCRIPT = r'''
    pick.append(photo,label);
    pick.onclick=async()=>{
      if(isWechat()){
-       wechatRail.collapse();
        return openView(wechatPlatform,{user:true,connection:row.connection_id,page:checkingPlatform()?'capabilities':undefined});
      }
-     if(isAccountWorkspace())platformRail.collapse();
      if(isXWorkspace()&&checkingPlatform())return openView(xPlatform,{user:true,connection:row.connection_id,page:'capabilities'});
      const intent=++selectionIntent;
      await select(id);
@@ -918,7 +924,7 @@ SCRIPT = r'''
      if(isAccountWorkspace()){
        const changed=platformConnection!==row.connection_id;
        platformConnection=row.connection_id;
-       if(isXWorkspace())openXWorkspacePage('home',{push:changed,focus:true});
+       if(isXWorkspace())openXWorkspacePage('home',{push:changed});
        else updateAccountURL(activePlatform,platformConnection);
        paintXConnection();
      }else closeAccountNavigation({compactOnly:true,focus:true});
@@ -970,7 +976,7 @@ SCRIPT = r'''
    for(const editor of editors.values())editor.closeCreator();
    selected=rows.some(row=>key(row)===id)?id:'';if(selected&&activePlatform!==xPlatform)selectedByPlatform.set(activePlatform,selected);
    paintSelection();
-   revealSelectedAccount();
+   if(!isWechat()&&!isAccountWorkspace())revealSelectedAccount();
    const row=current();
    projectContext?.target(activePlatform,row?.connection_id||'',rows);for(const editor of editors.values())editor.targetChanged?.();
    if(staged&&accepted&&!isWechat()&&!checkingPlatform()&&(!isXWorkspace()||row&&xPage!=='home'))void editor.loadAccountScope(row?.connection_id||'');
@@ -1032,7 +1038,6 @@ SCRIPT = r'''
    $('wechatAllHome').hidden=!overview;
    if(overview&&state==='FAILED')wechatOverview.unavailable();
    else wechatOverview.target(overview&&allReadable?accounts:null,false,localOnly);
-   wechatRecommendations.target(overview?$('wxAllRecommendationsSlot'):null,false);
    $('wechatAnalytics').hidden=!monitor||component;
    $('wechatAccountHome').hidden=!home;
    wechatHome.target(home?row:null);
@@ -1073,7 +1078,7 @@ SCRIPT = r'''
  },cardContext.bind,name,openXLink,(managed,action,args,current)=>readWechatPanel(
    managed,action,args,current,'wechat-home'));
  const accountDesk=OAWechatAccountDesk(tool,openXLink,setWechatPage);
- const openWechatOverview=()=>{wechatRail.collapse();return openView(wechatPlatform,{user:true,focus:true});};
+ const openWechatOverview=()=>openView(wechatPlatform,{user:true,focus:true});
  const wechatOverview=OAWechatOverview((managed,args,current)=>readWechatPanel(
    managed,'list_published',args,current,'wechat-overview:'+args.connection_id),name,async(row,page,article)=>{
    if(!isWechat()||wechatConnection||!rows.some(item=>key(item)===key(row)&&item.binding_revision===row.binding_revision&&
@@ -1083,11 +1088,6 @@ SCRIPT = r'''
      if(article.drafts)articleReader.showDrafts();
      else void articleReader.openPublished(article.id,article.index,article.managed);
    }
- },cardContext.bind);
- const wechatRecommendations=OAWechatRecommendations(openWechatOverview,()=>{
-   if(!scopedWechat())return;
-   setWechatPage('settings',{rules:true});
-   if(!$('settingsPanel').hidden)$('settings-templates').click();
  },cardContext.bind);
  $('wechatAllAccountsBack').onclick=openWechatOverview;
  $('wechatProfileArticles').onclick=()=>setWechatPage('articles');
@@ -1227,6 +1227,7 @@ SCRIPT = r'''
    }
    paintAccountHeader();
    const row=current();
+   if(activePlatform===xhsPlatform)$('platformAccountRailName').setAttribute('aria-current',row?'false':'page');
    openAhoyBoard.paintAccountEvidence($('xAccountEvidence'),isXWorkspace()?row:null);
    if(isXWorkspace()){syncXHome();xOverviewCredits.sync();syncXToday();}
    syncOpenAhoyAccountDock();
@@ -1270,32 +1271,36 @@ SCRIPT = r'''
  async function renderAccounts({preserveSelection=false,localOnly=false}={}){
    const visible=rows.filter(row=>row.platform_id===activePlatform&&
      !(isXWorkspace()&&row.connection_id==='x-unavailable'));
-   const addAccount=isWechat()?addWechatAccount:isXWorkspace()?addXAccount:null;
-   const addWasFocused=document.activeElement===addAccount;
-   if(!accountList.childElementCount||visible.length!==renderedAccounts.length||visible.some((row,i)=>row!==renderedAccounts[i])){
-     const samePlatform=renderedAccounts[0]?.platform_id===activePlatform;
-     const previousScroll=samePlatform?accountList.scrollTop:0;
-     const focused=document.activeElement?.closest('.account')?.dataset.accountKey;
-     accountList.replaceChildren(...visible.map(row=>accountCard(row,!localOnly)));
-     if(!visible.length){const p=document.createElement('p');p.className='empty';OAUI.set(p,'尚未绑定账号');accountList.append(p);}
-     if(focused)Array.from(accountList.children).find(el=>el.dataset.accountKey===focused)?.querySelector('.account-select')?.focus({preventScroll:true});
-     renderedAccounts=visible;
-     accountList.scrollTop=previousScroll;
+   const addAccount=isWechat()?addWechatAccount:isXWorkspace()?addXAccount:
+     isAccountWorkspace()&&activePlatform===xhsPlatform&&bindingPlatform()?.binding_supported?addXhsAccount:null;
+   const focused=document.activeElement,focusedKey=focused?.closest('.account')?.dataset.accountKey;
+   const previousScroll=renderedPlatform===activePlatform?accountList.scrollTop:0;
+   const records=new Map();
+   for(const row of visible){
+     const id=key(row),old=renderedAccounts.get(id);
+     const duplicate=row.platform_id===wechatPlatform&&visible.some(other=>other!==row&&name(other)===name(row));
+     records.set(id,old?.row===row&&old.duplicate===duplicate?old:{row,duplicate,node:accountCard(row,duplicate),audienceRequested:false});
    }
-   if(addAccount){
-     if(addAccount.parentElement!==accountList)accountList.append(addAccount);
-     if(addWasFocused)addAccount.focus({preventScroll:true});
-   }
-   if(addAccount!==addWechatAccount)addWechatAccount.remove();
-   if(addAccount!==addXAccount)addXAccount.remove();
+   const next=[...(addAccount?[addAccount]:[]),...[...records.values()].map(record=>record.node)];
    const emptyNotice=$('platformAccountEmpty');
    emptyNotice.hidden=!(isAccountWorkspace()&&!visible.length);
-   if((isWechat()||isAccountWorkspace())&&!visible.length){
-     const empty=accountList.querySelector('.empty');
+   if(!visible.length){
      const state=openAhoyBoard.readState(activePlatform);
-     const label=state==='FAILED'?'账号读取失败':accountRead?'尚未绑定账号':'正在读取账号…';
-     OAUI.set(empty,label);
+     const label=(isWechat()||isAccountWorkspace())?
+       (state==='FAILED'?'账号读取失败':accountRead?'尚未绑定账号':'正在读取账号…'):'尚未绑定账号';
+     OAUI.set(railEmpty,label);next.push(railEmpty);
      if(!emptyNotice.hidden)OAUI.set(emptyNotice,label);
+   }
+   OAUpdateRailChildren(accountList,next);
+   renderedAccounts=records;renderedPlatform=activePlatform;
+   accountList.scrollTop=previousScroll;
+   if(focusedKey&&!focused.isConnected)records.get(focusedKey)?.node.querySelector('.account-select')?.focus({preventScroll:true});
+   if(isWechat()&&!checkingPlatform()&&!localOnly)for(const record of records.values()){
+     const count=record.node.querySelector('.oa-account-audience');
+     if(count&&!record.audienceRequested){
+       record.audienceRequested=true;
+       void readWechatAudience(record.row).then(value=>showAudience(count,value));
+     }
    }
    $('accountCount').textContent=String(visible.length);
    syncCapabilities();
@@ -1415,7 +1420,6 @@ SCRIPT = r'''
      if(!isWechat()){
        $('xPlatformOverviewBack').hidden=!isXWorkspace();
        $('platformAccountRailName').hidden=isXWorkspace();
-       if(!isXWorkspace())OAPlatformBranding.decorate($('platformAccountRailName'),activePlatform,platformName(activePlatform),OAUI);
      }
      if(accountPanel.parentElement!==picker)picker.append(accountPanel);
      platformNavigation.replaceChildren();
@@ -1555,7 +1559,13 @@ SCRIPT = r'''
  }
  const xNativePublish=OAXNativePublish(tool,current,openXLink,OAUI);
  const xPayer=OAXPayer((operation,args)=>tool('x.ui.action',{operation,arguments:args}),current,openXLink,
-   ()=>refresh({afterWrite:true}),reset=>xOverviewCredits.reload(reset),desktopXAuthorization);
+   ()=>refresh({afterWrite:true}),reset=>xOverviewCredits.reload(reset),desktopXAuthorization,{
+    openBilling:()=>openView(xPlatform,{user:true,focus:true,page:'billing'}),
+    backToOverview:async()=>{
+      await openView(xPlatform,{user:true,focus:true});
+      if(isXWorkspace()&&xPage==='overview')xOverviewCredits.focusSettings();
+    }
+   });
  xManagement=OAXManagement.mount((operation,args)=>tool('x.ui.action',{operation,arguments:args}),openXLink,async(cid,original)=>{await refresh({afterWrite:true});if(!closed&&original?.platform==='x'&&activePlatform==='x'&&original.epoch===platformEpoch&&original.intent===selectionIntent){const row=rows.find(r=>r.platform_id==='x'&&r.connection_id===cid);if(row&&platformConnection===cid)await select(key(row));}},{captureSelection:()=>({platform:activePlatform,epoch:platformEpoch,intent:selectionIntent}),selectedAccount:()=>current()?.platform_id==='x'?current().connection_id:null,sendChatRequest,canSendChatRequest:()=>!!hostCapabilities.message?.text,onStatusChange:updateXDeveloper});
  xhsManagement=OAXHSManagement.mount((operation,args)=>tool('xhs.ui.action',{operation,...args}),()=>refresh({afterWrite:true}),()=>current()?.platform_id==='xiaohongshu'?current().connection_id:null,buttons);
  projectContext=OAProjectContext.mount(async(operation,args)=>{
@@ -1598,12 +1608,15 @@ SCRIPT = r'''
   }});
  document.querySelectorAll('[data-workspace-project]').forEach(button=>button.addEventListener('click',()=>$('contextSettingsTab').click()));
  let xToolsOrigin=null;
- const xOverviewCredits=OAXOverviewCredits({openConsole:()=>openXLink('https://console.x.com/'),openBilling:xPayer.billing,
-   manualRefresh:xPayer.manualBalance,bindDeveloper:xPayer.bindDeveloper,
+ const xOverviewCredits=OAXOverviewCredits({openBilling:xPayer.billing,bindDeveloper:xPayer.bindDeveloper,
    read:async()=>content(await tool('x.ui.action',{operation:'PAYER_BALANCE_SNAPSHOT',arguments:{}})),
-   autoRefresh:async payer=>content(await tool('x.ui.action',{operation:'PAYER_BALANCE_REFRESH',arguments:{payer,mode:'AUTO'}})),
+   refreshBalance:async(payer,args)=>{
+     const reply=await tool('x.ui.action',{operation:'PAYER_BALANCE_REFRESH',arguments:{payer,...args}});
+     if(reply?.isError&&reply.structuredContent?.error==='X_PAYER_SELECTION_CHANGED')throw Error('X_PAYER_SELECTION_CHANGED');
+     return content(reply);
+   },
    scope:()=>{
-     const active=ready&&!closed&&isXWorkspace()&&!xBindingOpen&&!checkingPlatform();
+     const active=ready&&!closed&&isXWorkspace()&&xPage==='overview'&&!xBindingOpen;
      return {revision:catalogueChanges,overview:active&&!platformConnection&&!$('xOverview').hidden};
    }});
  let xHomeScope='',xHomeRun=0;
@@ -1868,6 +1881,7 @@ SCRIPT = r'''
    if(!isXWorkspace()||!current())return;
    const changed=xPage!==page;
    xPage=page;
+   xPayer.showBilling(false);
    closeXTools();
    contextOpen=false;projectContext.deactivate();
    const row=current();
@@ -1887,8 +1901,10 @@ SCRIPT = r'''
  }
  $('xPlatformOverviewBack').onclick=()=>{
    if(xBindingOpen){closeXTools();showSettings(xPlatform);xManagement.deactivate();}
-   platformRail.collapse();
    void openView(xPlatform,{user:true,focus:true});
+ };
+ $('platformAccountRailName').onclick=()=>{
+   void openView(xhsPlatform,{user:true});
  };
  $('xWorkspaceHome').onclick=()=>openXWorkspacePage('home',{focus:true});
  $('xHomeSettings').onclick=()=>openXWorkspacePage('settings',{focus:true});
@@ -2453,7 +2469,6 @@ SCRIPT = r'''
    if(wechatPage!=='profile'||original?.connection_id!==row.connection_id)
      profileReturnPage=original?.connection_id===row.connection_id?wechatPage:'all';
    $('wechatProfileFeedback').textContent='';
-   wechatRail.collapse();
    const committed=await openView(wechatPlatform,{user:true,connection:row.connection_id,page:'profile'});
    if(committed&&scopedWechat()?.connection_id===row.connection_id)$('wechatStatusBack').focus({preventScroll:true});
  }
@@ -2534,7 +2549,7 @@ SCRIPT = r'''
    if(activePlatform===wechatPlatform)await openWechatBinding();
  }
  async function manageBoardAccount(id,row,reauthorize=false){
-   if(id===douyinPlatform){
+   if(id===douyinPlatform||platformInfoRoute(id)){
      await openView(id,{user:true,focus:true,connection:row?.connection_id||''});
      return;
    }
@@ -2566,7 +2581,7 @@ SCRIPT = r'''
    capabilityCheck.sync(activePlatform,isWechat()?wechatConnection:platformConnection,rows,active);
  }
  $('capabilityOpenCurrent').onclick=()=>openCapabilities(activePlatform,current()?.connection_id||'');
- function boardAccountContext(node,anchor,row,primary,stale){
+ function boardAccountContext(node,anchor,row,primary,stale,more){
    cardContext.bind(node,anchor,()=>{
      const items=[{label:OAUI.format('打开本号'),run:primary}];
      if(stale||!rows.some(item=>sameBinding(item,row)))return items;
@@ -2584,7 +2599,7 @@ SCRIPT = r'''
          {label:OAUI.format('移除账号'),danger:true,run:event=>requestAccountRemoval(row,event,true)});
      }
      return items;
-   });
+   },more);
  }
  const douyinFilmReads=new Map();
  async function douyinShowcase(media_id,offset){
@@ -2604,9 +2619,6 @@ SCRIPT = r'''
    ui:OAUI,wechatName:name,decorate:(node,id,label,presentation)=>OAPlatformBranding.decorate(node,id,label,OAUI,presentation),
    avatar,manage:manageBoardAccount,detect:openCapabilities,reload:refreshWechatWorkspace,openLink:openXLink,
    accountContext:boardAccountContext,
-   openCanvas:()=>openView('jiusera-canvas',{user:true,focus:true}),
-   openLunify:()=>openView('l-unify-home',{user:true,focus:true}),
-   openAssets:()=>enterStudio('assets',{user:true,focus:true}),
    douyinVideoAction:async(operation,args,current)=>content(await (current?
      readPanelTool('wce.ui.douyin.video',{operation,...args},current,'douyin:'+operation):
      tool('wce.ui.douyin.video',{operation,...args}))),
@@ -2626,23 +2638,25 @@ SCRIPT = r'''
  const platformDialog=$('openAhoyPlatformDialog'),platformStatus=$('openAhoyPlatformStatus');
  const accountDock=$('openAhoyAccountTools');
  let platformRefreshPending=null,catalogueChanges=0,douyinDockConnection='';
- const currentDockPlatform=()=>view===douyinPlatform?douyinPlatform:view==='platform'&&accountRoutes.has(activePlatform)?activePlatform:'';
+ const currentDockPlatform=()=>view===douyinPlatform||platformInfoRoute(view)?view:view==='platform'&&accountRoutes.has(activePlatform)?activePlatform:'';
  function atPlatformHome(id){
    if(currentDockPlatform()!==id)return false;
    if(id===douyinPlatform)return openAhoyBoard.isDouyinOverview();
+   if(platformInfoRoute(id))return true;
    if(id===wechatPlatform)return !wechatConnection&&wechatPage==='all';
    if(id===xPlatform)return !platformConnection&&xPage==='overview'&&!xBindingOpen;
    return !platformConnection;
  }
  function syncOpenAhoyAccountDock(){
    const id=currentDockPlatform();
-   const account=!id?'':id===douyinPlatform?rows.find(row=>row.platform_id===id&&row.connection_id===douyinDockConnection)?.connection_id:id===wechatPlatform?scopedWechat()?.connection_id:current()?.connection_id;
+   const account=!id||platformInfoRoute(id)?'':id===douyinPlatform?rows.find(row=>row.platform_id===id&&row.connection_id===douyinDockConnection)?.connection_id:id===wechatPlatform?scopedWechat()?.connection_id:current()?.connection_id;
    for(const group of accountDock.children)group.hidden=group.dataset.platform!==id;
    accountDock.hidden=!account||id===wechatPlatform;
    wechatHome.dockVisible(id===wechatPlatform&&Boolean(account));
  }
  function syncOpenAhoyDock(){
    const id=currentDockPlatform(),dockRoute=id||view,changed=dockRoute!==lastDockRoute;
+   const open=Boolean(id)||view==='openahoy';
    if(changed&&platformDialog.open)platformDialog.close();
    lastDockRoute=dockRoute;
    const items=openAhoyOptions.firstElementChild;
@@ -2652,33 +2666,25 @@ SCRIPT = r'''
        button=document.createElement('button');button.type='button';button.dataset.platform=item.id;
        OAPlatformBranding.decorate(button,item.id,item.name,OAUI,'dock');
        button.onclick=()=>{
-         if(!button.disabled&&!atPlatformHome(item.id))void openView(item.id,{user:true});
+         if(!openAhoyOptions.inert&&!button.disabled&&!atPlatformHome(item.id))void openView(item.id,{user:true});
        };
        dockPlatformButtons.set(item.id,button);
        items.append(button);
      }
-     button.disabled=!item.navigable;
-     OAUI.attr(button,'aria-label',item.name);
-     if(item.navigable)OAUI.attr(button,'title',item.name);
-     else OAUI.attr(button,'title','{0} · 暂无工作台主页',item.name);
-     button.setAttribute('aria-pressed',String(item.id===id));
+     if(button.disabled===item.navigable)button.disabled=!item.navigable;
+     if(button.getAttribute('aria-label')!==OAUI.format(item.name))OAUI.attr(button,'aria-label',item.name);
+     const hint=item.navigable?item.name:'{0} · 暂无工作台主页';
+     const args=item.navigable?[]:[item.name];
+     if(button.title!==OAUI.format(hint,args))OAUI.attr(button,'title',hint,...args);
+     const active=String(item.id===id);
+     if(button.getAttribute('aria-pressed')!==active)button.setAttribute('aria-pressed',active);
    }
-   platformSettingsButton.hidden=!id||Boolean(dockPlatformButtons.get(id)?.disabled);
+   platformSettingsButton.hidden=!id||platformInfoRoute(id)||Boolean(dockPlatformButtons.get(id)?.disabled);
    const busy=Boolean(platformRefreshPending);
    platformRefreshButton.disabled=busy;
    platformRefreshButton.setAttribute('aria-busy',String(busy));
-   if(changed&&(id||view==='openahoy'))makeDockOptionVisible(dockPlatformButtons.get(id));
+   workbench.paintPlatformDock(open,dockPlatformButtons.get(id),changed);
    syncOpenAhoyAccountDock();
- }
- function makeDockOptionVisible(button){
-   requestAnimationFrame(()=>{
-     const track=$('wbDockEntries'),bounds=track.getBoundingClientRect();
-     const group=openAhoyOptions.getBoundingClientRect();
-     const {left,right}=group.width+8<=bounds.width||!button?group:button.getBoundingClientRect();
-     if(right>bounds.right)
-       track.scrollBy({left:right-bounds.right+4,behavior:'instant'});
-     else if(left<bounds.left)track.scrollBy({left:left-bounds.left-4,behavior:'instant'});
-   });
  }
  let platformDirectoryRequest=0;
  platformRefreshButton.onclick=async()=>{
@@ -2823,35 +2829,10 @@ SCRIPT = r'''
  const analytics=OAWechatAnalytics(readAnalytics,openXLink);
  const productProfile=JiuseraProfile({call:async args=>content(await tool('wce.ui.profile.session',args)),openLink:openXLink});
  const workbench=OAWorkbench({open:target=>openView(target,{user:true,focus:true}),bindCardContext:cardContext.bind,
-   readAnalytics,showcase:{
-     readShowcase:(onLate,current)=>homeRead({action:'home_catalog'},onLate,current,'home-catalog'),
-     readPublications:(cursor,onLate,current)=>homeRead({action:'home_publications',cursor},onLate,current,'home-publications'),
-     readCover:(action,args,current)=>homeRead({action,...args},undefined,current,action),
-     cancelReads:()=>{discardLateRead('home-catalog');discardLateRead('home-publications');},
-     studio:(action,args)=>mediaTool('wce.ui.studio',{action,...args}),
-     director:(action,args)=>mediaTool('wce.ui.video.director.media',{action,...args}),
-     openWork:(kind,row)=>{
-       const options={user:true,focus:true};
-       if(kind==='canvas')return openView('jiusera-canvas',{...options,shot:{scope:row.scope}});
-       if(kind==='music')return openView('l-unify',{...options,musicSelection:{project:row.project,song:row.song,version:row.version}});
-       if(kind==='assets')return openView(row.kind,{...options,asset:row});
-     },
-   },
+   readAnalytics,
    openLink:openXLink,platformName,platformDirectoryIcon:(node,id,label)=>OAPlatformBranding.decorate(node,id,label,OAUI),
    accountName:row=>name(row)||row.label||row.account_id||''});
  const video = OAVideoCredential((name,args)=>mediaTool(name,args),()=>ready&&!closed,paintModelCredential);
- const homeRead=async(args,onLate,current,lateGroup)=>{
-   const late=onLate&&((reply,error)=>{
-     if(!current())return;
-     try{onLate(error?null:content(reply),error);}catch(_){onLate(null,Error('HOST_ERROR'));}
-   });
-   while(!closed&&current()){
-     const value=content(await tool('wce.ui.studio',args,undefined,late,lateGroup));
-     if(value.state!=='READ_DEFERRED')return value;
-     await new Promise(resolve=>setTimeout(resolve,750));
-   }
-   throw Error('VIEW_CLOSED');
- };
  const mediaTool=async(name,args,onProgress)=>{
    const result=await tool(name,args,onProgress);
    if(result?.isError){
@@ -3001,7 +2982,7 @@ SCRIPT = r'''
  }
  for(const trigger of $('wbModels').querySelectorAll('[data-promo-provider]')){
    trigger.onclick=()=>openModelDetail(trigger.dataset.promoProvider,trigger);
-   const item=trigger.closest('.wb-model-promo,.wb-model-story');
+   const item=trigger.closest('.wb-model-story');
    if(item)cardContext.bind(item,trigger,()=>[{label:OAUI.format('查看模型详情'),run:trigger.onclick}]);
  }
  for(const link of $('wbModels').querySelectorAll('.wb-model-link,.wb-model-external'))link.addEventListener('click',event=>{
@@ -3299,6 +3280,10 @@ SCRIPT = r'''
  function renderView(){
    document.body.classList.toggle('oa-platform-view',view==='platform');
    document.body.classList.toggle('oa-x-workspace',isXWorkspace());
+   const billing=isXWorkspace()&&xPage==='billing';
+   if(billing){$('xHome').hidden=$('xOverview').hidden=true;xOverviewCredits.sync();syncXToday();
+     $('nativeWorkspace').closest('.oa-content').scrollTop=0;}
+   xPayer.showBilling(billing);
    if(!isXWorkspace()){
      $('xHome').hidden=$('xOverview').hidden=$('xWorkspaceHome').hidden=true;
      if(xHomeScope)syncXHome();
@@ -3314,12 +3299,15 @@ SCRIPT = r'''
    $('openAhoyHome').hidden=view!=='about';
    syncModelWorkspace();
    $('nativeWorkspace').hidden=view!=='platform';
-   const screen=view==='studio'?(mediaView==='desk'?'canvas':mediaView):view;
+   const screen=view==='studio'?(mediaView==='desk'?'canvas':mediaView):platformInfoRoute(view)?'platform-info':view;
    const previous=document.body.dataset.workbench;
    if(previous==='l-unify'&&screen!==previous){globalThis.OAIMWVideo?.forgetFolded?.();OAStudio.closeStudio();}
    if(previous!==screen&&['l-unify-home','l-unify-songs'].includes(previous))OAStudio.closeHome(screen);
    workbench.paint(screen,{showCanvas:screen==='canvas'});
+   openAhoyBoard.showPlatformInfo(platformInfoRoute(view)?view:'');
    productProfile.show(screen==='profile');
+   if(!accountRead&&!refreshTask&&!billing&&(view==='platform'||view==='openahoy'||view===douyinPlatform||
+      screen==='assets'&&assetKind==='sources'))void refresh();
    syncOpenAhoyDock();
    paintStudioNavigation();
    guide?.render();
@@ -3546,6 +3534,7 @@ SCRIPT = r'''
  };
  async function openView(target,{user=false,focus=false,shot,asset,connection='',page,modelSection,modelProvider,musicSelection,musicProject,musicFeature,imwVideo=false,imwBinding,foldedScope}={}){
    if(target==='jiusera-monitor'||target==='media'){target='l-unify';imwVideo=true;}
+   if(target===xPlatform&&page==='billing')connection='';
    imwIntent++;imwPending=null;setIMWOpening(false);
    closeFloatingMenus();
    if(closed||!ready)return;
@@ -3570,7 +3559,7 @@ SCRIPT = r'''
    }
    if(activePlatform!==target||view!=='platform')notice('');
    if(user)explicitNavigation=true;
-   if(['about','models','audio-workspace','published','openahoy','profile',douyinPlatform].includes(target)||lunifyRoutes.has(target)){
+   if(['about','models','audio-workspace','published','openahoy','profile',douyinPlatform].includes(target)||lunifyRoutes.has(target)||platformInfoRoute(target)){
      if(target==='models'){
        modelGroup=modelGroupOf(modelSection);
        activeModel=modelId(modelProvider);
@@ -3604,7 +3593,8 @@ SCRIPT = r'''
        const tile=modelTiles.get(previousModel)||[...modelTiles.values()].find(card=>card.dataset.modelGroup===modelGroup);
        restoreModelFocus(tile||$('wbModelsTitle'));
      }else if(target!=='models')modelDetailTrigger=null;
-     if(focus&&target!=='models')$({about:'homeTitle','audio-workspace':'wbAudioWorkTitle',published:'wbPublishedTitle',openahoy:'wbOpenAhoyTitle',profile:'wbProfileTitle',douyin:'wbDouyinTitle',
+     if(focus&&platformInfoRoute(target))$('wbPlatformInfoTitle').focus({preventScroll:true});
+     else if(focus&&target!=='models')$({about:'homeTitle','audio-workspace':'wbAudioWorkTitle',published:'wbPublishedTitle',openahoy:'wbOpenAhoyTitle',profile:'wbProfileTitle',douyin:'wbDouyinTitle',
        'l-unify-home':'wbMusicHomeTitle','l-unify-songs':'wbMusicSongsTitle','l-unify':'wbMusicTitle'}[target])?.focus();
      if(focus&&douyinReturn)openAhoyBoard.focusAccount(douyinPlatform,douyinReturn.connection);
      return;
@@ -3712,13 +3702,12 @@ SCRIPT = r'''
      wechatOverview.target(rows.filter(item=>item.platform_id===wechatPlatform),true);
  });
  $('showAdd').addEventListener('click',secure);
- addWechatAccount.type='button';
  addWechatAccount.className='oa-wechat-add-account';
- const addWechatIcon=document.createElement('span'),addWechatLabel=document.createElement('span');
- addWechatIcon.textContent='＋';addWechatIcon.setAttribute('aria-hidden','true');
- OAUI.set(addWechatLabel,'添加公众号');addWechatAccount.append(addWechatIcon,addWechatLabel);
- OAUI.attr(addWechatAccount,'aria-label','添加公众号');OAUI.attr(addWechatAccount,'title','添加公众号');
- addWechatAccount.addEventListener('click',secure);
+ addXhsAccount.id='xhsRailBind';
+ for(const [button,label] of [[addWechatAccount,'添加公众号'],[addXhsAccount,'扫码绑定小红书']]){
+   OAAccountBindButton(button,label,OAUI);
+   button.addEventListener('click',secure);
+ }
  $('accountCreate').addEventListener('click',async()=>{
    const row=current(),original=selected,editor=row&&editors.get(row.platform_id);if(!editor||!platform(row.platform_id)?.settings_supported)return;
    revealAccountConfiguration(row);
@@ -3755,7 +3744,7 @@ SCRIPT = r'''
    const launch=addressLaunch.target?addressLaunch:hostLaunch;
    void openView(launch?.target||homeView,launch||{});
    productProfile.start();
-   buttons();await refresh();
+   buttons();
    // Optional host checks run after the first paint.
    requestAnimationFrame(()=>requestAnimationFrame(()=>{
      if(closed||!ready)return;
@@ -3821,10 +3810,10 @@ def resource():
     from .x_operations_ui import SCRIPT as x_operations_script
     from .x_collections_ui import SCRIPT as x_collections_script
     from .x_management_ui import HOME_HTML as x_home_html, HTML as x_html, SCRIPT as x_script
-    from .x_billing_ui import ACCOUNT as x_payer_account, DIALOG as x_payer_dialog, OVERVIEW as x_payer_overview
+    from .x_billing_ui import ACCOUNT as x_payer_account, DIALOG as x_payer_dialog, OVERVIEW as x_payer_overview, PAGE as x_payer_page
     from .x_billing_ui import SCRIPT as x_payer_script, STYLE as x_payer_style
     overview='<section id="xOverview" aria-label="X 平台总览" hidden>'
-    x_home_html=x_home_html.replace(overview,overview+x_payer_overview,1)
+    x_home_html=x_home_html.replace(overview,overview+x_payer_overview,1)+x_payer_page
     home_action='<button type="button" id="xHomeSettings">设置</button>'
     x_home_html=x_home_html.replace(home_action,home_action+x_payer_account,1)
     from .xhs_management_ui import HTML as xhs_html, SCRIPT as xhs_script

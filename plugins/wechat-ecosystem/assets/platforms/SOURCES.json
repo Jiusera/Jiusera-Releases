@@ -121,6 +121,82 @@
       "source_sha256": "0b31005ccf765a9d37be2c42f1d36e44572ccadb088250626d9905ae5d4f3d21",
       "extraction": "Simple Icons transparent vector TV silhouette. Exact path, with the catalog brand fill #00A1D6.",
       "verified_at": "2026-11-23"
+    },
+    "weibo.svg": {
+      "sha256": "4374eeb55d621372cb6982be96568d90e4750b06fcb4ab50e7ac2c4c74b645f5",
+      "page": "https://github.com/simple-icons/simple-icons/blob/51aa779cf8c16e1a902f543be406688d22fa7db9/icons/sinaweibo.svg",
+      "source": "https://raw.githubusercontent.com/simple-icons/simple-icons/51aa779cf8c16e1a902f543be406688d22fa7db9/icons/sinaweibo.svg",
+      "source_sha256": "44facf47c6bfa06c312c28acda6aa2ed404ef7f68c2897c8f33ad51b6ba94059",
+      "color_metadata": "https://github.com/simple-icons/simple-icons/blob/51aa779cf8c16e1a902f543be406688d22fa7db9/data/simple-icons.json",
+      "source_brand_reference": "https://en.wikipedia.org/wiki/Sina_Weibo",
+      "license": "https://github.com/simple-icons/simple-icons/blob/51aa779cf8c16e1a902f543be406688d22fa7db9/LICENSE.md",
+      "trademark_note": "Simple Icons project CC0; upstream supplies no separate icon license. Trademark rights are unaffected. Used only as a platform identifier.",
+      "extraction": "Unchanged vector path. Tightened viewBox around its visible bounds; fill #E6162D.",
+      "verified_at": "2026-12-07"
+    },
+    "kuaishou.svg": {
+      "sha256": "d89a3577ffa2f2dcd59d978be51351eab79683242f3e94dd9eb72638a0c47944",
+      "page": "https://github.com/simple-icons/simple-icons/blob/51aa779cf8c16e1a902f543be406688d22fa7db9/icons/kuaishou.svg",
+      "source": "https://raw.githubusercontent.com/simple-icons/simple-icons/51aa779cf8c16e1a902f543be406688d22fa7db9/icons/kuaishou.svg",
+      "source_sha256": "6fd3afc958574cf6aafafa5a4085d7903dec61d20e0ee737f632b0c815da764e",
+      "color_metadata": "https://github.com/simple-icons/simple-icons/blob/51aa779cf8c16e1a902f543be406688d22fa7db9/data/simple-icons.json",
+      "source_brand_reference": "https://www.kuaishou.com/official/material-lib",
+      "license": "https://github.com/simple-icons/simple-icons/blob/51aa779cf8c16e1a902f543be406688d22fa7db9/LICENSE.md",
+      "trademark_note": "Simple Icons project CC0; upstream supplies no separate icon license. Trademark rights are unaffected. Used only as a platform identifier.",
+      "extraction": "Unchanged vector path. Tightened viewBox around its visible bounds; fill #FF4906.",
+      "verified_at": "2026-12-07",
+      "brand_guidelines": "https://www.kuaishou.com/official/material-lib"
+    },
+    "youtube.svg": {
+      "sha256": "66f4698e2ded0df9b86e0b97fdde33dcb37ec58f92981e4210c11eb2d000418c",
+      "page": "https://github.com/simple-icons/simple-icons/blob/51aa779cf8c16e1a902f543be406688d22fa7db9/icons/youtube.svg",
+      "source": "https://raw.githubusercontent.com/simple-icons/simple-icons/51aa779cf8c16e1a902f543be406688d22fa7db9/icons/youtube.svg",
+      "source_sha256": "5038808acbbc4e6edda16cbeb1cc6dec80e4e4ee4e227e039c41229fa222aa8c",
+      "color_metadata": "https://github.com/simple-icons/simple-icons/blob/51aa779cf8c16e1a902f543be406688d22fa7db9/data/simple-icons.json",
+      "source_brand_reference": "https://www.youtube.com/howyoutubeworks/resources/brand-resources/#logos-icons-and-colors",
+      "license": "https://github.com/simple-icons/simple-icons/blob/51aa779cf8c16e1a902f543be406688d22fa7db9/LICENSE.md",
+      "trademark_note": "Simple Icons project CC0; upstream supplies no separate icon license. Trademark rights are unaffected. Used only as a platform identifier.",
+      "extraction": "Unchanged vector path. Tightened viewBox around its visible bounds; fill #FF0000.",
+      "verified_at": "2026-12-07",
+      "brand_guidelines": "https://www.youtube.com/howyoutubeworks/resources/brand-resources/#logos-icons-and-colors"
+    },
+    "threads.svg": {
+      "sha256": "f19f3818959ef39ec4f422eb9d32a40f75cf6e6b1d8ea1700fa8107efe2cfdf7",
+      "page": "https://github.com/simple-icons/simple-icons/blob/51aa779cf8c16e1a902f543be406688d22fa7db9/icons/threads.svg",
+      "source": "https://raw.githubusercontent.com/simple-icons/simple-icons/51aa779cf8c16e1a902f543be406688d22fa7db9/icons/threads.svg",
+      "source_sha256": "3511f687f9a5713a3700130627f8d3611fb4cd54d3a9757071c93652c7fe16e8",
+      "color_metadata": "https://github.com/simple-icons/simple-icons/blob/51aa779cf8c16e1a902f543be406688d22fa7db9/data/simple-icons.json",
+      "source_brand_reference": "https://www.meta.com/brand/resources/instagram/threads",
+      "license": "https://github.com/simple-icons/simple-icons/blob/51aa779cf8c16e1a902f543be406688d22fa7db9/LICENSE.md",
+      "trademark_note": "Simple Icons project CC0; upstream supplies no separate icon license. Trademark rights are unaffected. Used only as a platform identifier.",
+      "extraction": "Unchanged vector path. Tightened viewBox around its visible bounds; fill #000000.",
+      "verified_at": "2026-12-07",
+      "brand_guidelines": "https://www.meta.com/brand/resources/instagram/threads"
+    },
+    "threads-dark.svg": {
+      "sha256": "9ebe6486cd44a5ba07defa394ee43ca47335a0d2789894495ea19ab2b808c323",
+      "page": "https://github.com/simple-icons/simple-icons/blob/51aa779cf8c16e1a902f543be406688d22fa7db9/icons/threads.svg",
+      "source": "https://raw.githubusercontent.com/simple-icons/simple-icons/51aa779cf8c16e1a902f543be406688d22fa7db9/icons/threads.svg",
+      "source_sha256": "3511f687f9a5713a3700130627f8d3611fb4cd54d3a9757071c93652c7fe16e8",
+      "color_metadata": "https://github.com/simple-icons/simple-icons/blob/51aa779cf8c16e1a902f543be406688d22fa7db9/data/simple-icons.json",
+      "source_brand_reference": "https://www.meta.com/brand/resources/instagram/threads",
+      "license": "https://github.com/simple-icons/simple-icons/blob/51aa779cf8c16e1a902f543be406688d22fa7db9/LICENSE.md",
+      "trademark_note": "Simple Icons project CC0; upstream supplies no separate icon license. Trademark rights are unaffected. Used only as a platform identifier.",
+      "extraction": "Unchanged vector path. Tightened viewBox around its visible bounds; fill #FFFFFF.",
+      "verified_at": "2026-12-07",
+      "brand_guidelines": "https://www.meta.com/brand/resources/instagram/threads"
+    },
+    "zhihu.svg": {
+      "sha256": "8f2f0452d78660a5f5e77e1c05f81213db59bc41dfe64bcc413345d0db7b457e",
+      "page": "https://github.com/simple-icons/simple-icons/blob/51aa779cf8c16e1a902f543be406688d22fa7db9/icons/zhihu.svg",
+      "source": "https://raw.githubusercontent.com/simple-icons/simple-icons/51aa779cf8c16e1a902f543be406688d22fa7db9/icons/zhihu.svg",
+      "source_sha256": "3c8d91d4f30d220a8655f17aa4e119f5be8c0d66f5fcf939aecaed8699c628ce",
+      "color_metadata": "https://github.com/simple-icons/simple-icons/blob/51aa779cf8c16e1a902f543be406688d22fa7db9/data/simple-icons.json",
+      "source_brand_reference": "https://www.zhihu.com",
+      "license": "https://github.com/simple-icons/simple-icons/blob/51aa779cf8c16e1a902f543be406688d22fa7db9/LICENSE.md",
+      "trademark_note": "Simple Icons project CC0; upstream supplies no separate icon license. Trademark rights are unaffected. Used only as a platform identifier.",
+      "extraction": "Unchanged vector path. Tightened viewBox around its visible bounds; fill #0084FF.",
+      "verified_at": "2026-12-07"
     }
   },
   "display": "contain; symmetric 5px padding in 30px tile; no invented official numeric minimum/clear-space rule; host light/dark chooses matching official X variant, no global theme/layout redesign"

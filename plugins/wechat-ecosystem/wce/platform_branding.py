@@ -14,6 +14,11 @@ _PLATFORMS = {
     'tiktok': ('TikTok', 'tiktok.png', 'tiktok.png'),
     'bilibili': ('哔哩哔哩', 'bilibili.ico', 'bilibili.ico'),
     'instagram': ('Instagram', 'instagram.png', 'instagram.png'),
+    'weibo': ('微博', 'weibo.svg', 'weibo.svg'),
+    'kuaishou': ('快手', 'kuaishou.svg', 'kuaishou.svg'),
+    'youtube': ('YouTube', 'youtube.svg', 'youtube.svg'),
+    'threads': ('Threads', 'threads.svg', 'threads-dark.svg'),
+    'zhihu': ('知乎', 'zhihu.svg', 'zhihu.svg'),
 }
 
 
@@ -56,8 +61,11 @@ def script():
         'wechat_official_account': ('official-account-dock.svg', 'official-account-dock.svg'),
         'xiaohongshu': ('xiaohongshu-dock.png', 'xiaohongshu-dock.png'),
         'douyin': ('douyin-dock-light.png', 'douyin-dock-dark.png'),
+        'bilibili': ('bilibili-tv.svg', 'bilibili-tv.svg'),
     }
-    for presentation, files in (('board', board_files), ('dock', dock_files)):
+    rail_files = dock_files | {'xiaohongshu': ('xiaohongshu-app-icon.png', 'xiaohongshu-app-icon.png')}
+    presentations = ('board', 'dock', 'rail')
+    for presentation, files in zip(presentations, (board_files, dock_files, rail_files)):
         for platform_id, (light_file, dark_file) in files.items():
             mark = marks[platform_id]
             light = _source(light_file)
@@ -65,7 +73,7 @@ def script():
                                   'dark': light if light_file == dark_file else _source(dark_file)}
     sources = {}
     for mark in marks.values():
-        for variant in [mark, *(mark[role] for role in ('board', 'dock') if role in mark)]:
+        for variant in [mark, *(mark[role] for role in presentations if role in mark)]:
             for theme in ('light', 'dark'):
                 uri = variant[theme]
                 variant[theme] = sources.setdefault(uri, len(sources))
@@ -73,14 +81,14 @@ def script():
             + ';const marks=' + json.dumps(marks, separators=(',', ':')) + r''';
  function decorate(button,id,fallback,ui,presentation){
   const mark=Object.hasOwn(marks,id)?marks[id]:null;
-  const value=presentation==='board'?mark?.board??mark:presentation==='dock'?mark?.dock??mark:mark;
+  const value=mark?.[presentation]??mark;
   button.replaceChildren();
   if(value){const box=document.createElement('span');box.className='oa-platform-mark';box.dataset.brand=id;box.setAttribute('aria-hidden','true');
    const image=(src,variant='')=>{const img=document.createElement('img');img.className='oa-platform-logo'+(variant?' oa-platform-logo--'+variant:'');img.src=sources[src];img.alt='';return img;};
    if(value.dark!==value.light)box.append(image(value.light,'light'),image(value.dark,'dark'));else box.append(image(value.light));
    button.append(box);
   }
-  if(presentation==='dock')return;
+  if(presentation==='dock'||presentation==='rail')return;
   const text=document.createElement('span');text.className='oa-platform-label';if(ui&&(value||!fallback))ui.set(text,value?.name||'原平台当前不可用');else text.textContent=value?value.name:fallback;button.append(text);
  }
  for(const image of document.querySelectorAll('.oa-platform-mark > img[data-platform-source]')){

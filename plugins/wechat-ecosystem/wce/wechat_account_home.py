@@ -73,14 +73,6 @@ STYLE = '''
 #wechatAccountHome [hidden]{display:none!important}
 #wechatAccountHome{container:wx-home-width / inline-size}
 body.oa-management.oa-native.oa-wechat-view #wechatWorkspaceMain #wechatAccountHome{inline-size:100%;margin-inline:0}
-@media(min-width:700px){
- body.oa-management.oa-native.oa-wechat-view .oa-shell:has(#wechatAccountHome:not([hidden]))>.oa-content{
-  padding-inline:clamp(12px,1.2vw,22px) clamp(39px,3.2vw,50px)
- }
- body.oa-management.oa-native.oa-wechat-view #nativeWorkspace:has(#wechatAccountHome:not([hidden])){
-  --wx-workspace-gap:clamp(10px,1vw,16px)
- }
-}
 #wechatAccountHome :is(h1,h2,h3,p,ol){margin:0}
 #wechatAccountHome :is(p:empty,#wxHomeTodo:empty){display:none}
 .wx-home-statcontent>header{

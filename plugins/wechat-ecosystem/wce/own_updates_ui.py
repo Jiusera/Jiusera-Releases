@@ -640,8 +640,8 @@ def decorate(value, installed_version, uri):
         "const $=id=>document.getElementById(id),bridge=window.parent,pending=new Map();":
             "const $=id=>document.getElementById(id),bridge=window.parent,pending=new Map();\n const softwareUpdates=OASoftwareUpdates.mount(rpc," + json.dumps(installed_version).replace('<', '\\u003c') + ',discardLateRead);',
         'function dispose(){': 'function dispose(){softwareUpdates.dispose();',
-        'buttons();await refresh();': ('softwareUpdates.ready(hostCapabilities);'
-            'requestAnimationFrame(()=>{if(!closed&&ready)softwareUpdates.startAutomatic();});buttons();await refresh();'),
+        'productProfile.start();': ('productProfile.start();softwareUpdates.ready(hostCapabilities);'
+            'requestAnimationFrame(()=>{if(!closed&&ready)softwareUpdates.startAutomatic();});'),
     }
     for before, after in seams.items():
         if text.count(before) != 1:

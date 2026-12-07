@@ -10,9 +10,7 @@ body.oa-management.oa-native.oa-wechat-view .oa-sidebar {
 }
 body.oa-management.oa-native.oa-wechat-view .oa-content {
  height:100%;min-height:0;min-width:0;max-width:none;overflow:hidden;
- --wx-list-inset:7px;
- --wx-content-top:var(--wb-top);
- padding:calc(var(--wx-content-top) - var(--wx-list-inset)) max(50px,2.2vw) var(--wb-dock,64px) clamp(12px,2.2vw,32px)
+ padding:var(--oa-rail-top) clamp(39px,3.2vw,50px) var(--wb-dock,64px) var(--oa-rail-edge)
 }
 .oa-native.oa-wechat-view #nativeWorkspace:not([hidden]) {
  display:flex;flex-direction:column;height:100%;min-height:0;min-width:0;overflow:hidden
@@ -46,85 +44,14 @@ body.oa-management.oa-native.oa-wechat-view .oa-content {
 #wbWechatTools .oa-more-popover:not([popover]){
  inset-inline:auto calc(100% + 5px);inset-block-start:0
 }
-.oa-native.oa-wechat-view #wechatAccountPicker{flex:none;min-width:0;min-height:0;margin:0 0 5px}
-body.oa-management.oa-native.oa-wechat-view #wechatAccountPicker #accountPanel{
- display:flex;flex-direction:column;min-height:0;max-height:none;
- margin:0;padding:0;border:0;background:transparent;box-shadow:none
-}
-body.oa-management.oa-native.oa-wechat-view #wechatAccountPicker #accountPanel #accounts{
- display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,148px),1fr));align-content:start;
- gap:10px;width:100%;min-height:0;max-height:min(142px,23dvh);padding:var(--wx-list-inset);
- overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;
- background:transparent;border:0;border-radius:0;box-shadow:none
-}
-body.oa-management.oa-native.oa-wechat-view #wechatAccountPicker #accountPanel #accounts>:is(.account,.oa-wechat-add-account){
- width:auto;min-width:0;max-width:none;border:0;border-radius:12px;
- background:var(--oh-surface);box-shadow:var(--oh-control);color:var(--oh-text)
-}
-.oa-management.oa-native.oa-wechat-view #accounts>.oa-wechat-add-account{
- display:flex;align-items:center;justify-content:center;gap:5px;min-height:53px;
- padding:6px 8px;border-radius:12px;font-size:13px;font-weight:650;
- white-space:normal;overflow-wrap:anywhere
-}
-.oa-management.oa-native.oa-wechat-view #accounts>.oa-wechat-add-account>span:first-child{
- font-size:17px;line-height:1
-}
-.oa-management.oa-native.oa-wechat-view #accounts>.oa-wechat-add-account:focus-visible{
- outline:2px solid var(--wb-active);outline-offset:2px
-}
-body.oa-management.oa-native.oa-wechat-view #wechatAccountPicker #accounts>.oa-wechat-add-account:active:not(:disabled){
- box-shadow:var(--oh-press);color:var(--oh-selected)
-}
-body.oa-management.oa-native.oa-wechat-view #wechatAccountPicker #accountPanel #accounts>.account.is-selected{
- box-shadow:var(--oh-press);color:var(--oh-selected)
-}
-.oa-management.oa-native.oa-wechat-view #wechatAccountPicker #accounts .account-select{
- min-height:53px;padding:6px 3px 6px 9px;border-radius:12px;background:transparent;box-shadow:none
-}
-.oa-management.oa-native.oa-wechat-view #wechatAccountPicker #accounts .oa-account-menu summary{
- width:29px;height:44px;background:transparent;box-shadow:none
-}
-
-body.oa-management.oa-native.oa-wechat-view #wechatAccountPicker #accountPanel #accounts>.oa-wechat-account-card{
- --wx-account-surface:color-mix(in srgb,var(--ink) 3%,var(--oh-surface));
- --wx-account-shadow:0 1px 3px color-mix(in srgb,var(--ink) 19%,transparent);
- --wx-account-chevron:36px;--wx-account-head:65px;
- display:block;position:relative;align-self:start;isolation:isolate;
- background:var(--wx-account-surface);box-shadow:var(--wx-account-shadow);color:var(--ink)
-}
-body.oa-management.oa-native.oa-wechat-view #wechatAccountPicker #accountPanel #accounts>.oa-wechat-account-card.is-selected{
- --wx-account-surface:color-mix(in srgb,var(--wb-active) 14%,var(--oh-surface))
-}
 .oa-wechat-account-card,.oa-wechat-account-card *{-webkit-tap-highlight-color:transparent}
-.oa-management.oa-native.oa-wechat-view #wechatAccountPicker #accounts .oa-wechat-account-card>.account-select{
- position:relative;width:100%;
- padding:8px var(--wx-account-chevron) 8px 9px;min-height:var(--wx-account-head);gap:9px;min-width:0;
- border-radius:inherit;background:transparent!important;box-shadow:none!important
-}
-body.oa-management.oa-native.oa-wechat-view #wechatAccountPicker #accountPanel #accounts>.oa-wechat-account-card:not(:has(.oa-wechat-account-actions[open])):has(>.account-select[data-card-hover]){
- background:transparent;box-shadow:none
-}
-.oa-wechat-account-card:not(:has(.oa-wechat-account-actions[open]))>.account-select>.jiu-card-motion-face{
- background:var(--wx-account-surface)!important;box-shadow:var(--wx-account-shadow)!important
-}
-.oa-wechat-account-card:has(.oa-wechat-account-actions[open])>.account-select>.jiu-card-motion-face{display:none!important}
-.oa-wechat-account-card:has(.oa-wechat-account-actions[open]) .jiu-card-motion-part{transform:none!important;transition:none}
 .oa-management.oa-native.oa-wechat-view #wechatAccountPicker #accounts .oa-wechat-account-actions{
  position:static;display:block;width:100%;margin:0;pointer-events:none
 }
-.oa-management.oa-native.oa-wechat-view #wechatAccountPicker #accounts .oa-wechat-account-actions summary{
- position:absolute;inset-block-start:0;inset-inline-end:0;z-index:1;
- width:var(--wx-account-chevron);height:var(--wx-account-head);pointer-events:auto;
- border-radius:8px;color:var(--muted);-webkit-tap-highlight-color:transparent
-}
+.oa-management.oa-native.oa-wechat-view #wechatAccountPicker #accounts .oa-wechat-account-actions summary{pointer-events:auto}
 html:not([data-jiu-card-pointer]) .oa-wechat-account-actions summary:focus-visible{
  outline:2px solid var(--oa-focus);outline-offset:-3px
 }
-.oa-wechat-account-actions summary>span{
- width:7px;height:7px;border-inline-end:2px solid currentColor;border-block-end:2px solid currentColor;
- transform:translateY(-2px) rotate(45deg)
-}
-.oa-wechat-account-actions[open] summary>span{transform:translateY(2px) rotate(225deg)}
 .oa-management.oa-native.oa-wechat-view #wechatAccountPicker #accounts .oa-wechat-account-actions>div{
  width:100%;min-width:0;position:static;pointer-events:auto;box-sizing:border-box;
  gap:0;background:transparent;box-shadow:none;border-radius:0;padding:0 9px 8px;white-space:normal
@@ -139,11 +66,6 @@ html:not([data-jiu-card-pointer]) .oa-wechat-account-actions summary:focus-visib
 .oa-management.oa-native.oa-wechat-view #wechatAccountPicker #accounts .oa-wechat-account-actions>div button:focus-visible{
  outline:2px solid var(--oa-focus,var(--wb-active));outline-offset:-1px
 }
-.oa-management.oa-native.oa-wechat-view #wechatAccountPicker #accounts .oa-wechat-account-avatar{
- width:34px;height:34px;flex:0 0 34px;display:grid;place-items:center;border-radius:10px;
- background:color-mix(in srgb,var(--wb-active) 25%,var(--oh-surface));
- color:var(--ink);font-size:15px;font-weight:700;line-height:1;overflow:hidden
-}
 :is(.oa-wechat-account-facts,.oa-x-account-facts){display:flex;align-items:baseline;flex-wrap:wrap;gap:1px 6px;min-width:0}
 .oa-wechat-account-card .oa-account-audience,#platformAccountRail .oa-x-account-card .oa-account-audience{
  font-size:12px;font-weight:630;font-variant-numeric:tabular-nums;
@@ -156,18 +78,6 @@ html:not([data-jiu-card-pointer]) .oa-wechat-account-actions summary:focus-visib
 .oa-wechat-account-details dt{color:var(--muted);margin:0}
 .oa-wechat-account-details dd{margin:1px 0 5px;overflow-wrap:anywhere}
 .oa-wechat-account-details dd:last-child{margin-bottom:0}
-@media(max-width:560px){
- .oa-management.oa-native.oa-wechat-view #wechatAccountPicker #accounts .oa-wechat-account-avatar{
-   width:27px;height:27px;flex-basis:27px;font-size:13px
- }
- .oa-management.oa-native.oa-wechat-view #wechatAccountPicker #accounts .oa-wechat-account-card>.account-select{
-   padding-inline:6px 28px;gap:6px
- }
-
-}
-
-.oa-management.oa-native.oa-wechat-view #wechatAccountPicker #accounts .oa-account-copy>strong{font-size:13px}
-.oa-management.oa-native.oa-wechat-view #wechatAccountPicker #accounts .status{white-space:normal}
 .oa-native.oa-wechat-view #accounts .oa-account-id-tail{
  color:var(--oh-muted,var(--muted));font-size:10px;font-variant-numeric:tabular-nums;line-height:1.2
 }
@@ -257,7 +167,6 @@ body.oa-management.oa-native.oa-wechat-view:has(:is(#wechatPictures,#wxContentTo
  .oa-native.oa-wechat-view #rulesSheet {flex:1;min-height:0;box-shadow:none}
 }
 @media(max-width:560px){
- .oa-native.oa-wechat-view #wechatAccountPicker #accounts .avatar{width:19px;height:19px;flex-basis:19px}
 }
 @media(max-height:640px){
  body.oa-management.oa-native.oa-wechat-view #settingsPanel:not([hidden]){
@@ -369,12 +278,13 @@ STYLE += """
 }
 .oa-management #wechatWorkspaceMain>#notice.error{margin:8px 0}
 body.oa-management.oa-native.oa-wechat-view #nativeWorkspace:not([hidden]){
- --wx-account-column:clamp(168px,17vw,205px);--wx-workspace-gap:clamp(10px,2vw,26px);
- display:grid;grid-template:minmax(0,1fr)/var(--wx-account-column) minmax(0,1fr);
+ --wx-workspace-gap:clamp(10px,1vw,16px);
+ display:grid;grid-template:minmax(0,1fr)/var(--oa-rail-width) minmax(0,1fr);
  column-gap:var(--wx-workspace-gap);overflow:visible;width:100%;margin:0
 }
 body.oa-management.oa-native.oa-wechat-view #wechatAccountPicker{
- grid-area:1/1;position:relative;display:flex;flex-direction:column;min-height:0;margin:0;z-index:2
+ grid-area:1/1;position:relative;display:flex;flex-direction:column;min-height:0;margin:0;z-index:2;
+ align-self:start;block-size:calc(100dvh - var(--oa-rail-top) - var(--wb-dock,64px))
 }
 .oa-wechat-view #wechatWorkspaceMain{
  grid-area:1/2;display:flex;flex-direction:column;min-height:0;min-width:0;overflow:hidden
@@ -388,60 +298,9 @@ body.oa-management.oa-native.oa-wechat-view #wechatWorkspaceMain #wechatAccountH
 .oa-wechat-view #wechatWorkspaceMain #wechatAccountHome,.oa-wechat-view #wechatWorkspaceMain #wechatAllHome{
  inline-size:min(100%,1100px);margin-inline:auto
 }
-.oa-wechat-view .wx-rail-tools{display:flex;gap:5px;padding:var(--wx-list-inset)}
-body.oa-management.oa-native.oa-wechat-view .wx-rail-tools>button:not([hidden]){
- display:flex;align-items:center;justify-content:flex-start;gap:7px;min-height:36px;min-width:0;background:transparent;
- box-shadow:none;border:0;border-radius:8px;color:var(--ink);font-size:13px;padding:0 6px;text-align:start;white-space:normal
-}
-body.oa-management.oa-native.oa-wechat-view #wechatAllAccountsBack{
- position:relative;align-self:start;justify-content:center;margin-inline:auto;gap:8px;color:var(--ink);font-size:16px;font-weight:680;
- background:none!important;border:0!important;border-radius:0;box-shadow:none!important;
- transform:none!important;translate:none!important;scale:none!important;transition:none
-}
-body.oa-management.oa-native.oa-wechat-view #wechatAllAccountsBack:focus-visible{
- outline:2px solid var(--oa-focus,var(--ink));outline-offset:1px
-}
-#wechatAllAccountsBack .oa-platform-mark{display:grid;place-items:center;width:24px;height:24px;flex:0 0 24px;padding:3px}
-#wechatAllAccountsBack .oa-platform-logo{display:block;width:100%;height:100%;object-fit:contain}
-#wechatRailToggle .oa-icon{width:14px;height:14px}
-#wechatRailToggle[aria-expanded=true] .oa-icon{transform:rotate(180deg)}
-body.oa-management.oa-native.oa-wechat-view #wechatAccountPicker #accountPanel{flex:1;overflow:hidden}
-body.oa-management.oa-native.oa-wechat-view #wechatAccountPicker #accountPanel #accounts{
- grid-template-columns:minmax(0,1fr);max-height:none;min-height:0;overflow:auto;align-content:start
-}
 .oa-management.oa-native.oa-wechat-view #wbWechatTools #showAdd{display:none}
 @media(max-width:699px){
- body.oa-management.oa-native.oa-wechat-view .oa-content{padding-inline:8px 36px}
- body.oa-management.oa-native.oa-wechat-view #nativeWorkspace:not([hidden]){
-  --wx-list-inset:4px;--wx-account-column:48px;--wx-workspace-gap:7px
- }
- .oa-wechat-view .wx-rail-tools{flex-direction:column}
- body.oa-management.oa-native.oa-wechat-view .wx-rail-tools>button:not([hidden]){
-  justify-content:center;width:40px;min-height:36px;padding:0
- }
- .oa-wechat-view #wechatAccountPicker:not([data-expanded]) #wechatAllAccountsBack .oa-platform-label{display:none}
- .oa-wechat-view #wechatAccountPicker{--wx-expanded-rail-width:min(220px,calc(100vw - 88px))}
- body.oa-management.oa-native.oa-wechat-view #wechatAccountPicker[data-expanded] #wechatAllAccountsBack{
-  position:absolute;inset-block-start:var(--wx-list-inset);inset-inline-start:50px;
-  width:var(--wx-expanded-rail-width);z-index:4;font-size:15px
- }
- .oa-wechat-view #wechatAccountPicker[data-expanded] #wechatRailToggle{margin-block-start:41px}
- body.oa-management.oa-native.oa-wechat-view #wechatAccountPicker #accountPanel #accounts{gap:8px}
- body.oa-management.oa-native.oa-wechat-view #wechatAccountPicker:not([data-expanded]) #accounts .account-select{
-  min-height:39px;max-width:40px;padding:4px;gap:0;display:flex;justify-content:center;align-items:center
- }
- .oa-management.oa-native.oa-wechat-view #wechatAccountPicker:not([data-expanded]) #accounts .account-select .oa-wechat-account-avatar{
-  width:27px;height:27px;flex-basis:27px
- }
- .oa-wechat-view #wechatAccountPicker:not([data-expanded]) #accounts :is(.oa-account-copy,.oa-account-menu,.empty){
-  display:none!important
- }
- .oa-wechat-view #wechatAccountPicker:not([data-expanded]) #accounts .oa-wechat-add-account{min-height:40px;padding:3px}
- .oa-wechat-view #wechatAccountPicker:not([data-expanded]) #accounts .oa-wechat-add-account>span:nth-child(2){display:none}
- body.oa-management.oa-native.oa-wechat-view #wechatAccountPicker[data-expanded] #accountPanel{
-  position:absolute;inset:0 auto 0 50px;width:var(--wx-expanded-rail-width);padding:40px 5px 5px;border-radius:12px;
-  background:var(--oh-surface,var(--surface));box-shadow:var(--oh-control);z-index:3
- }
- .oa-wechat-view #wechatAccountPicker[data-expanded] #accounts>.account{isolation:isolate}
+ body.oa-management.oa-native.oa-wechat-view .oa-content{padding-inline:var(--oa-rail-edge) 36px}
+ body.oa-management.oa-native.oa-wechat-view #nativeWorkspace:not([hidden]){--wx-workspace-gap:7px}
 }
 """

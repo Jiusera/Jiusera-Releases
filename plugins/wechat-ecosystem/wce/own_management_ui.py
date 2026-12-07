@@ -61,6 +61,17 @@ def icon(name):
         'accounts':'<path d="m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5"/>',
         'gear':'<path d="m9 3-1 3-3 1-2 3 2 2-1 3 2 3 3-1 2 3h3l1-3 3-1 2-3-2-2 1-3-2-3-3 1-2-3Z"/><circle cx="12" cy="11.5" r="3"/>',
         'person':'<circle cx="12" cy="8" r="3.2"/><path d="M5 19c.8-4.4 3.3-6.4 7-6.4s6.2 2 7 6.4"/>',
+        'wallet':'<rect x="3" y="6" width="18" height="14" rx="3"/><path d="M4 7V5l13-2 1 3m3 6h-5a2 2 0 0 0 0 4h5m-5-2h.01"/>',
+        'credit_card':'<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 10h18M7 15h4"/>',
+        'gift':'<path d="M5 11v9h14v-9M3 7h18v4H3zM12 7v13m0-13c-5 0-7-1-6-3 1-2 4-1 6 3Zm0 0c5 0 7-1 6-3-1-2-4-1-6 3Z"/>',
+        'receipt':'<path d="M5 3h14v18l-3-2-4 2-4-2-3 2V3Zm4 5h6m-6 4h6m-6 4h3"/>',
+        'price_tag':'<path d="M20 4v8l-8 8-8-8 8-8h8ZM16 8h.01"/>',
+        'history':'<path d="M4 11a8 8 0 1 1 2 6m-2-10v4h4m4-4v5l3 2"/>',
+        'swap':'<path d="M3 8h17m-4-4 4 4-4 4M21 16H4m4-4-4 4 4 4"/>',
+        'back':'<path d="M20 12H4m6-6-6 6 6 6"/>',
+        'external':'<path d="M13 4h7v7m0-7-9 9m6 0v7H4V7h7"/>',
+        'bell':'<path d="M4 17h16l-2-3V9a6 6 0 0 0-12 0v5l-2 3Zm6 3a2 2 0 0 0 4 0"/>',
+        'info':'<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/>',
         'settings':'<path d="M3 6h5m4 0h9M3 12h11m4 0h3M3 18h2m4 0h12"/><circle cx="10" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="7" cy="18" r="2"/>',
         'wechat':'<path d="M17 9a7 6 0 0 0-14 0c0 2 1 3.5 3 4.5L5 16l3-1.5h2"/><path d="M21 15c0-3-2.5-5-6-5s-6 2-6 5 2.5 5 6 5h2l3 1-.7-2.5c1.1-1 1.7-2 1.7-3.5Z"/><path d="M7 8h.01M12 8h.01M13 14h.01M17 14h.01"/>',
         'arrow':'<path d="m9 5 7 7-7 7"/>',
@@ -194,6 +205,25 @@ def native_page_body(logo, platform_settings, *, x_home_html="", capability_html
 <section id="wbDouyin" aria-labelledby="wbDouyinTitle" hidden>
  <h1 id="wbDouyinTitle" class="ob-douyin-sr" tabindex="-1">抖音账号</h1>
  <div id="obDouyinPage" class="ob-douyin-layout"></div>
+</section>
+<section id="wbPlatformInfo" aria-labelledby="wbPlatformInfoTitle" hidden>
+ <div class="ob-douyin-layout">
+  <aside id="platformInfoRail" class="oa-account-rail">
+   <div class="oa-account-rail-tools">
+    <button id="platformInfoMark" class="oa-platform-rail-return" type="button" aria-current="page"></button>
+   </div>
+  </aside>
+  <div class="ob-platform-info-main">
+   <header><h1 id="wbPlatformInfoTitle" tabindex="-1"></h1>
+    <button type="button" data-wb-route="openahoy" class="ob-button">返回 OpenAhoy</button>
+   </header>
+   <section class="ob-platform-info-empty" aria-labelledby="platformInfoState">
+    <h2 id="platformInfoState">账号尚未接入</h2>
+    <button id="platformInfoOfficial" class="ob-button" type="button">查看官方文档</button>
+    <p id="platformInfoStatus" role="status"></p>
+   </section>
+  </div>
+ </div>
 </section>'''
     mark_style = '<style>.oa-video-relay-heading .oa-minimax-mark{width:70px;aspect-ratio:30/11;border-radius:4px;background:#fff center/contain no-repeat url("' + video_model_mark() + '")}</style>'
     credential = mark_style + '''<div class="oa-provider-grid"><section id="videoArkCard" class="panel" data-model-editor="ark"><h2>火山方舟</h2><p class="help">中国站 · 北京</p><p id="videoArkState" role="status"></p><button type="button" data-ark-model-query="cn-beijing">读取本账号可见模型</button><p class="help" data-ark-model-result role="status"></p><ul data-ark-model-list hidden></ul><div data-catalog="ark"></div><div class="oa-provider-actions"><button type="button" data-provider-control="ark" data-action="official">打开官方控制台</button><button type="button" data-provider-control="ark" data-action="model">模型文档</button><button type="button" data-provider-control="ark" data-action="assist">让 Codex 帮我开通</button></div><details class="oa-provider-cost"><summary>额度与账单</summary><p class="help">任务用量、套餐额度和已结算账单分别以官方为准。</p><button type="button" data-provider-control="ark" data-action="billing">打开官方账单</button></details><div id="videoArkCredentialForm">
@@ -307,19 +337,33 @@ def native_page_body(logo, platform_settings, *, x_home_html="", capability_html
 <div class="actions"><div id="accountTools" class="oa-account-tools"><details class="oa-more-settings"><summary aria-label="更多设置" title="更多设置">'''+icon('gear')+'''<span>更多设置</span></summary><div class="oa-more-popover"><button id="accountRules" disabled>编辑本号配置</button><button id="accountCreate" disabled>快速创建配置</button><button id="accountImport" disabled>加载并保存配置</button><div><button id="accountBackend" disabled>打开公众号后台</button></div><p id="wechatBackendHelp" class="help">使用浏览器现有登录，请核对账号。</p><details><summary>账号信息</summary><div id="selectedAccount"></div></details></div></details></div>
 <div class="oa-account-secondary-actions"><button id="xWorkspaceHome" type="button" hidden>返回账号主页</button><button id="capabilityOpenCurrent" type="button" hidden>能力检测</button><button id="xBlueSearchOpen" type="button" hidden>找蓝标账号</button></div><button id="refresh" aria-label="刷新账号" title="刷新账号">'''+icon('refresh')+'''<span>刷新</span></button><button id="showAdd" class="primary" aria-label="绑定账号">'''+icon('plus')+'''<span>绑定账号</span></button></div></header>
 <div id="wechatAccountPicker" hidden>
-<div class="wx-rail-tools">
-<button id="wechatAllAccountsBack" type="button" aria-label="全部公众号" title="全部公众号" aria-controls="wechatAllHome">'''+platform_label('wechat_official_account', '公众号', shared_sources=True)+'''</button>
-<button id="wechatRailToggle" type="button" aria-label="展开公众号列表" title="展开公众号列表" aria-expanded="false" aria-controls="accountPanel" hidden>'''+icon('arrow')+'''</button>
+<div class="oa-account-rail-tools">
+<button id="wechatAllAccountsBack" class="oa-platform-rail-return" type="button" aria-label="全部公众号" title="全部公众号" aria-controls="wechatAllHome"></button>
+<button id="wechatRailToggle" class="oa-account-rail-toggle" type="button" aria-label="展开公众号列表" title="展开公众号列表" aria-expanded="false" aria-controls="accountPanel" hidden>'''+icon('arrow')+'''</button>
 </div>
 </div>
 <aside id="platformAccountRail" class="oa-account-rail" aria-label="平台账号" hidden>
  <div class="oa-account-rail-tools">
-  <div class="oa-account-rail-name" id="platformAccountRailName"></div>
-  <button class="oa-account-rail-name" id="xPlatformOverviewBack" type="button" aria-label="X 平台总览"
-    title="X 平台总览" aria-controls="xOverview" hidden>'''+platform_label('x', 'X', shared_sources=True)+'''<span class="oa-x-overview-return">总览</span></button>
+  <button class="oa-account-rail-name oa-platform-rail-return" id="platformAccountRailName" type="button"
+    aria-label="小红书平台首页" title="小红书平台首页" aria-controls="xhsSettings"></button>
+  <button class="oa-account-rail-name oa-platform-rail-return" id="xPlatformOverviewBack" type="button" aria-label="X 平台总览"
+    title="X 平台总览" aria-controls="xOverview" hidden></button>
   <button id="platformAccountRailToggle" class="oa-account-rail-toggle" type="button" aria-label="展开账号列表"
     aria-expanded="false" aria-controls="accountPanel" hidden>'''+icon('arrow')+'''</button>
  </div>
+ <section id="xPayerAccountRail" aria-label="开发者账户" hidden>
+  <button id="xPayerRailToggle" class="x-payer-rail-toggle" type="button" aria-label="查看开发者账户"
+   aria-controls="xPayerRailDetails" aria-expanded="false">'''+icon('person')+'''</button>
+  <div id="xPayerRailDetails">
+   <div class="x-payer-rail-symbol">
+    <span class="x-bill-glyph" aria-hidden="true">'''+icon('person')+'''</span><small>开发者账户</small>
+   </div>
+   <strong id="xPayerRailName">正在读取…</strong>
+   <span id="xPayerRailApp" aria-label="本机登记 App">App 未知</span>
+   <small class="x-payer-rail-state" id="xPayerRailState">正在核对本机记录</small>
+  </div>
+  <button id="xPayerRailBind" type="button" aria-controls="xPayerSubpage" hidden>绑定</button>
+ </section>
 </aside>
 <div id="wechatWorkspaceMain">
 <p id="platformAccountEmpty" class="notice" role="status" hidden></p>

@@ -79,7 +79,7 @@ def decorate(value):
     result=deepcopy(value);page=result['contents'][0];text=page['text']
     seams={"const $=id=>document.getElementById(id),bridge=window.parent,pending=new Map();":"const $=id=>document.getElementById(id),bridge=window.parent,pending=new Map();\n const support=OASupport.mount(rpc);",
         'function dispose(){':'function dispose(){support.dispose();',
-        'buttons();await refresh();':'buttons();await refresh();support.ready(hostCapabilities);'}
+        'productProfile.start();':'productProfile.start();support.ready(hostCapabilities);'}
     for before,after in seams.items():
         if text.count(before)!=1:raise WCEError('SUPPORT_RESOURCE_INCOMPATIBLE')
         text=text.replace(before,after,1)

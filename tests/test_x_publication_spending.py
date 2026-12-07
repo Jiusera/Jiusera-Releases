@@ -112,8 +112,7 @@ class TestPublicationSpending(TestCase):
         atomic_write(path,{'attempt_id':attempt,'connection_id':cid,'kind':kind,'state':'SUCCEEDED',
                           'created_at':NOW-50000,'input':content,'result':value,
                           'application_scope':self.x._connection(cid)['credential_scope']},maximum=None)
-    def queue_post(self,text,media=False,outcome=200,*,chunked=False):
-        pid='90001'
+    def queue_post(self,text,media=False,outcome=200,*,chunked=False,pid='90001'):
         if media:
             k='3_888'
             endpoint='/2/media/upload/initialize' if chunked else '/2/media/upload'
@@ -527,6 +526,60 @@ class TestPublicationSpending(TestCase):
             [('POST','/2/media/upload'),('POST','/2/tweets'),('POST','/2/oauth2/token'),
              ('POST','/2/oauth2/token'),('GET','/2/users/me'),('GET','/2/tweets/90031')])
 
+    def test_later_draft_refresh_uncertainty_recovers_under_original_keys(self):
+        from functools import partial
+        from http.server import ThreadingHTTPServer
+        from wce.x_oauth import OAuthFlow
+        self.x.flow_factory = partial(OAuthFlow, server_factory=lambda address, handler:
+                                      ThreadingHTTPServer(('127.0.0.1',0), handler))
+        self.queue_post('Earlier verified post',pid='90000')
+        earlier=self.ok('own.x.production',connection_id=A,action='start',text='Earlier verified post')
+        self.assertEqual(earlier['state'],'MATCHED')
+        earlier_receipt=self.x._attempt_path(A,'post',earlier['post_attempt_id'])
+        earlier_bytes=earlier_receipt.read_bytes()
+        value=self.x._load()
+        value['connections'][A]['expires_at']=NOW-1
+        atomic_write(self.x.root/'connection.json',value)
+        original=dict(connection_id=A,action='publish',post_attempt_id='later-original-post',
+                      upload_attempt_id='later-original-media',text='Later original draft',
+                      prior_submission='NOT_SUBMITTED',media=[{'path':str(self.image)}])
+        query=dict(connection_id=A,post_attempt_id=original['post_attempt_id'],
+                   upload_attempt_id=original['upload_attempt_id'])
+        self.opener.queue('POST','/2/oauth2/token',OSError('response lost during renewal'))
+        with patch.object(self.api,'refresh',wraps=self.api.refresh) as refresh:
+            blocked=self.ok('own.x.production',**original)
+            self.assertEqual((blocked['state'],blocked['error'],blocked['uploads']),
+                             ('NOT_SUBMITTED','X_REFRESH_RESULT_UNKNOWN',[]))
+            self.assertEqual(blocked['authorization_recovery']['arguments'],{'expected_connection_id':A})
+            for action in ('status','verify'):
+                observed=self.ok('own.x.production',action=action,**query)
+                self.assertEqual((observed['post_submission'],observed['uploads']),('NOT_SUBMITTED',[]))
+            self.assertEqual(self.ok('own.x.production',**original),blocked)
+            self.assertEqual([call[:2] for call in self.opener.calls[2:]],[('POST','/2/oauth2/token')])
+            self.assertEqual(refresh.call_count,1)
+
+            started=self.ui('AUTHORIZE',expected_connection_id=A)
+            fields=parse_qs(urlsplit(started['authorization_url']).query)
+            self.assertEqual(fields['client_id'],['fixture-client-a'])
+            self.opener.queue('POST','/2/oauth2/token',{'access_token':'fixture-123','refresh_token':'fixture-new',
+                'token_type':'bearer','expires_in':7200,'scope':' '.join(SCOPES)})
+            self.opener.queue('GET','/2/users/me',{'data':PROFILE})
+            self.assertTrue(self.x.flow.consume({'state':fields['state'],'code':['new-oauth-grant']}))
+            self.assertEqual(self.x.flow.snapshot()['state'],'BOUND')
+            self.x.flow.close()
+            self.assertEqual(self.x._load()['connections'][A]['binding_revision'],self.rev[A])
+            self.assertEqual(self.ok('own.x.production',action='status',**query)['post_submission'],'NOT_SUBMITTED')
+            self.assertEqual([call[:2] for call in self.opener.calls[3:]],
+                             [('POST','/2/oauth2/token'),('GET','/2/users/me')])
+            self.queue_post(original['text'],media=True)
+            self.assertEqual(self.ok('own.x.production',**original)['state'],'MATCHED')
+            completed=self.ok('own.x.production',action='status',**query)
+            self.assertEqual((completed['state'],completed['post']['post_id']),('SUCCEEDED','90001'))
+            self.assertEqual(refresh.call_count,1)
+        self.assertEqual([call[:2] for call in self.opener.calls[5:]],
+                         [('POST','/2/media/upload'),('POST','/2/tweets'),('GET','/2/tweets/90001')])
+        self.assertEqual(earlier_receipt.read_bytes(),earlier_bytes)
+
     def test_two_media_524_and_no_http_keep_their_distinct_original_evidence(self):
         for index in range(3):
             source=self.root/f'image-{index}.png'
@@ -617,6 +670,58 @@ class TestPublicationSpending(TestCase):
         self.assertEqual(receipt.read_bytes(),original_bytes)
         original_now=self.ok('own.x.production',action='status',**state)
         self.assertEqual(original_now['post_submission'],'NOT_SUBMITTED')
+
+    def test_old_binding_media_524_does_not_claim_independent_draft_on_same_application(self):
+        original_args={'connection_id':A,'action':'start','text':'Third column',
+                       'media':[{'path':str(self.image)}]}
+        self.opener.queue('POST','/2/media/upload',{},524)
+        old=self.ok('own.x.production',**original_args)
+        self.assertEqual((old['post_submission'],old['uploads'][0]['recovery']),
+                         ('NOT_SUBMITTED','NO_VERIFIABLE_MEDIA_ID'))
+        request=old['production_id']
+        receipt=self.x._attempt_path(A,'upload',old['uploads'][0]['attempt_id'])
+        before=receipt.read_bytes()
+        # A same-account reauthorization can change the binding revision
+        # while leaving the registered client and receipt application intact.
+        value=self.x._load()
+        account=value['connections'][A]
+        account['binding_revision']=fingerprint([A,'new binding'])
+        atomic_write(self.x.root/'connection.json',value)
+        self.x=XPlatform(root=self.x.root,api=self.api,keychain=self.keychain,clock=lambda:NOW)
+        self.make_server()
+        for action in ('status','verify'):
+            checked=self.ok('own.x.production',connection_id=A,action=action,production_id=request)
+            self.assertEqual((checked['post_submission'],checked['uploads']),('NOT_SUBMITTED',old['uploads']))
+        same=self.ok('own.x.production',**(original_args|{'text':'New label, same bytes'}))
+        self.assertEqual((same['state'],same['production_id']),('ORIGINAL_REQUEST_PENDING',request))
+        original=self.ok('own.x.production',**original_args)
+        self.assertEqual(original['error'],'X_BINDING_CHANGED')
+        other=self.root/'independent.png'
+        other.write_bytes(b'\x89PNG\r\n\x1a\nother bytes')
+        fresh=original_args|{'text':'Independent normal column','media':[{'path':str(other)}]}
+
+        claim=self.x._production_claim(request)
+        preserved_claim=self.root/'preserved-claim.json'
+        claim.rename(preserved_claim)
+        self.assertEqual(self.ok('own.x.production',**fresh)['state'],'ORIGINAL_REQUEST_PENDING')
+        preserved_claim.rename(claim)
+        old_scope=account['credential_scope']
+        account['client_id']='fixture-replacement-app'
+        account['credential_scope']=fingerprint(['x',account['client_id'],A[2:]])
+        atomic_write(self.x.root/'connection.json',value)
+        self.assertEqual(self.ok('own.x.production',**fresh)['state'],'ORIGINAL_REQUEST_PENDING')
+        account.update(client_id='fixture-client-a',credential_scope=old_scope)
+        atomic_write(self.x.root/'connection.json',value)
+        self.assertEqual(len(self.opener.calls),1)
+
+        self.queue_post(fresh['text'],media=True)
+        result=self.ok('own.x.production',**fresh)
+        self.assertEqual(result['state'],'MATCHED',result)
+        self.assertNotEqual(result['production_id'],request)
+        self.assertEqual(receipt.read_bytes(),before)
+        self.assertEqual([call[:2] for call in self.opener.calls],
+                         [('POST','/2/media/upload'),('POST','/2/media/upload'),
+                          ('POST','/2/tweets'),('GET','/2/tweets/90001')])
 
     def test_finalization_unknown_does_not_claim_independent_media(self):
         from base64 import b64decode

@@ -625,10 +625,10 @@ PLATFORM_ACCOUNT_NAV_STYLE = """
  min-height:28px;padding:4px 7px;white-space:nowrap;font-size:12px;align-self:start
 }
 @media(min-width:561px) and (max-width:799px),(min-width:561px) and (max-height:599px){
- body.oa-management.oa-native.oa-platform-view:not(.oa-x-developer-open) .oa-shell{
+ body.oa-management.oa-native.oa-platform-view:not(.oa-x-developer-open,.oa-wechat-view,.oa-account-workspace) .oa-shell{
   grid-template-columns:122px minmax(0,1fr)
  }
- body.oa-management.oa-native.oa-platform-view:not(.oa-x-developer-open) .oa-sidebar{
+ body.oa-management.oa-native.oa-platform-view:not(.oa-x-developer-open,.oa-wechat-view,.oa-account-workspace) .oa-sidebar{
   display:flex;flex-direction:column;align-items:stretch;padding:10px 7px;gap:8px
  }
  .oa-native.oa-platform-view .oa-sidebar .oa-brand-logo{width:104px}

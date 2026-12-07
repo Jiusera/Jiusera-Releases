@@ -12,49 +12,27 @@ from .service import digest
 CANVAS_FIELDS = ('project_id', 'work_id', 'scene_id', 'shot_id', 'revision_id')
 CANVAS_ID = re.compile(r'[a-f0-9]{32}\Z')
 
-FEATURES = (
-    ('canvas', 'jiusera-canvas', '工作画布', '把作品、场景和镜头放在同一张画布上。', '打开画布'),
-    ('assets', 'jiusera-assets', '资产库', '浏览工作区中的形象、图片、音视频和文章。', '打开资产库'),
-    ('studio', 'l-unify', 'L-unify IMW', '在同一工程里剪辑画面、编辑分轨和制作母带。', '进入 IMW'),
-)
-
-
-def introductory_cards(icon, studio_icon, openahoy_icon):
-    slides = ''.join(f'''
-     <div class="jho-hero-copy" data-feature="{feature}"{' hidden' if index else ''}>
-      <h2>{title}</h2><p>{description}</p>
-      <button type="button" data-wb-route="{route}">{action}<span aria-hidden="true">↗</span></button>
-     </div>''' for index, (feature, route, title, description, action) in enumerate(FEATURES))
-    modules = ''.join(f'<button class="jhs-card" type="button" data-wb-route="{route}">{glyph}<span>{name}</span></button>'
-                      for route, glyph, name in (
-                          ('jiusera-canvas', icon('settings'), '画布'),
-                          ('l-unify-home', studio_icon, 'L-unify'),
-                          ('openahoy', openahoy_icon, 'OpenAhoy'),
-                          ('jiusera-assets', icon('accounts'), '资产')))
-    sections = ''.join(f'<section class="jhs-section" data-showcase-section="{kind}" aria-labelledby="jhs-{kind}" hidden>'
-                       f'<h2 id="jhs-{kind}">{title}</h2><div class="jhs-items"></div></section>'
-                       for kind, title in (('canvas', '画布与影像'), ('music', 'L-unify 音乐'),
-                                           ('assets', '创作资产'), ('published', 'OpenAhoy 已发表')))
-    return f'''
-    <nav class="jhs-modules" aria-label="创作模块">{modules}</nav>
-    <div id="wbHomeShowcase" class="jhs-grid">{sections}</div>
-    <p id="wbHomeShowcaseState" class="jhs-status" role="status" hidden></p>
-    <button id="wbHomeShowcaseRetry" type="button" class="jhs-retry" hidden>重试读取作品</button>
-    <section id="wbHomeFeature" class="jho-hero jhs-guide" data-feature="canvas" aria-label="功能推荐" hidden>
-      <div class="jho-hero-art" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
-      <span class="jhs-example">示例</span>
-      {slides}
-      <div class="jho-hero-switch">
-       <button id="wbHomeFeaturePrevious" type="button" aria-label="上一项功能">‹</button>
-       <button id="wbHomeFeatureNext" type="button" aria-label="下一项功能">›</button>
-      </div>
-    </section>
-    <audio id="wbHomeAudition" preload="none" hidden></audio>
-    <dialog id="wbHomePublication" aria-labelledby="wbHomePublicationTitle">
-     <h2 id="wbHomePublicationTitle"></h2><p id="wbHomePublicationDetails"></p>
-     <form method="dialog"><button type="submit">关闭</button></form>
-    </dialog>
-    '''
+def home_links(icon, studio_icon, openahoy_icon):
+    """Show the workspace's existing tools and the official update entry."""
+    modules = ''.join(
+        f'<button type="button" data-wb-route="{route}">{glyph}<span>{label}</span></button>'
+        for route, glyph, label in (
+            ('jiusera-canvas', icon('settings'), '画布'),
+            ('l-unify-home', studio_icon, 'L-unify'),
+            ('openahoy', openahoy_icon, 'OpenAhoy'),
+            ('jiusera-assets', icon('accounts'), '资产库'),
+            ('models', icon('gear'), '模型管理'),
+            ('sources', icon('source_library'), '信源库'),
+            ('characters', icon('person'), '人物形象'),
+            ('video', icon('video'), '视频素材'),
+            ('gif', icon('image'), '动图素材'),
+        )
+    )
+    return f'''<nav class="jhp-modules" aria-label="创作模块">{modules}</nav>
+<section class="jhp-news" aria-labelledby="jhpNewsTitle">
+ <h2 id="jhpNewsTitle">官方动态</h2><p>暂无公告</p>
+ <button type="button" data-wb-route="about">版本与更新</button>
+</section>'''
 
 
 def video_events(director, jobs, projects, now):

@@ -268,16 +268,15 @@ def _pending_original(x,cid,account,request,new_uploads):
             if media := x._receipt(cid,'upload',key)[1]:
                 uploads.append(media)
         held = {'stage':'media','recovery':'CHECK_ORIGINAL_RECEIPT'}
-        if intent is None:
-            # Older receipts can outlive their draft intent. The per-request
-            # claim and same-application media receipts must still establish ownership.
+        if intent is not None and (not isinstance(intent,dict) or intent.get('connection_id')!=cid
+                                   or not re.fullmatch(r'[a-f0-9]{64}',intent.get('fingerprint',''))):
+            return held
+        if intent is None or intent.get('binding_revision')!=binding:
+            # A historical receipt can guard its original media without
+            # authorizing that draft to run under a newer binding.
             claim = read_metadata(x._production_claim(request))
             if not uploads or claim != {'production_id':request,'connection_id':cid}:
                 return held
-        elif (not isinstance(intent,dict) or intent.get('connection_id')!=cid
-              or intent.get('binding_revision')!=binding
-              or not re.fullmatch(r'[a-f0-9]{64}',intent.get('fingerprint',''))):
-            return held
         if any(x._receipt_scope(snapshot,cid,row)!=account['credential_scope'] for row in uploads):
             return held
 

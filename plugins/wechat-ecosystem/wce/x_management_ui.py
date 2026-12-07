@@ -83,14 +83,13 @@ HOME_HTML = """<style>
 </section>"""
 
 HTML = '''<style>
-.oa-management.oa-native.oa-x-workspace:has(#xOverview:not([hidden]),#xHome:not([hidden])) .oa-content{
- padding:calc(var(--wb-top) - 7px) max(50px,2.2vw) var(--wb-dock,64px) clamp(12px,2.2vw,32px);
+.oa-management.oa-native.oa-x-workspace .oa-content{
  scrollbar-gutter:stable
 }
-body.oa-management.oa-native.oa-x-workspace:has(#xOverview:not([hidden]),#xHome:not([hidden])) #nativeWorkspace:not([hidden]){
- width:100%;margin-inline:0
+body.oa-management.oa-native.oa-x-workspace #nativeWorkspace:not([hidden]){
+ grid-template-rows:max-content auto
 }
-.oa-x-workspace:has(#xOverview:not([hidden]),#xHome:not([hidden])) #nativeWorkspace>:is(.oa-account-header,#wechatWorkspaceMain){
+.oa-x-workspace #nativeWorkspace>:is(.oa-account-header,#wechatWorkspaceMain){
  width:min(100%,1100px);margin-inline:auto;padding-inline:4px;box-sizing:border-box
 }
 body.oa-management.oa-native.oa-x-workspace:has(#xOverview:not([hidden]),#xHome:not([hidden])) #nativeWorkspace>.oa-account-header{
@@ -130,43 +129,20 @@ body.oa-management.oa-native.oa-x-workspace:has(#xOverview:not([hidden])):has(#x
 .oa-native .wb-dock-wrap:has(#wbDockTip:not([hidden])) #xCreditsOverview{inset-block-end:calc(100% + 36px)}
 #xCreditsCurrentPayer{font-size:11px;font-weight:650;white-space:nowrap;max-inline-size:min(20em,55vw);
  min-inline-size:0;overflow:hidden;text-overflow:ellipsis}
-body.oa-management.oa-native.oa-x-workspace:has(#xOverview:not([hidden])){
- --x-lens-glint:#f9fdff;--x-lens-edge:#c3dff3;--x-lens-clear:#edf3f8;
- --x-lens-well:#bacbd8;
-}
-body.oa-management.oa-native.oa-x-workspace[data-color-scheme=dark]:has(#xOverview:not([hidden])){
- --x-lens-glint:#deeefe;--x-lens-edge:#8bb6d2;--x-lens-clear:#35424f;
- --x-lens-well:#4e6171;
-}
-.oa-x-workspace:has(#xOverview:not([hidden])) :is(#xCreditsAmounts>div,#platformAccountRail #accounts>.oa-x-account-card)::after{
- content:"";position:absolute;inset:0;z-index:2;pointer-events:none;border-radius:inherit;padding:4px;
- background:
-  radial-gradient(ellipse 66% 41% at 31% 1%,color-mix(in oklab,var(--x-lens-glint) 88%,transparent),transparent 100%),
-  radial-gradient(ellipse 59% 37% at 78% 102%,color-mix(in oklab,var(--x-lens-edge) 75%,transparent),transparent 100%),
-  linear-gradient(133deg,color-mix(in oklab,var(--x-lens-glint) 61%,transparent),transparent 36% 73%,
-   color-mix(in oklab,var(--x-lens-edge) 62%,transparent));
- mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);
- mask-composite:exclude;
-}
 #xCreditsAmounts{
- --x-credit-blue:#75aee6;--x-credit-green:#55c889;--x-credit-red:#f26479;
- --x-credit-surface:#eef3f8;
+ --x-credit-day:light-dark(#82b8ef,#649ddb);
+ --x-credit-month:light-dark(#638aca,#5278c2);
+ --x-credit-green:#55c889;--x-credit-red:#f26479;
  display:grid;grid-template-columns:repeat(3,minmax(114px,1fr));gap:6px;
  inline-size:min(408px,max(356px,calc(100vw - 244px)));min-inline-size:0;margin:-4px 0;padding-block:4px;
  overflow-x:auto;scrollbar-width:none;font-size:11px}
-body[data-color-scheme=dark] #xCreditsAmounts{
- --x-credit-blue:#629adc;--x-credit-green:#52bf87;--x-credit-red:#eb6479;
- --x-credit-surface:#26313e}
+#xCreditsAmounts>div:nth-child(2){--x-credit-tint:var(--x-credit-day)}
+#xCreditsAmounts>div:nth-child(3){--x-credit-tint:var(--x-credit-month)}
 #xCreditsAmounts>div{
- --x-credit-tint:var(--x-credit-blue);
- position:relative;isolation:isolate;box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;gap:4px;
+ position:relative;box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;gap:4px;
  block-size:var(--x-credit-height);padding-inline:9px;border-radius:999px;
- background:
-  radial-gradient(ellipse 77% 94% at 18% -42%,color-mix(in oklab,var(--x-lens-glint) 51%,transparent),transparent 100%),
-  radial-gradient(ellipse 77% 82% at 78% 124%,color-mix(in oklab,var(--x-credit-tint) 55%,transparent),transparent 100%),
-  color-mix(in oklab,var(--x-credit-tint) 37%,var(--x-credit-surface));
- box-shadow:0 2px 5px color-mix(in oklab,var(--x-credit-tint) 21%,transparent);
- color:var(--wb-ink);line-height:1;white-space:nowrap}
+ background:color-mix(in oklab,var(--x-credit-tint,var(--wb-panel)) 33%,var(--wb-panel));
+ box-shadow:var(--wb-raised);color:var(--wb-ink);line-height:1;white-space:nowrap}
 #xCreditsAmounts dd{margin:0;font-weight:680;font-variant-numeric:tabular-nums}
 #xCreditsAmounts time{position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip-path:inset(50%)}
 .oa-management.oa-native[data-workbench] .wb-dock :is(#xCreditsRefresh,#xCreditsBindDeveloper){
@@ -179,29 +155,25 @@ body[data-color-scheme=dark] #xCreditsAmounts{
  flex:none;inline-size:var(--x-credit-height);block-size:var(--x-credit-height);
  min-block-size:var(--x-credit-height);margin-inline-start:-1px;padding:0;border-radius:50%}
 #xCreditsSettings .oa-icon{inline-size:15px;block-size:15px}
-#xCreditDetails{inline-size:min(320px,calc(100% - 28px));box-sizing:border-box;
- background:var(--wb-panel);color:inherit;border:0;
- border-radius:16px;padding:16px;box-shadow:var(--wb-floating)}
-#xCreditDetails::backdrop{background:rgb(0 0 0 / .18)}
-#xCreditDetails :is(h2,p){margin:0 0 8px;overflow-wrap:anywhere}
-#xCreditDetails time{display:block;margin-bottom:8px;font-size:12px}
-#xCreditDetails :is(p,time):empty{display:none}
-#xCreditDetails dl{display:grid;grid-template-columns:1fr auto;gap:4px 12px;margin:0 0 8px}
-#xCreditDetails dd{margin:0;font-variant-numeric:tabular-nums}
-#xCreditDetails form{margin:8px 0 0}
-.oa-native .wb-dock #xCreditDetails button{inline-size:auto;padding-inline:16px;border-radius:999px}
-#xPlatformOverviewBack:not([hidden]){display:flex;align-items:center;justify-content:center;width:100%;min-height:42px;padding:0}
+#xCreditsRefreshHint{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+#xCreditsRefreshStatus{
+ position:absolute;inset:auto 8px calc(100% + 7px) auto;max-inline-size:min(330px,calc(100% - 16px));
+ padding:6px 10px;border-radius:10px;background:var(--wb-panel);box-shadow:var(--wb-raised);
+ color:var(--wb-ink);font-size:11px;line-height:1.4;pointer-events:none
+}
+#xCreditsRefreshStatus:empty{clip-path:inset(50%);width:1px;height:1px;padding:0;overflow:hidden}
 body.oa-management.oa-native.oa-x-workspace:has(#xOverview:not([hidden])) #nativeWorkspace>.oa-account-header,
 .oa-x-workspace:has(#xOverview:not([hidden])) #wechatWorkspaceMain>:not(#xOverview),
 #xOverview>.x-payer-entries{display:none}
 #xPlatformOverviewBack[aria-current="page"]{color:var(--wb-active);font-weight:700}
-#xPlatformOverviewBack .oa-platform-label{justify-content:center}
-/* Match the WeChat overview rail without moving the X workspace grid. */
-.oa-management.oa-native.oa-x-workspace:has(#xOverview[hidden]) #platformAccountRail #xPayerBind{display:none}
-body.oa-management.oa-native.oa-x-workspace:has(#xOverview:not([hidden])) #nativeWorkspace:not([hidden]){
+/* Overview and billing use one row; account pages keep their original header row. */
+body.oa-management.oa-native.oa-x-workspace:has(:is(#xOverview,#xPayerPage):not([hidden])) #platformAccountRail{
+ grid-row:1
+}
+body.oa-management.oa-native.oa-x-workspace:has(:is(#xOverview,#xPayerPage):not([hidden])) #nativeWorkspace:not([hidden]){
  min-block-size:100%;grid-template-rows:minmax(0,1fr)
 }
-body.oa-management.oa-native.oa-x-workspace:has(#xOverview:not([hidden])) #nativeWorkspace>#wechatWorkspaceMain{
+body.oa-management.oa-native.oa-x-workspace:has(:is(#xOverview,#xPayerPage):not([hidden])) #nativeWorkspace>#wechatWorkspaceMain{
  grid-area:1/2;align-self:stretch;display:grid;align-items:start;min-block-size:0;container-type:inline-size
 }
 .oa-x-workspace #xOverview:not([hidden]){display:block;min-height:0;padding:5px 0 0}
@@ -264,95 +236,10 @@ body[data-color-scheme=dark] #xPayerTrend{--trend-spend:#61d3be;--trend-recharge
  #xToday thead th:nth-child(2){width:16%}
  #xToday thead th:nth-child(3){width:24%}
 }
-body.oa-management.oa-native.oa-x-workspace:has(#xOverview:not([hidden])) #platformAccountRail{
- --account-inset:7px;--account-head:65px;--account-menu:36px;
- --account-face:color-mix(in srgb,var(--ink) 3%,var(--oh-surface));
- --account-shadow:0 1px 3px color-mix(in srgb,var(--ink) 19%,transparent);
- inset-inline-start:auto;
- grid-row:1;
- margin-inline-start:calc(clamp(12px,1.2vw,22px) - clamp(12px,2.2vw,32px));
- inline-size:var(--oa-account-column);
- & .oa-account-rail-tools{
-  min-height:0;margin:0;padding:var(--account-inset);gap:5px;
- }
- & #xPlatformOverviewBack:not([hidden]){
-  position:relative;align-self:start;justify-content:flex-start;gap:5px;width:92px;min-width:0;
-  min-height:36px;padding:0 6px;margin-inline:auto;font-size:16px;font-weight:680;color:var(--wb-active);
-  background:none!important;border:0!important;border-radius:0;box-shadow:none!important;
-  transform:none!important;translate:none!important;scale:none!important;transition:none;
- }
- & #xPlatformOverviewBack:focus-visible{outline:2px solid var(--oa-focus,var(--ink));outline-offset:1px}
- & #xPlatformOverviewBack .oa-platform-logo{width:100%;height:100%;object-fit:contain}
- & #accounts{
-  padding:var(--account-inset);border-radius:0;scrollbar-width:thin;
-  max-height:calc(100dvh - var(--wb-top) - var(--wb-dock) - 55px);
- }
- & #accounts>.account{
-  display:block;position:relative;align-self:start;isolation:isolate;
-  min-height:0;border:0;border-radius:12px;background:var(--account-face);box-shadow:var(--account-shadow);
- }
- & #accounts>.oa-x-account-card{
-  background:
-   radial-gradient(ellipse 85% 94% at 15% -37%,color-mix(in oklab,var(--x-lens-glint) 48%,transparent),transparent 100%),
-   radial-gradient(ellipse 90% 77% at 87% 123%,color-mix(in oklab,var(--x-lens-edge) 38%,transparent),transparent 100%),
-   color-mix(in oklab,var(--x-lens-clear) 53%,transparent);
-  box-shadow:0 2px 6px color-mix(in oklab,var(--x-lens-well) 24%,transparent);
- }
- & #accounts>.account>.account-select{
-  position:relative;width:100%;min-height:var(--account-head);gap:9px;
-  padding:8px var(--account-menu) 8px 9px;border-radius:inherit;background:transparent;box-shadow:none;
- }
- & #accounts .account-select .avatar{
-  display:grid;place-items:center;width:34px;height:34px;flex:0 0 34px;border-radius:10px;
-  background:color-mix(in srgb,var(--wb-active) 25%,var(--oh-surface));
-  color:var(--ink);font-size:15px;font-weight:700;line-height:1;overflow:hidden;
- }
- & #accounts .oa-account-copy .status{font-size:12px;line-height:1.27}
- & #accounts .oa-account-menu{position:static;width:100%;margin:0}
- & #accounts .oa-account-menu summary{
-  position:absolute;inset:0 0 auto auto;z-index:1;width:var(--account-menu);height:var(--account-head);
-  border-radius:8px;color:var(--muted);font-size:0;background:transparent;box-shadow:none;
- }
- & #accounts .oa-account-menu summary::before{
-  content:"";position:absolute;inset:50% auto auto 50%;width:7px;height:7px;
-  border-inline-end:2px solid;border-block-end:2px solid;
-  transform:translate(-50%,calc(-50% - 2px)) rotate(45deg);
- }
- & #accounts .oa-account-menu[open] summary::before{transform:translate(-50%,calc(-50% + 2px)) rotate(225deg)}
- & #accounts>#xPayerBind{
-  display:flex;align-items:center;justify-content:center;gap:5px;min-height:53px;min-width:0;
-  padding:6px 8px;border:0;border-radius:12px;background:var(--oh-surface);
-  box-shadow:var(--oh-control);color:var(--oh-text);font-size:13px;font-weight:650;
-  white-space:normal;overflow-wrap:anywhere;
- }
- & #xPayerBind>span:first-child{font-size:17px;line-height:1}
- & #xPayerBind:focus-visible{outline:2px solid var(--wb-active);outline-offset:2px}
- & #xPayerBind:active:not(:disabled){box-shadow:var(--oh-press);color:var(--oh-selected)}
-}
-@media(max-width:699px){
- body.oa-management.oa-native.oa-x-workspace:has(#xOverview:not([hidden])) #platformAccountRail{
-  --account-inset:4px;--account-expanded:min(220px,calc(100vw - 88px));
-  margin-inline-start:0;
-  & #xPlatformOverviewBack:not([hidden]),& #platformAccountRailToggle:not([hidden]){
-   flex-direction:row;justify-content:center;width:40px;height:36px;min-height:36px;padding:0;
-  }
-  &:not([data-expanded]) #xPlatformOverviewBack :is(.oa-platform-label,.oa-x-overview-return){display:none}
-  &[data-expanded] #xPlatformOverviewBack:not([hidden]){
-   position:absolute;inset:var(--account-inset) auto auto 50px;width:var(--account-expanded);z-index:4;font-size:15px;
-  }
-  &[data-expanded] #xPlatformOverviewBack .oa-x-overview-return{font-size:inherit}
-  &[data-expanded] #platformAccountRailToggle{margin-block-start:41px}
-  &[data-expanded] #accountPanel{
-   position:absolute;inset:0 auto auto 50px;width:var(--account-expanded);padding:40px 5px 5px;
-   border:0;border-radius:12px;background:var(--oh-surface,var(--surface));box-shadow:var(--oh-control);
-  }
-  & #accounts{gap:8px}
-  &:not([data-expanded]) #accounts>.account>.account-select{
-   min-height:40px;max-width:40px;padding:4px;gap:0;justify-content:center;
-  }
-  &:not([data-expanded]) #accounts .account-select .avatar{width:27px;height:27px;flex-basis:27px}
-  &:not([data-expanded]) #accounts>#xPayerBind{min-height:40px;padding:3px}
-  &:not([data-expanded]) #xPayerBind>span:nth-child(2){display:none}
+@media(min-width:700px){
+ .oa-management.oa-native.oa-x-workspace .oa-content{padding-inline-end:max(50px,2.2vw)}
+ body.oa-management.oa-native.oa-x-workspace #nativeWorkspace:not([hidden]){
+  --oa-account-gap:calc(clamp(10px,2vw,26px) + clamp(12px,2.2vw,32px) - var(--oa-rail-edge))
  }
 }
 @media(max-width:1080px){
@@ -362,11 +249,6 @@ body.oa-management.oa-native.oa-x-workspace:has(#xOverview:not([hidden])) #platf
  }
  .oa-x-workspace:has(#xOverview:not([hidden]),#xHome:not([hidden])) #nativeWorkspace>.oa-account-header>.oa-heading{margin-block-start:8px}
  .oa-x-workspace:has(#xOverview:not([hidden]),#xHome:not([hidden])) #nativeWorkspace .oa-account-secondary-actions{justify-content:start;flex-wrap:wrap;margin-block-start:8px}
-}
-@media(max-width:699px){
- .oa-management.oa-native.oa-x-workspace:has(#xOverview:not([hidden]),#xHome:not([hidden])) .oa-content{padding-inline:8px 36px}
- #xPlatformOverviewBack:not([hidden]){flex-direction:column;gap:0}
- #xPlatformOverviewBack .oa-x-overview-return{font-size:10px}
 }
 @media(max-width:560px){
  .oa-x-workspace:has(#xOverview:not([hidden]),#xHome:not([hidden])) #xPlatformBack{inline-size:44px;justify-content:center;padding-inline:0}
@@ -391,7 +273,7 @@ body.oa-management.oa-native.oa-x-workspace:has(#xOverview:not([hidden])) #platf
  .oa-management.oa-native.oa-x-developer-open .oa-sidebar,
  .oa-management.oa-native.oa-x-developer-open .oa-account-header,
  .oa-management.oa-native.oa-x-developer-open .oa-footer{display:none}
- .oa-management.oa-native.oa-x-developer-open .oa-content{padding-block:8px}
+ .oa-management.oa-native.oa-x-developer-open #wechatWorkspaceMain{padding-block:8px}
 }
 .oa-x-binding-step{margin:6px 0;padding:8px 12px;border-radius:10px;background:var(--oa-fill,var(--bg))}
 .oa-x-binding-step h4{margin:0 0 6px;font-size:13px}
@@ -814,12 +696,12 @@ window.OAXManagement = {
 SCRIPT += PUBLISH_SCRIPT
 
 SCRIPT += r'''
-function OAXOverviewCredits({scope,read,autoRefresh,manualRefresh,openConsole,openBilling,bindDeveloper}){
+function OAXOverviewCredits({scope,read,refreshBalance,openBilling,bindDeveloper}){
  const dock=document.querySelector('.wb-dock');
  const workspace=document.querySelector('.oa-content');
  const overview=document.getElementById('xOverview'),rail=document.getElementById('platformAccountRail');
- let panel,identity,bindButton,amounts,refreshButton,settingsButton,details,snapshot=null,revision=null,request=0,timer=0,disposed=false;
- let confirmedUnbound=false;
+ let panel,identity,bindButton,amounts,refreshButton,refreshStatus,settingsButton,snapshot=null,revision=null,request=0,timer=0,disposed=false;
+ let confirmedUnbound=false,settingsFocus=null;
  const refreshing=new Set();
  function alignTrend(){
    if(!panel?.isConnected)return;
@@ -836,9 +718,6 @@ function OAXOverviewCredits({scope,read,autoRefresh,manualRefresh,openConsole,op
  const money=(value,currencyDisplay='code')=>Number.isFinite(value)?new Intl.NumberFormat(document.documentElement.lang,{
    style:'currency',currency:'USD',currencyDisplay,maximumFractionDigits:6
  }).format(value):unknown();
- const date=value=>new Intl.DateTimeFormat(document.documentElement.lang,{
-   dateStyle:'medium',timeZone:'Asia/Shanghai'
- }).format(value);
  function metric(key,label,value){
    const group=document.createElement('div'),term=document.createElement('dt'),amount=document.createElement('dd');
    group.dataset.field=key;OAUI.set(term,label);OAUI.raw(amount,value);group.append(term,amount);return group;
@@ -855,65 +734,79 @@ function OAXOverviewCredits({scope,read,autoRefresh,manualRefresh,openConsole,op
    panel.setAttribute('aria-labelledby',confirmedUnbound?bindButton.id:identity.id);
    OAUI.raw(identity,payerLabel());
  }
- function grantRows(){
-   return (snapshot?.balance?.free_grants||[]).filter(row=>row.expires_at&&
-     Number.isFinite(Date.parse(row.expires_at))).sort((a,b)=>Date.parse(a.expires_at)-Date.parse(b.expires_at));
+ function paintRefresh(){
+   const busy=Boolean(snapshot?.payer&&refreshing.has(snapshot.payer));
+   refreshButton.setAttribute('aria-busy',String(busy));
+   refreshButton.setAttribute('aria-disabled',String(busy));
  }
- function paintDetails(){
-   const balance=snapshot?.balance,stamp=details.querySelector('time');
-   OAUI.raw(details.querySelector('h2'),payerLabel());
-   const checked=balance?new Date(balance.observed_at*1000):null;
-   if(checked){
-     stamp.dateTime=checked.toISOString();
-     OAUI.set(stamp,'上次核到 {0}',checked.toLocaleString(document.documentElement.lang));
-   }else{stamp.removeAttribute('datetime');OAUI.raw(stamp,'');}
-   const entries=balance?[metric('prepaid','预付',money(balance.prepaid_balance)),metric('free','赠额',money(balance.free_balance))]:[];
-   entries.push(...grantRows().map(row=>metric('grant','赠额到期',money(row.amount)+' · '+date(new Date(row.expires_at)))));
-   details.querySelector('dl').replaceChildren(...entries);
-   const failed=['RATE_LIMITED','FAILED','RESULT_UNKNOWN'].includes(snapshot?.refresh?.last_result);
-   const text=snapshot?.state==='SELECT_REQUIRED'?'请从开发者账单选择当前账户。':
-     failed?'最近一次刷新未取得新余额，金额和时间为上次成功读取。':
-     '金额来自已保存的 X 官方余额。官方消费缺值时显示未知。';
-   OAUI.set(details.querySelector('[data-credit-note]'),text);
+ async function runManualRefresh(){
+   const payer=snapshot?.payer,marker=request;
+   if(!payer||!scope().overview||refreshing.has(payer))return;
+   const current=()=>!disposed&&scope().overview&&request===marker&&snapshot?.payer===payer;
+   clearTimeout(timer);refreshing.add(payer);paintRefresh();
+   OAUI.set(refreshStatus,'正在刷新余额…');
+   try{
+     const request_id=crypto.randomUUID().replaceAll('-','');
+     const reply=await refreshBalance(payer,{mode:'MANUAL',request_id,confirm:true});
+     if(!current())return;
+     if(reply.state==='OBSERVED'){
+       const updated=await read();
+       if(!current())return;
+       if(updated?.currency!=='USD'||updated.payer!==payer||!updated.balance)throw Error('X_PAYER_READ_UNAVAILABLE');
+       snapshot=updated;paint();OAUI.set(refreshStatus,'余额已刷新');
+       return;
+     }
+     if(snapshot.refresh&&Number.isFinite(reply.next_due_at))snapshot.refresh.next_due_at=reply.next_due_at;
+     if(!reply.next_due_at)snapshot.refreshBlocked=true;
+     const label={
+       APP_REQUIRED:'请在开发者账户设置中选择已开通余额读取的 App。',
+       RATE_LIMITED:'X 限流，保留上次金额和采样时间。',
+       WAITING:'X 仍在限流等待期，保留上次金额和采样时间。',
+       RESULT_UNKNOWN:'本次刷新结果未确认，保留上次金额和采样时间。'
+     };
+     OAUI.set(refreshStatus,label[reply.state]||'余额刷新失败，保留上次金额和采样时间。');
+   }catch(error){
+     if(current()){
+       snapshot.refreshBlocked=true;
+       OAUI.set(refreshStatus,error.message==='X_PAYER_SELECTION_CHANGED'?'当前开发者账户已变更，请重新打开总览。':
+          '未能确认本次余额刷新，保留上次金额和采样时间。');
+     }
+   }finally{
+     refreshing.delete(payer);
+     if(panel.isConnected)paintRefresh();
+     schedule();
+   }
  }
  function paint(){
    if(!panel){
      panel=document.createElement('aside');panel.id='xCreditsOverview';panel.setAttribute('aria-labelledby','xCreditsCurrentPayer');
-     panel.innerHTML='<span id="xCreditsCurrentPayer"></span><button id="xCreditsBindDeveloper" type="button" aria-haspopup="dialog" hidden></button><dl id="xCreditsAmounts"></dl><button id="xCreditsRefresh" type="button" aria-haspopup="dialog"></button><button id="xCreditsSettings" type="button" aria-haspopup="dialog" aria-controls="xPayerDialog" hidden>'''''+icon('gear')+r'''</button><dialog id="xCreditDetails" aria-labelledby="xCreditDetailsTitle"><h2 id="xCreditDetailsTitle"></h2><time></time><dl></dl><p data-credit-note></p><p data-credit-link-error role="status"></p><button type="button" data-credit-console></button> <button type="button" data-credit-billing></button><form method="dialog"><button type="submit"></button></form></dialog>';
+     panel.innerHTML='<span id="xCreditsCurrentPayer"></span><button id="xCreditsBindDeveloper" type="button" aria-haspopup="dialog" hidden></button><dl id="xCreditsAmounts"></dl><button id="xCreditsRefresh" type="button" aria-describedby="xCreditsRefreshHint"></button><span id="xCreditsRefreshHint"></span><span id="xCreditsRefreshStatus" role="status"></span><button id="xCreditsSettings" type="button" aria-controls="xPayerPage" hidden>'''''+icon('gear')+r'''</button>';
      identity=panel.querySelector('#xCreditsCurrentPayer');amounts=panel.querySelector('#xCreditsAmounts');
      bindButton=panel.querySelector('#xCreditsBindDeveloper');
      OAUI.set(bindButton,'绑定');
      bindButton.setAttribute('aria-label',OAUI.format('绑定开发者账户'));
      bindButton.onclick=event=>{if(event.isTrusted&&confirmedUnbound&&scope().overview)bindDeveloper();};
      refreshButton=panel.querySelector('#xCreditsRefresh');
-     OAUI.set(refreshButton,'立即刷新');
-     refreshButton.onclick=event=>{if(event.isTrusted&&snapshot?.payer)void manualRefresh(snapshot.payer,()=>{
-       OAUI.raw(details.querySelector('[data-credit-link-error]'),'');paintDetails();details.showModal();
-     });};
+     refreshStatus=panel.querySelector('#xCreditsRefreshStatus');
+     const hint='本次仅向 X 查询一次余额，费用归当前配置的 App。X 未单列该接口费率。';
+     OAUI.set(refreshButton,'立即刷新');OAUI.attr(refreshButton,'title',hint);
+     OAUI.set(panel.querySelector('#xCreditsRefreshHint'),hint);
+     refreshButton.onclick=event=>{if(event.isTrusted)void runManualRefresh();};
      settingsButton=panel.querySelector('#xCreditsSettings');
      OAUI.attr(settingsButton,'aria-label','开发者账户设置');
      OAUI.attr(settingsButton,'title','开发者账户设置');
      settingsButton.onclick=event=>{
        if(event.isTrusted&&snapshot?.payer&&scope().overview)void openBilling();
      };
-     details=panel.querySelector('dialog');
-     const consoleButton=details.querySelector('[data-credit-console]');
-     OAUI.set(consoleButton,'打开 X 开发者控制台');
-     consoleButton.onclick=event=>{
-       if(!event.isTrusted)return;
-       const status=details.querySelector('[data-credit-link-error]');
-       OAUI.raw(status,'');
-       void openConsole().catch(()=>OAUI.set(status,'当前宿主无法打开控制台。'));
-     };
-     const billingButton=details.querySelector('[data-credit-billing]');
-     OAUI.set(billingButton,'开发者账单');
-     billingButton.onclick=event=>{if(event.isTrusted){details.close();void openBilling();}};
-     OAUI.set(details.querySelector('button[type=submit]'),'关闭');
      dockSize.observe(panel);
    }
    if(!panel.isConnected)dock.prepend(panel);
    paintIdentity();
-   refreshButton.hidden=settingsButton.hidden=!snapshot?.payer;
+   refreshButton.hidden=settingsButton.hidden=!snapshot?.payer;paintRefresh();
+   if(settingsFocus){
+     if(!settingsButton.hidden&&document.activeElement===settingsFocus)settingsButton.focus({preventScroll:true});
+     settingsFocus=null;
+   }
    const balance=snapshot?.balance,value=balance?.total_balance;
    const total=metric('total','总余额',money(value,'narrowSymbol'));
    if(Number.isFinite(value)){
@@ -935,7 +828,6 @@ function OAXOverviewCredits({scope,read,autoRefresh,manualRefresh,openConsole,op
      metric('monthly','本月消费',money(snapshot?.official_total,'narrowSymbol')));
    history.update(snapshot?.history);
    alignTrend();
-   if(details.open)paintDetails();
  }
  const history=OAXPayerHistory();
  function schedule(){
@@ -949,7 +841,7 @@ function OAXOverviewCredits({scope,read,autoRefresh,manualRefresh,openConsole,op
      if(Date.now()<refresh.next_due_at*1000){schedule();return;}
      const marker=request;refreshing.add(payer);
      try{
-       const value=await autoRefresh(payer);
+       const value=await refreshBalance(payer,{mode:'AUTO'});
        if(marker!==request||snapshot?.payer!==payer||!scope().overview)return;
        if(['APP_REQUIRED','DISABLED'].includes(value?.state)){snapshot.refreshBlocked=true;return;}
        reload(false);
@@ -962,9 +854,9 @@ function OAXOverviewCredits({scope,read,autoRefresh,manualRefresh,openConsole,op
    if(disposed)return;
    const active=scope();
    if(!active.overview){
-     clearTimeout(timer);
+     settingsFocus=null;clearTimeout(timer);
      if(revision!==null){request++;revision=null;snapshot=null;confirmedUnbound=false;}
-     if(details?.open)details.close();
+     if(refreshStatus)OAUI.raw(refreshStatus,'');
      panel?.remove();workspace.style.removeProperty('--x-balance-clearance');return;
    }
    if(revision===active.revision)return;
@@ -987,10 +879,14 @@ function OAXOverviewCredits({scope,read,autoRefresh,manualRefresh,openConsole,op
    sync();
  }
  document.addEventListener('visibilitychange',schedule);
- return {sync,reload,dispose(){
+ function focusSettings(){
+   if(settingsButton?.isConnected&&!settingsButton.hidden)settingsButton.focus({preventScroll:true});
+   else settingsFocus=document.activeElement;
+ }
+ return {sync,reload,focusSettings,dispose(){
    disposed=true;request++;clearTimeout(timer);document.removeEventListener('visibilitychange',schedule);
    history.dispose();dockSize.disconnect();workspace.style.removeProperty('--x-balance-clearance');
-   if(details?.open)details.close();panel?.remove();
+   panel?.remove();
  }};
 }
 '''

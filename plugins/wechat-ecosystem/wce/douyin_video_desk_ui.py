@@ -2,7 +2,7 @@
 
 
 def platform_art_script():
-    """Show packaged device previews and Jiusera artwork before any account RPC."""
+    """Show packaged device previews before any account RPC."""
     import json
 
     from .model_overview_ui import image_source
@@ -12,8 +12,6 @@ def platform_art_script():
         'folded': 'studio-showcase/iphone-duo-folded.png',
         'horizontal': 'studio-showcase/thumb-video.jpg',
         'vertical': 'studio-showcase/dy-vertical-poster.jpg',
-        'canvas': 'models/promo/motion-still.webp',
-        'music': 'studio/home-output-master-hero.webp',
     }
     return 'const dyPlatformArt=' + json.dumps({
         key: image_source(path) for key, path in files.items()
@@ -102,24 +100,11 @@ STYLE = """
 .dy-phone-caption strong{font-size:clamp(14px,1.9vw,20px)}
 .dy-phone-caption span{font-size:12px;color:var(--wb-muted)}
 .dy-phone-caption .dy-action{min-height:35px;padding:5px 10px;white-space:nowrap}
-.dy-service-ads{display:grid;gap:11px;min-width:0}
-.dy-service-ads h3{margin:0;font-size:15px;line-height:1.2}
-.dy-service-ad-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:11px}
-.dy-videos button.dy-service-ad{display:grid!important;grid-template-columns:clamp(65px,8vw,110px) minmax(0,1fr);align-items:center;justify-content:stretch;gap:13px;min-width:0;padding:9px!important;border:0;border-radius:15px;overflow:hidden;background:var(--wb-surface,transparent);color:inherit;box-shadow:var(--wb-raised,0 1px 5px #0002);font:inherit;text-align:left!important;cursor:pointer}
-.dy-service-ad:active{box-shadow:inset 0 2px 6px #0004}
-.dy-service-ad:focus-visible{outline:2px solid #3db9c6;outline-offset:2px}
-.dy-service-art{display:block;aspect-ratio:1.7;background:var(--wb-surface);border-radius:9px;overflow:hidden}
-.dy-service-art img{display:block;width:100%;height:100%;object-fit:cover}
-.dy-service-art.is-library{background:var(--jiu-asset-offline-art) center/contain no-repeat,var(--wb-surface)}
-.dy-service-ad-copy{display:grid;gap:3px;min-width:0}
-.dy-service-ad strong{font-size:14px;line-height:1.2;overflow-wrap:anywhere}
-.dy-service-ad small{color:var(--wb-muted);line-height:1.35;overflow-wrap:anywhere}
 @media(min-height:520px){
  #wbDouyin:has(.dy-showcase){container-type:size}
- .dy-showcase{box-sizing:border-box;block-size:100cqh;grid-template-rows:minmax(0,1fr) auto;padding-block-end:12px}
+ .dy-showcase{box-sizing:border-box;block-size:100cqh;grid-template-rows:minmax(0,1fr);padding-block-end:12px}
  .dy-phones{container-type:size;min-height:0}
  .dy-phone-pair{
-  /* The row already excludes the actual ad block and the workbench dock inset. */
   --caption-space:clamp(50px,calc(190px - 11vw),86px);
   --phone-height:min(calc((100cqw - var(--phone-gap))/var(--combined-width)),max(0px,calc(100cqh - var(--caption-space))))
  }
@@ -127,12 +112,10 @@ STYLE = """
 @container (max-width:720px){
  .dy-phone-caption{align-items:start;gap:6px}
  .dy-phone-caption strong{display:block}
- .dy-videos button.dy-service-ad{grid-template-columns:minmax(0,1fr);gap:6px;align-content:start}
- .dy-service-art{width:min(94px,100%)}
 }
 """
 SCRIPT = r"""
-function OADouyinVideoDesk({ui,action,showcase,avatar,accountLabel,settings,openLink,openCanvas,openLunify,openAssets}){
+function OADouyinVideoDesk({ui,action,showcase,avatar,accountLabel,settings,openLink}){
  const root=document.createElement('section');root.className='dy-videos';root.setAttribute('aria-label','抖音作品');
  let account=null,generation=0,previewUrl='',remoteFailed=false;
  let list=null,busy=false;
@@ -211,21 +194,7 @@ function OADouyinVideoDesk({ui,action,showcase,avatar,accountLabel,settings,open
    const pair=text('div',null,'dy-phone-pair');
    const left=makePhone({title:'龟爷爷夜间电台',orientation:'横屏',photo:'open',video:'clip-v1',poster:'horizontal'},stamp);
    const right=makePhone({title:'把复杂信息讲清楚',orientation:'竖屏',photo:'folded',video:'dy-vertical',poster:'vertical'},stamp);
-   const ads=text('section',null,'dy-service-ads');ads.append(text('h3','Jiusera 服务'));
-   const items=text('div',null,'dy-service-ad-grid');
-   const adMedia=[
-     ['canvas','画布成片','分镜、制作与登记成片',openCanvas],
-     ['music','L-unify 音乐','制作歌曲与视频配乐',openLunify],
-     ['library','创作资产','查看人物、图片与视频',openAssets],
-   ];
-   for(const [media,title,detail,run] of adMedia){
-     const button=make('',run);button.className='dy-service-ad';
-     const art=text('span',null,'dy-service-art'),copy=text('span',null,'dy-service-ad-copy');
-     if(media==='library')art.classList.add('is-library');
-     else{const image=text('img');image.alt='';image.src=dyPlatformArt[media];art.append(image);}
-     copy.append(text('strong',title),text('small',detail));button.append(art,copy);items.append(button);
-   }
-   ads.append(items);pair.append(left,right);phones.append(pair);platform.append(phones,ads);
+   pair.append(left,right);phones.append(pair);platform.append(phones);
    root.append(platform);
  }
  function audienceMetrics(sample){

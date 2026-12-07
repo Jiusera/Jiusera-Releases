@@ -33,12 +33,6 @@ LINKS = {
     'suno': ('获取 API Key', 'https://help.suno.com/en/articles/14551425'),
     'ace-music': ('获取 API Key', 'https://acemusic.ai/help/articles/connect-ace-music-to-your-ai-assistant/'),
 }
-PROMOTED_MODEL_KINDS = frozenset({'video', 'animated-gif', 'music-generation'})
-MODEL_RECOMMENDATION = (
-    'video', 'ark_global', 'Dreamina Seedance 2.5',
-    '用文字、首尾帧或参考图在 Jiusera 画布生成视频。',
-    '配置 BytePlus ModelArk', 'seedance-hero.webp',
-)
 MODEL_NEWS = (
     ('video', 'MAGI-2', 'Sand AI', '2026-11-24',
      'Sand AI 发布 MAGI-2，原生生成带同步声音的 1080p 视频。',
@@ -52,12 +46,6 @@ MODEL_NEWS = (
      'OpenAI 发布 GPT-Image-2.6，Images API 可直接输出动态 GIF。',
      'Jiusera 已接入 Flare 参图生成，需项目权限。', 'gif-story.webp', ('openai_gif', '配置 OpenAI'),
      'https://developers.openai.com/api/docs/changelog'),
-)
-MODEL_MUSIC_PICK = (
-    'music-generation', 'Suno 歌曲生成', '音乐生成推荐', None,
-    '用文字描述或自带歌词生成歌曲，并将可下载音频归档至 L-unify。',
-    'Jiusera 已接入，使用 Suno 账号授权。', 'suno-story.webp', ('suno', '配置 Suno'),
-    'https://help.suno.com/en/articles/14551361',
 )
 LOGOS = {
     'ark': 'models/ark.svg',
@@ -92,25 +80,6 @@ def logo_html(provider):
 def model_art(filename, css_class):
     source = image_source(f'models/promo/{filename}')
     return f'<img class="{css_class}" src="{source}" alt="" decoding="async">'
-
-
-def model_promo_html():
-    kind, provider, name, purpose, setup, art = MODEL_RECOMMENDATION
-    if kind not in PROMOTED_MODEL_KINDS:
-        return ''
-    return f'''<div class="wb-model-promo" data-spotlight="hero">
- {model_art(art, 'wb-model-hero-art')}
- {logo_html(provider)}
- <div class="wb-model-promo-body">
-  <p class="wb-model-eyebrow">接入推荐</p>
-  <h3>{name}</h3>
-  <p class="wb-model-promo-copy">{purpose}</p>
-  <button type="button" id="wbModelPromoSetup" data-promo-provider="{provider}"
-   aria-haspopup="dialog" aria-controls="wbModelDialog">
-   <span>{setup}</span><span aria-hidden="true">→</span>
-  </button>
- </div>
-</div>'''
 
 
 def model_story_html(index, story):
@@ -150,12 +119,11 @@ def shelf_pager(kind, label):
 
 def model_news_html():
     stories = ''.join(model_story_html(index, story)
-                      for index, story in enumerate((*MODEL_NEWS, MODEL_MUSIC_PICK))
-                      if story[0] in PROMOTED_MODEL_KINDS)
+                      for index, story in enumerate(MODEL_NEWS))
     return f'''<aside id="wbModelNews" class="wb-model-news-shelf" aria-labelledby="wbModelNewsTitle" tabindex="-1">
  <h2 id="wbModelNewsTitle">模型动态</h2>
- <div class="wb-model-promos">{model_promo_html()}{stories}</div>
- {shelf_pager('promo','推荐分页')}
+ <div class="wb-model-promos">{stories}</div>
+ {shelf_pager('promo','动态分页')}
 </aside>'''
 
 
@@ -194,7 +162,7 @@ def overview_html():
         '<div id="wbModelLayout" class="wb-model-layout">'
         '<nav class="wb-model-mode" aria-label="模型管理视图" hidden>'
         '<button data-model-display="models" type="button" aria-pressed="true">模型</button>'
-        '<button data-model-display="promo" type="button" aria-pressed="false">推荐</button></nav>'
+        '<button data-model-display="promo" type="button" aria-pressed="false">动态</button></nav>'
         '<section class="wb-model-shelf" aria-label="模型"><div id="wbModelGrid" class="wb-model-grid">'
         + ''.join(cards) + '</div>' + shelf_pager('models','模型分页')
         + '</section>' + model_news_html() + '</div>'

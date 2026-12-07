@@ -1,13 +1,13 @@
 """Presentation for the embedded Jiusera work surfaces."""
 
 from .own_branding import _PACKAGE, jiusera_header, l_unify_symbol, openahoy_symbol
-from .home_overview import introductory_cards
+from .home_overview import home_links
 
 
 def trend_resource(suffix):
     return '\n'.join((_PACKAGE / 'assets' / 'management' / (name + '.' + suffix)).read_text(encoding='utf-8')
-                     for name in ('workbench-trend', 'workbench-home', 'workbench-overview')
-                     + (('workbench-showcase',) if suffix == 'css' else ()))
+                     for name in ('workbench-trend', 'workbench-home')
+                     + (('workbench-overview', 'workbench-showcase') if suffix == 'css' else ()))
 
 
 def relief_style():
@@ -81,7 +81,7 @@ def chrome(icon):
   </div>
   <div class="wb-openahoy-entry">
   <button class="wb-openahoy" data-wb-route="openahoy" type="button" aria-label="OpenAhoy" title="OpenAhoy">'''+openahoy_symbol()+'''<span>OpenAhoy</span></button>
-  <div id="openAhoyDockNavigation" class="wb-platform-nav" role="group" aria-label="OpenAhoy 平台">
+  <div id="openAhoyDockNavigation" class="wb-platform-nav wb-dock-expansion" role="group" aria-label="OpenAhoy 平台" hidden inert>
    <div class="wb-dock-expansion-items"></div>
   </div>
   </div>
@@ -142,9 +142,12 @@ def surfaces(icon):
  </div>
 </section>
 <section id="wbPublished" aria-labelledby="wbPublishedTitle" hidden>
- <div class="jh jho">
+ <div class="jhp">
   <h1 id="wbPublishedTitle" class="jh-screenreader" tabindex="-1">Jiusera 首页</h1>
-  '''+introductory_cards(icon, l_unify_symbol(), openahoy_symbol())+'''
+  '''+home_links(icon, l_unify_symbol(), openahoy_symbol())+'''
+ </div>
+</section>
+<div class="jh jho jho-data">
   <dialog id="wbHomeStats" class="jho-panel jho-stats" aria-labelledby="wbHomeStatsTitle">
    <header class="jho-section-head">
     <div><h2 id="wbHomeStatsTitle">内容数据</h2><p id="wbHomeStatsRange" class="jho-note">近 7 天</p></div>
@@ -185,8 +188,7 @@ def surfaces(icon):
     </section>
    </details>
   </dialog>
- </div>
-</section>
+</div>
 '''
 
 
@@ -318,6 +320,8 @@ body.oa-management.oa-native.oa-platform-view:not(.oa-wechat-view,.oa-account-wo
  position:fixed;z-index:40;inset:auto 0 max(8px,env(safe-area-inset-bottom));width:max-content;max-width:calc(100% - 16px);margin-inline:auto
 }
 .wb-dock{
+ --wb-dock-duration:260ms;--wb-dock-motion:var(--wb-dock-duration) cubic-bezier(.3,0,.25,1);
+ --wb-dock-player-width:500px;--wb-dock-player-height:38px;
  --wb-dock-edge:36px;--wb-dock-tail:var(--wb-dock-edge);--wb-primary-width:96px;--wb-dock-child:28px;--wb-dock-gap:6px;
  --wb-dock-slot:40px;--wb-dock-group-surface:var(--wb-dock-surface);
  --wb-dock-group-raised:var(--wb-dock-raised);--wb-dock-group-inset:var(--wb-dock-inset);
@@ -328,7 +332,9 @@ body.oa-management.oa-native.oa-platform-view:not(.oa-wechat-view,.oa-account-wo
 }
 .wb-dock:has(>#wbHomeUpdate:not([hidden])){--wb-dock-tail:repeat(2,var(--wb-dock-edge))}
 .wb-dock-entries{display:flex;min-width:0;align-items:center;gap:var(--wb-dock-gap)}
-.wb-dock lus-transport{display:none}
+.wb-dock lus-transport{
+ display:block;min-width:0;inline-size:var(--wb-dock-player-width);block-size:var(--wb-dock-player-height)
+}
 .wb-openahoy-entry,.wb-asset-entry,.wb-canvas-entry,.wb-lunify-entry{
  display:flex;flex:none;align-items:center;scroll-snap-align:start
 }
@@ -701,26 +707,7 @@ html:not([data-jiu-card-pointer]) #wbModelGrid :is(.wb-model-tile:focus-visible 
 #wbModelDialog #audioWorkspace[data-model-detail=ace-music] #audioSunoCard{display:none}
 #wbModelNewsTitle{position:absolute;width:1px;height:1px;margin:0;padding:0;overflow:hidden;
  clip-path:inset(50%);white-space:nowrap}
-.wb-model-promo,.wb-model-story{min-width:0;border-radius:14px}
-.wb-model-promo{position:relative;isolation:isolate;display:grid;align-items:center;min-height:210px;
- overflow:hidden;padding:clamp(16px,1.8vw,28px);color:#f7f8ff;background:#15202d;
- border:1px solid light-dark(#b8c1c9,#465467)}
-.wb-model-hero-art{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 53%;z-index:-2}
-.wb-model-promo::before{content:"";position:absolute;inset:0;z-index:-1;
- background:linear-gradient(90deg,#0b1520 0%,#0b1520ea 21%,#0b1520be 54%,#0b152054 78%,#0b152014 100%),
- linear-gradient(0deg,#0b152069 0%,transparent 55%)}
-.wb-model-promo>.wb-model-symbol{position:absolute;inset:12px 12px auto auto;width:35px;height:35px;
- border-radius:9px;background:#f1f5fb;border:1px solid #d0deff}
-.wb-model-promo>.wb-model-symbol img{width:23px;height:23px}
-.wb-model-promo-body{position:relative;display:grid;justify-items:start;gap:8px;width:min(74%,345px)}
-.wb-model-promo-body h3,.wb-model-promo-body p{margin:0}
-.wb-model-promo-body h3{font-size:clamp(22px,2.15vw,31px);font-weight:760;line-height:1.1;text-wrap:balance}
-.wb-model-promo-body p{max-width:265px;font-size:12px;line-height:1.45;color:#f0f2ff;text-wrap:pretty}
-.wb-model-promo .wb-model-eyebrow{font-weight:700;color:#ffcd9a}
-#wbModels #wbModelPromoSetup{gap:8px;min-height:40px;padding:5px 10px;white-space:normal;text-align:start;
- color:#122137;background:#f1f5fb;border:1px solid #b6c7db;border-radius:9px;box-shadow:none}
-#wbModels #wbModelPromoSetup:hover{background:#fff}
-.wb-model-story{display:grid;grid-template-columns:minmax(91px,27%) minmax(0,1fr);align-items:center;
+.wb-model-story{min-width:0;border-radius:14px;display:grid;grid-template-columns:minmax(91px,27%) minmax(0,1fr);align-items:center;
  gap:clamp(9px,1.15vw,15px);padding:9px 13px 9px 9px;border:1px solid var(--wb-line);background:var(--wb-surface)}
 .wb-model-story-art{width:100%;display:block;aspect-ratio:1.22;object-fit:cover;border-radius:9px;background:var(--wb-line)}
 .wb-model-story-body{display:grid;gap:5px;min-width:0}
@@ -738,7 +725,7 @@ html:not([data-jiu-card-pointer]) #wbModelGrid :is(.wb-model-tile:focus-visible 
 .wb-model-external{display:inline-flex;align-items:center;gap:3px;min-height:30px;padding:3px 0;
  color:light-dark(#224e8d,#a6c7ff);text-decoration:underline;text-underline-offset:2px}
 @media(pointer:coarse){
- #wbModels :is(#wbModelPromoSetup,.wb-model-inline-setup),.wb-model-external{min-height:44px}
+ .wb-model-inline-setup,.wb-model-external{min-height:44px}
 }
 #articleWritingRules{min-width:0}
 #articleWritingRules .wb-about-card{padding:8px 12px}
@@ -751,7 +738,7 @@ html:not([data-jiu-card-pointer]) #wbModelGrid :is(.wb-model-tile:focus-visible 
  #wbPlatformCoverage button[aria-pressed=true]{color:var(--accent);border-color:var(--accent)}
  #wbPlatformCoverage .oa-platform-mark{width:14px;height:14px;flex-basis:14px;padding:2px}
  #wbPlatformCoverage .oa-platform-logo{width:10px;height:10px}
- #wbPublished .jh-platform-work .jh-rank-scope>div{max-height:140px}
+ #wbHomeStats .jh-platform-work .jh-rank-scope>div{max-height:140px}
 /* A wide page can use both sides of the fixed central notch for its first row. */
 @media(min-width:1024px){
  .oa-native:is([data-workbench=monitor],[data-workbench=assets]) #videoDirectorDesk>.dd-toolbar{
@@ -775,57 +762,74 @@ html:not([data-jiu-card-pointer]) #wbModelGrid :is(.wb-model-tile:focus-visible 
  .wb-context{gap:2px}
  .oa-native .wb-context button{font-size:11px;padding-inline:5px}
 }
-@media(max-width:1020px){
+@media(max-width:1160px){
  .wb-dock-wrap{width:calc(100% - 12px)}
  .wb-dock{--wb-dock-edge:44px;--wb-dock-child:36px;--wb-dock-slot:44px;grid-template-columns:var(--wb-dock-edge) minmax(0,1fr) 28px var(--wb-dock-tail);padding:4px}
  .wb-dock-entries{
-  padding:4px;scroll-padding-inline:4px;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x mandatory;scrollbar-width:none
+  position:relative;padding:4px;scroll-padding-inline:4px;overflow-x:auto;overscroll-behavior-x:contain;
+  overflow-anchor:none;scrollbar-width:none
+ }
+ /* Keep the existing scroll offset reachable while a neighboring group gives up width. */
+ .wb-dock-entries::after{
+  content:"";position:absolute;inset:0 auto auto 0;inline-size:var(--wb-dock-scroll-hold,0px);
+  block-size:1px;pointer-events:none
  }
  .wb-dock-entries::-webkit-scrollbar{display:none}
- .wb-dock-entries:has(:focus-visible){scroll-snap-type:none}
  .oa-management.oa-native .wb-dock button{height:44px;min-height:44px;scroll-snap-align:start}
  .oa-management.oa-native .wb-dock .wb-dock-step{display:grid;place-items:center}
  .wb-dock-step[data-direction=back] svg{transform:rotate(180deg)}
 }
 /* The editing engine still updates its original controls for native commands. */
-#dmCutTransport,body:not([data-workbench=l-unify]) #wbLunifyNavigation :is(#imw-video-toggle,#imw-settings-toggle){display:none!important}
+#dmCutTransport{display:none!important}
+#imw-video-toggle,#imw-settings-toggle{visibility:hidden}
+body[data-workbench=l-unify] :is(#imw-video-toggle,#imw-settings-toggle){visibility:visible}
 body:not([data-workbench=l-unify]) .wb-lunify-entry[data-wb-disclosure]{--wb-group-slots:3!important}
 .oa-native[data-imw-video=true] #wbSideActions{display:none}
 /* The L-unify transport stays in the dock alongside the L-unify destinations. */
-.oa-native:is([data-workbench=l-unify],[data-workbench=l-unify-songs],[data-workbench=l-unify-home]) .wb-dock lus-transport{display:block;min-width:0}
 .oa-native #wbMusicHome.lh-project-home{position:relative}
 #wbMusicHome.lh-project-home>.lh-status:not(:empty):has(+.lh-content>.lh-project-layout){
  position:absolute;inset:auto 0 calc(var(--wb-dock) - 2px);margin:0;
  text-align:center;font-size:11px;line-height:14px;pointer-events:none
 }
-@media(min-width:821px) and (max-width:1280px){
+@media(min-width:821px) and (max-width:1390px){
  .oa-management.oa-native:is([data-workbench=l-unify],[data-workbench=l-unify-songs],[data-workbench=l-unify-home]){--wb-dock:106px}
- .oa-native:is([data-workbench=l-unify],[data-workbench=l-unify-songs],[data-workbench=l-unify-home]) .wb-dock{align-items:start}
- .oa-native:is([data-workbench=l-unify],[data-workbench=l-unify-songs],[data-workbench=l-unify-home]) .wb-dock-entries{
-  display:grid;grid-template-columns:repeat(6,max-content);justify-content:safe center;padding-block:0
+ .oa-native[data-workbench] .wb-dock-entries{
+  display:grid;grid-template-columns:repeat(6,max-content);justify-content:safe center;row-gap:0
  }
- .oa-native:is([data-workbench=l-unify],[data-workbench=l-unify-songs],[data-workbench=l-unify-home]) .wb-dock-entries>:not(lus-transport){grid-row:1}
- .oa-native:is([data-workbench=l-unify],[data-workbench=l-unify-songs],[data-workbench=l-unify-home]) .wb-dock lus-transport{
-  grid-column:1/-1;grid-row:2;display:flex;justify-content:center
- }
+ .oa-native[data-workbench] .wb-dock-entries>*{grid-row:1}
 }
 @media(max-width:820px){
  .oa-management.oa-native:is([data-workbench=l-unify],[data-workbench=l-unify-songs],[data-workbench=l-unify-home]){--wb-dock:106px}
- .oa-native:is([data-workbench=l-unify],[data-workbench=l-unify-songs],[data-workbench=l-unify-home]) .wb-dock-wrap{width:min(620px,calc(100% - 16px))}
- .oa-native:is([data-workbench=l-unify],[data-workbench=l-unify-songs],[data-workbench=l-unify-home]) .wb-dock>lus-transport{grid-column:1/-1}
+ .wb-dock{--wb-dock-player-width:min(356px,calc(100vw - 24px));--wb-dock-player-height:45px}
+}
+@media(max-width:1390px){
+ /* The extra row has a fixed elevation above the rail. Only its inline edge moves. */
+ .wb-dock>lus-transport{
+  position:absolute;z-index:-1;inset-block-end:calc(100% + 5px);
+  inset-inline-start:calc((100% - var(--wb-dock-player-width)) / 2);
+ }
+}
+@media(min-width:1391px){
+ .wb-dock-entries{min-block-size:var(--wb-dock-player-height)}
+ .wb-dock lus-transport{margin-inline-start:calc(-1 * var(--wb-dock-gap))}
 }
 .wb-dock lus-transport[hidden]{display:none}
+.oa-native[data-workbench]:not(:is([data-workbench=l-unify],[data-workbench=l-unify-home],[data-workbench=l-unify-songs])) .wb-dock lus-transport{
+ display:none;inline-size:0
+}
+.wb-dock[data-dock-moving] lus-transport{overflow:clip}
 .oa-management.oa-native .wb-dock-entries button[data-wb-route]{
  flex:none;width:var(--wb-primary-width);padding-inline:12px
 }
 .wb-dock-entries [data-wb-disclosure]{
- --wb-group-width:max(calc(var(--wb-primary-width) + 8px),calc(var(--wb-dock-slot) * var(--wb-group-slots)));
- --wb-group-slot:calc(var(--wb-group-width) / var(--wb-group-slots));
- flex:0 0 auto;width:var(--wb-primary-width);height:var(--wb-dock-edge);border-radius:999px;
+ --wb-group-slot:var(--wb-dock-slot);
+ --wb-options-width:calc(var(--wb-group-slot) * (var(--wb-group-slots) - 1));
+ position:relative;flex:0 0 auto;width:var(--wb-primary-width);height:var(--wb-dock-edge);border-radius:999px;
  background:var(--wb-dock-group-surface);box-shadow:var(--wb-dock-group-raised)
 }
+.wb-dock-entries .wb-asset-entry[data-wb-disclosure]{--wb-group-slot:calc((var(--wb-primary-width) + 8px) / 2)}
 .wb-dock-entries [data-wb-disclosure][data-open]{
- width:var(--wb-group-width);background:transparent;box-shadow:none
+ width:calc(var(--wb-group-slot) + var(--wb-options-width));background:transparent;box-shadow:none
 }
 .wb-dock-entries [data-wb-disclosure]:not([data-open]):has(>button[aria-current=page]){
  box-shadow:var(--wb-dock-group-inset)
@@ -834,7 +838,8 @@ body.oa-management.oa-native[data-workbench] .wb-dock [data-wb-disclosure] butto
  background:transparent;box-shadow:none;border:0
 }
 body.oa-management.oa-native[data-workbench] .wb-dock [data-wb-disclosure]>button{
- height:var(--wb-dock-edge);width:var(--wb-primary-width);padding:0;border-radius:999px
+ height:var(--wb-dock-edge);width:var(--wb-primary-width);border-radius:999px;
+ justify-content:flex-start;padding:0;padding-inline-start:calc((var(--wb-group-slot) - 16px) / 2)
 }
 body.oa-management.oa-native[data-workbench] .wb-dock [data-wb-disclosure]>button:is(:hover,:active,[aria-current=page]){
  color:var(--wb-dock-active)
@@ -849,22 +854,18 @@ body.oa-management.oa-native[data-workbench] .wb-dock [data-wb-disclosure][data-
 body.oa-management.oa-native[data-workbench] .wb-dock [data-wb-disclosure][data-open]
  >button[aria-current=page]:not(:hover){color:inherit}
 .oa-management.oa-native .wb-dock-expansion{
- display:flex;align-items:center;flex:1;min-width:0;height:100%;overflow:hidden;opacity:0;pointer-events:none
+ position:absolute;inset-block:0;inset-inline-start:var(--wb-group-slot);
+ display:flex;align-items:center;inline-size:0;min-width:0;overflow:hidden;pointer-events:none
 }
 .oa-management.oa-native .wb-dock-expansion[data-open]{
- opacity:1;pointer-events:auto
+ inline-size:var(--wb-options-width);pointer-events:auto
 }
 .wb-dock-expansion-items{
  display:grid;grid-auto-flow:column;grid-auto-columns:var(--wb-group-slot);place-items:center;flex:none
 }
-#openAhoyDockNavigation{--wb-group-slot:var(--wb-dock-slot);display:flex;flex:none}
-body.oa-management.oa-native[data-workbench] .wb-dock .wb-openahoy-entry>.wb-openahoy{
- inline-size:var(--wb-dock-slot);block-size:var(--wb-dock-edge);padding:0;border-radius:999px
+body.oa-management.oa-native[data-workbench=openahoy] .wb-dock .wb-openahoy-entry[data-open]>.wb-openahoy[aria-current=page]{
+ box-shadow:var(--wb-dock-inset);color:var(--wb-dock-active)
 }
-body.oa-management.oa-native[data-workbench]:not([data-workbench=openahoy]) .wb-dock .wb-openahoy:not(:active){
- box-shadow:none
-}
-.wb-openahoy-entry>.wb-openahoy>span:last-child{display:none}
 #openAhoyPlatformStatus{position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip-path:inset(50%)}
 #openAhoyDockNavigation button[hidden]{display:none!important}
 body.oa-management.oa-native[data-workbench] .wb-dock #openAhoyDockNavigation button{
@@ -904,6 +905,7 @@ body.oa-management.oa-native[data-workbench] .wb-dock #openAhoyDockNavigation bu
 #openAhoyDockNavigation [data-brand=x]{--wb-logo-height:14.25px;--wb-logo-x:.08px}
 #openAhoyDockNavigation [data-brand=xiaohongshu]{--wb-logo-x:-.65px;--wb-logo-y:-.17px}
 #openAhoyDockNavigation [data-brand=douyin]{--wb-logo-height:14.25px;--wb-logo-x:.18px;--wb-logo-y:-.34px}
+#openAhoyDockNavigation [data-brand=bilibili] .oa-platform-logo{inline-size:16px;block-size:16px;max-block-size:none}
 #openAhoyDockNavigation .oa-platform-logo--dark,
 body[data-color-scheme=dark] #openAhoyDockNavigation .oa-platform-logo--light{display:none}
 body[data-color-scheme=dark] #openAhoyDockNavigation .oa-platform-logo--dark{display:block}
@@ -928,13 +930,27 @@ body[data-color-scheme=dark] #openAhoyDockNavigation .oa-platform-logo--dark{dis
 #openAhoyNetwork p{margin:6px 0;color:var(--muted);font-size:12px;line-height:1.5}
 #openAhoyNetworkStatus:empty{display:none}
 @media(prefers-reduced-motion:no-preference){
- .wb-dock-entries [data-wb-disclosure],
- body.oa-management.oa-native[data-workbench] .wb-dock [data-wb-disclosure]>button{
-  transition:width 220ms cubic-bezier(.2,.72,.24,1),gap 220ms cubic-bezier(.2,.72,.24,1)
+ body.oa-management.oa-native[data-workbench] .wb-dock[data-dock-ready] [data-wb-disclosure]>button{
+  transition:width var(--wb-dock-motion),gap var(--wb-dock-motion)
  }
- .wb-dock-entries [data-wb-disclosure]{transition:width 220ms cubic-bezier(.2,.72,.24,1),box-shadow 110ms ease,background-color 110ms ease}
- .wb-dock [data-wb-disclosure]>button>span:last-child{transition:max-width 200ms ease,opacity 100ms ease}
- .oa-management.oa-native .wb-dock-expansion{transition:opacity 150ms ease}
+ .wb-dock[data-dock-ready] [data-wb-disclosure]{transition:width var(--wb-dock-motion),box-shadow 110ms ease,background-color 110ms ease}
+ .wb-dock[data-dock-ready] [data-wb-disclosure]>button>span:last-child{
+  transition:max-width var(--wb-dock-motion),opacity var(--wb-dock-motion)
+ }
+ .oa-management.oa-native .wb-dock[data-dock-ready] .wb-dock-expansion{transition:inline-size var(--wb-dock-motion)}
+ .wb-dock[data-dock-ready] :is(#imw-video-toggle,#imw-settings-toggle){transition:visibility var(--wb-dock-motion)}
+ @starting-style{
+  .oa-management.oa-native .wb-dock[data-dock-ready] .wb-dock-expansion[data-open]{inline-size:0}
+ }
+ @supports(transition-behavior:allow-discrete){
+  .wb-dock[data-dock-ready] lus-transport{
+   transition:inline-size var(--wb-dock-motion),display var(--wb-dock-motion) allow-discrete
+  }
+  .wb-dock[data-dock-ready] lus-transport[hidden]{inline-size:0}
+  @starting-style{
+   .wb-dock[data-dock-ready] lus-transport:not([hidden]){inline-size:0}
+  }
+ }
 }
 body.oa-management.oa-native[data-workbench] .wb-dock [data-wb-disclosure] .wb-dock-expansion button{
  flex:none;width:var(--wb-dock-child);height:var(--wb-dock-child);min-height:var(--wb-dock-child);
@@ -951,59 +967,71 @@ body.oa-management.oa-native[data-workbench] .wb-dock [data-wb-disclosure] .wb-d
 '''
 
 SCRIPT = r'''
-function OAWorkbenchDockDisclosure(trigger,options,focusOption){
+function OAWorkbenchDockDisclosure(trigger,options,focusOption,motionMs){
  const dock=options.closest('.wb-dock');
  const motion=matchMedia('(prefers-reduced-motion: no-preference)');
  const group=trigger.parentElement;
  group.dataset.wbDisclosure='';
- function size(){group.style.setProperty('--wb-group-slots',options.querySelectorAll('button:not([hidden])').length+1);}
+ function size(){
+   const slots=String(options.querySelectorAll('button:not([hidden])').length+1);
+   if(group.style.getPropertyValue('--wb-group-slots')!==slots)group.style.setProperty('--wb-group-slots',slots);
+ }
  size();
- trigger.after(options);
+ if(trigger.nextElementSibling!==options)trigger.after(options);
+ options.inert=true;
  let collapseTimer;
+ function finishCollapse(){
+   clearTimeout(collapseTimer);
+   if(options.inert)options.hidden=true;
+ }
  function show(open){
-   trigger.setAttribute('aria-expanded',String(open));
-   if(options.hasAttribute('data-open')===open)return;
+   if(trigger.hasAttribute('aria-expanded'))trigger.setAttribute('aria-expanded',String(open));
+   if(options.hasAttribute('data-open')===open)return false;
    clearTimeout(collapseTimer);
    options.inert=!open;
-   if(open){
-     options.hidden=false;
-     if(motion.matches)group.getBoundingClientRect();
-   }
+   if(open)options.hidden=false;
    group.toggleAttribute('data-open',open);
    options.toggleAttribute('data-open',open);
    if(!open){
-     const collapse=()=>{options.hidden=true;};
-     if(motion.matches)collapseTimer=setTimeout(collapse,240);
-     else collapse();
+     if(motion.matches&&dock.hasAttribute('data-dock-ready'))collapseTimer=setTimeout(finishCollapse,motionMs+30);
+     else finishCollapse();
    }
+   return true;
  }
+ group.addEventListener('transitionend',event=>{
+   if(event.target===group&&event.propertyName==='width'&&options.inert)finishCollapse();
+ });
  dock.addEventListener('keydown',event=>{
    if(!options.hasAttribute('data-open'))return;
    if(event.key==='Escape'&&options.contains(event.target)){
-     event.preventDefault();trigger.focus();
+     event.preventDefault();trigger.focus({preventScroll:true});
    }else if(event.target===trigger&&event.key==='ArrowDown'){
-     event.preventDefault();focusOption()?.focus();
+     event.preventDefault();focusOption()?.focus({preventScroll:true});
    }
  });
  return {show,size};
 }
 
-function OAWorkbench({open, readAnalytics, openLink, showcase, accountName, platformName, platformDirectoryIcon, bindCardContext}){
+function OAWorkbench({open, readAnalytics, openLink, accountName, platformName, platformDirectoryIcon, bindCardContext}){
  const $=id=>document.getElementById(id),body=document.body,home=$('wbBrand');
  const dock=document.querySelector('.wb-dock');
+ const motionMs=parseFloat(getComputedStyle(dock).getPropertyValue('--wb-dock-duration'));
  const side=$('wbSideActions'),sideTool=$('wbSideTool'),boardRefresh=$('openAhoyBoardRefresh');
  const homeStats=$('wbHomeStats');
  const assetOptions=$('wbAssetNavigation'),assetSource=$('wbAssetSources');
  const mainTool=key=>dock.querySelector('[data-wb-route="'+key+'"]');
- const assetDock=OAWorkbenchDockDisclosure(mainTool('jiusera-assets'),assetOptions,()=>assetSource);
+ const assetDock=OAWorkbenchDockDisclosure(mainTool('jiusera-assets'),assetOptions,()=>assetSource,motionMs);
+ const platformOptions=$('openAhoyDockNavigation');
+ const platformDock=OAWorkbenchDockDisclosure(mainTool('openahoy'),platformOptions,()=>
+   platformOptions.querySelector('button[aria-pressed=true]:enabled,button:enabled'),motionMs);
  const lunifySongs=$('wbLunifySongs'),lunifyStudio=$('wbLunifyStudio');
  const lunifyDock=OAWorkbenchDockDisclosure(mainTool('l-unify-home'),$('wbLunifyNavigation'),
-   ()=>surface==='l-unify'?lunifyStudio:lunifySongs);
+   ()=>surface==='l-unify'?lunifyStudio:lunifySongs,motionMs);
  lunifySongs.onclick=()=>open('l-unify-songs');
  lunifyStudio.onclick=()=>open('l-unify');
  assetSource.onclick=()=>open('sources');
  const sideTargets={
-   published:()=>['analytics','内容表现',homeStats],
+   openahoy:()=>['analytics','内容表现',homeStats],
    monitor:()=>['refresh','刷新',$('directorRefresh')],
    canvas:()=>['settings','项目与作品',$('wbProject')],
    assets:()=>!$('directorAssetBack').hidden?['arrow','返回资产库',$('directorAssetBack')]:null,
@@ -1077,20 +1105,23 @@ function OAWorkbench({open, readAnalytics, openLink, showcase, accountName, plat
    const statusControl=tipButton.id==='wbHomeUpdate';
    const button=tipButton.getBoundingClientRect(),view=document.documentElement.clientWidth;
    const track=statusControl?{left:0,right:view}:dockEntries.getBoundingClientRect();
-   dockTip.hidden=tipButton.hidden||(statusControl?tipButton.getAttribute('aria-expanded')==='true':
-     !tipButton.closest('.wb-dock-expansion[data-open]'))||button.right<=track.left||button.left>=track.right;
+   dockTip.hidden=dock.hasAttribute('data-dock-moving')||tipButton.hidden||
+     (statusControl?tipButton.getAttribute('aria-expanded')==='true':!tipButton.closest('.wb-dock-expansion[data-open]'))||
+     button.right<=track.left||button.left>=track.right;
    if(dockTip.hidden)return;
    dockTip.textContent=tipButton.getAttribute('aria-label');
    dockTip.style.left=Math.max(8,Math.min(view-dockTip.offsetWidth-8,
      (Math.max(button.left,track.left)+Math.min(button.right,track.right)-dockTip.offsetWidth)/2))+'px';
-   dockTip.style.top=(button.top-dockTip.offsetHeight-9)+'px';
+   const player=dock.querySelector(':scope > lus-transport:not([hidden])');
+   const top=player&&!player.inert?Math.min(button.top,player.getBoundingClientRect().top):button.top;
+   dockTip.style.top=(top-dockTip.offsetHeight-9)+'px';
  }
  function targetDockTip(button){
    tipButton=button;
    if(button)placeDockTip();
    else dockTip.hidden=true;
  }
- const dockOption=target=>target?.closest?.('.wb-dock-expansion[data-open] button');
+ const dockOption=target=>target?.closest?.('#wbAssetNavigation[data-open] button,#wbLunifyNavigation[data-open] button');
  dockEntries.addEventListener('pointerover',event=>{
    if(event.pointerType==='mouse'&&dockOption(event.target))targetDockTip(dockOption(event.target));
  });
@@ -1113,23 +1144,41 @@ function OAWorkbench({open, readAnalytics, openLink, showcase, accountName, plat
  new MutationObserver(()=>{if(tipButton===updateControl)placeDockTip();})
   .observe(updateControl,{attributes:true,attributeFilter:['aria-label','hidden','aria-expanded']});
  dockEntries.addEventListener('scroll',placeDockTip,{passive:true});
- dockEntries.addEventListener('transitionend',event=>{
-   if(event.propertyName!=='width'||!event.target.matches('[data-wb-disclosure][data-open]'))return;
-   const parent=event.target.firstElementChild;
-   if(parent.getAttribute('aria-current')==='page')revealDockEntry(parent);
-   placeDockTip();
- });
+ const dockMotion=matchMedia('(prefers-reduced-motion: no-preference)');
+ let dockSettle;
  function revealDockEntry(entry){
-   if(!entry||!dockEntries.contains(entry)||dockEntries.scrollWidth<=dockEntries.clientWidth)return;
+   if(!entry||!dockEntries.contains(entry)||entry.closest('[hidden],[inert]')||dockEntries.scrollWidth<=dockEntries.clientWidth)return;
    const track=dockEntries.getBoundingClientRect();
-   const group=entry.closest('.wb-openahoy-entry,.wb-asset-entry,.wb-canvas-entry,.wb-lunify-entry');
-   if(group&&getComputedStyle(group).display!=='contents'&&group.getBoundingClientRect().width<=track.width)entry=group;
    const button=entry.getBoundingClientRect();
-   const offset=button.left<track.left?button.left-track.left:Math.max(0,button.right-track.right);
-   if(Math.abs(offset)>.5)dockEntries.scrollBy({left:offset,behavior:'instant'});
+   const offset=button.left<track.left?button.left-track.left-4:Math.max(0,button.right-track.right+4);
+   if(Math.abs(offset)>.5)dockEntries.scrollBy({left:offset,behavior:dockMotion.matches?'smooth':'instant'});
+ }
+ function settleDock(entry){
+   clearTimeout(dockSettle);
+   const settle=()=>{
+     dock.removeAttribute('data-dock-moving');
+     dockEntries.style.removeProperty('--wb-dock-scroll-hold');
+     const focused=document.activeElement;
+     if(dockEntries.contains(focused)&&focused.matches(':focus-visible'))revealDockEntry(focused);
+     else if(entry?.matches('[aria-current=page],[aria-pressed=true]'))revealDockEntry(entry);
+     placeDockTip();
+   };
+   if(!dockMotion.matches||!dock.hasAttribute('data-dock-ready')){
+     requestAnimationFrame(settle);
+     return;
+   }
+   dock.setAttribute('data-dock-moving','');
+   placeDockTip();
+   dockSettle=setTimeout(settle,motionMs+20);
+ }
+ function paintPlatformDock(open,active,changed){
+   platformDock.size();
+   const visibilityChanged=platformDock.show(open);
+   if(open&&(changed||visibilityChanged))settleDock(active||mainTool('openahoy'));
  }
  function updateDockStep(){
-   const back=dockEntries.scrollLeft>0&&dockEntries.scrollLeft+dockEntries.clientWidth>=dockEntries.scrollWidth-1;
+   const {scrollLeft,clientWidth,scrollWidth}=dockEntries;
+   const back=scrollLeft>1&&(scrollLeft+clientWidth>=scrollWidth-1||dockStep.dataset.direction==='back');
    dockStep.dataset.direction=back?'back':'forward';
    const label=back?'查看前面的入口':'查看后面的入口';
    OAUI.attr(dockStep,'aria-label',label);
@@ -1137,16 +1186,21 @@ function OAWorkbench({open, readAnalytics, openLink, showcase, accountName, plat
  }
  dockEntries.addEventListener('scroll',updateDockStep,{passive:true});
  OAUI.onChange(()=>{
-   revealDockEntry(dockEntries.querySelector('[aria-current=page]'));
    updateDockStep();
    placeDockTip();
  });
  dockEntries.addEventListener('focusin',event=>requestAnimationFrame(()=>{
-   if(document.activeElement===event.target)revealDockEntry(event.target);
+   if(document.activeElement===event.target&&event.target.matches(':focus-visible')&&!dock.hasAttribute('data-dock-moving'))
+     revealDockEntry(event.target);
  }));
  new ResizeObserver(()=>{
-   revealDockEntry(dockEntries.querySelector('[aria-current=page]'));
    updateDockStep();
+   if(!dock.hasAttribute('data-dock-moving')&&platformOptions.hasAttribute('data-open')){
+     const focused=document.activeElement;
+     const active=dockEntries.contains(focused)&&focused.matches(':focus-visible')?
+       focused:platformOptions.querySelector('[aria-pressed=true]');
+     revealDockEntry(active);
+   }
    placeDockTip();
  }).observe(dockEntries);
  dockStep.addEventListener('click',()=>{
@@ -1156,9 +1210,8 @@ function OAWorkbench({open, readAnalytics, openLink, showcase, accountName, plat
  });
  const selector=$('wbPublishedAccount'),platformSelector=$('wbPublishedPlatform');
  const state=$('wbPublishedState');
- const overview=JiuseraOverview({openLink,...showcase});
  const trend=JiuseraTrend($('wbComparisonTrend'),key=>OAUI.format(key));
- const gallery=JiuseraPlatformWorks($('wbPublished'),{render:renderWork,
+ const gallery=JiuseraPlatformWorks(homeStats,{render:renderWork,
    meta:row=>OAUI.format('阅读 {0}',[formatCount(row.traffic)]),t:key=>OAUI.format(key)});
  const supported=new Set(['BOUND','BOUND_IDLE','CONNECTED','BUSY']);
  const newElement=(tag,text)=>{const node=document.createElement(tag);if(text)OAUI.set(node,text);return node;};
@@ -1219,15 +1272,22 @@ function OAWorkbench({open, readAnalytics, openLink, showcase, accountName, plat
  });
 
  function paint(next,{showCanvas=false}={}){
-   if(surface!==next){
+   const changed=surface!==next;
+   if(changed){
+     if(dockMotion.matches&&dock.hasAttribute('data-dock-ready')&&dockEntries.scrollLeft>0)
+       dockEntries.style.setProperty('--wb-dock-scroll-hold',Math.ceil(dockEntries.scrollLeft+dockEntries.clientWidth)+'px');
      panel();
      targetDockTip(null);
-     if(next!=='published')gallery.pause();
+     if(next!=='openahoy'){gallery.pause();if(homeStats.open)homeStats.close();}
    }
    surface=next;
    body.dataset.workbench=next;
+   const transport=dock.querySelector('lus-transport');
+   if(transport)transport.inert=!['l-unify-home','l-unify-songs','l-unify'].includes(next);
+   if(next!=='startup'&&!dock.hasAttribute('data-dock-ready'))
+     requestAnimationFrame(()=>requestAnimationFrame(()=>{dock.dataset.dockReady='';}));
    if(next!=='startup'){
-     const brand=['openahoy','platform','douyin'].includes(next)?'openahoy':
+     const brand=['openahoy','platform','douyin','platform-info'].includes(next)?'openahoy':
        ['l-unify-home','l-unify-songs','l-unify'].includes(next)?'lunify':'jiusera';
      if(!home.dataset.brand)requestAnimationFrame(()=>requestAnimationFrame(()=>{home.dataset.brandReady='';}));
      if(home.dataset.brand!==brand)home.dataset.brand=brand;
@@ -1236,25 +1296,25 @@ function OAWorkbench({open, readAnalytics, openLink, showcase, accountName, plat
    $('wbPublished').hidden=next!=='published';
    $('wbOpenAhoy').hidden=next!=='openahoy';
    $('wbDouyin').hidden=next!=='douyin';
+   $('wbPlatformInfo').hidden=next!=='platform-info';
    $('wbProfile').hidden=next!=='profile';
    $('wbMusic').hidden=next!=='l-unify';
    $('wbMusicHome').hidden=next!=='l-unify-home';
    $('wbMusicSongs').hidden=next!=='l-unify-songs';
    lunifyDock.show(['l-unify-home','l-unify-songs','l-unify'].includes(next));
+   for(const id of ['imw-video-toggle','imw-settings-toggle'])$(id).inert=next!=='l-unify';
    lunifySongs.setAttribute('aria-pressed',String(next==='l-unify-songs'));
    lunifyStudio.setAttribute('aria-pressed',String(next==='l-unify'));
    $('wbCanvasControls').hidden=!showCanvas;
    assetDock.show(next==='assets');
    paintSide(next);
-   const previousActive=dock.querySelector('[aria-current=page]');
    for(const button of dock.querySelectorAll('[data-wb-route]')){
      const active={canvas:'jiusera-canvas',monitor:'jiusera-canvas',published:'published',assets:'jiusera-assets',openahoy:'openahoy',profile:'profile','l-unify-home':'l-unify-home','l-unify-songs':'l-unify-home','l-unify':'l-unify-home',about:'about',models:'about','audio-workspace':'jiusera-assets'}[next];
      if(button.dataset.wbRoute===active)button.setAttribute('aria-current','page');else button.removeAttribute('aria-current');
    }
    const currentActive=dock.querySelector('[aria-current=page]');
-   if(currentActive!==previousActive)revealDockEntry(currentActive);
-   if(next==='published'){restoreAccount();schedulePaint();}
-   overview.show(next==='published');
+   if(changed)settleDock(currentActive);
+   if(next==='openahoy'){restoreAccount();schedulePaint();}
  }
  function options(){
    const retained=platformSelector.value;
@@ -1283,7 +1343,7 @@ function OAWorkbench({open, readAnalytics, openLink, showcase, accountName, plat
    const live=new Set(bound.filter(canRead).map(key));
    for(const id of reports.keys())if(!live.has(id))reports.delete(id);
    if(before&&!selected()){clearAccount();rememberAccount();}
-   if(surface==='published'){restoreAccount();schedulePaint();}
+   if(surface==='openahoy'){restoreAccount();schedulePaint();}
  }
  function accountsUnavailable(){
    accountsFailed=true;
@@ -1460,10 +1520,10 @@ function OAWorkbench({open, readAnalytics, openLink, showcase, accountName, plat
    renderRanking();
  }
  function schedulePaint(){
-   if(surface!=='published'||renderFrame)return;
+   if(surface!=='openahoy'||renderFrame)return;
    renderFrame=requestAnimationFrame(()=>{
      renderFrame=0;
-     if(surface==='published')paintPublished();
+     if(surface==='openahoy')paintPublished();
    });
  }
  OAUI.onChange(schedulePaint);
@@ -1524,7 +1584,7 @@ function OAWorkbench({open, readAnalytics, openLink, showcase, accountName, plat
    try{
      while(queue.length){
        const {row,id,refresh}=queue.shift();
-       if(live(id))await readScopedAccount(row,refresh);
+       if(surface==='openahoy'&&homeStats.open&&live(id))await readScopedAccount(row,refresh);
        pending.delete(id);schedulePaint();
      }
    }finally{
@@ -1537,7 +1597,7 @@ function OAWorkbench({open, readAnalytics, openLink, showcase, accountName, plat
    const missing=scope.filter(row=>{const item=reports.get(key(row));return !item||item.failed||item.partial;});
    enqueue(missing.length?missing:scope,!missing.length);
  };
- return {paint,paintAccounts,accountsUnavailable,
+ return {paint,paintPlatformDock,paintAccounts,accountsUnavailable,
    failed(){OAUI.set($('wbStartupStatus'),'当前宿主管理工具桥不可用。');}};
 }
 '''

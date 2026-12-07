@@ -1,4 +1,4 @@
-"""Single-viewport shelves for installed models and editorial recommendations."""
+"""Single-viewport shelves for installed models and provider news."""
 
 STYLE = r'''
 .oa-native #wbModels:not([hidden]){
@@ -21,7 +21,7 @@ STYLE = r'''
 }
 .wb-model-shelf{width:var(--wb-model-span,0px);justify-self:start}
 .wb-model-layout[data-stacked] .wb-model-shelf{justify-self:center}
-#wbModels :is(.wb-model-pager,.wb-model-mode,.wb-model-shelf,.wb-model-news-shelf,.wb-model-card,.wb-model-promo,.wb-model-story)[hidden]{display:none}
+#wbModels :is(.wb-model-pager,.wb-model-mode,.wb-model-shelf,.wb-model-news-shelf,.wb-model-card,.wb-model-story)[hidden]{display:none}
 #wbModelGrid{
  --wb-model-card-edge:var(--wb-model-edge,148px);
  width:100%;max-width:none;grid-template-columns:repeat(var(--wb-model-columns,2),minmax(0,1fr));
@@ -43,33 +43,12 @@ STYLE = r'''
 #wbModelNews.wb-model-news-shelf{position:relative;width:100%;min-height:0;justify-self:stretch;outline-offset:3px}
 .wb-model-layout:not([data-stacked]) #wbModelNews{height:min(100%,var(--wb-promo-height,100%));align-self:start}
 .wb-model-promos{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr);gap:11px;width:100%;height:100%;min-height:0}
-.wb-model-promos[data-composition=wide]{
- grid-template-columns:minmax(0,1fr) minmax(0,var(--wb-promo-square,170px)) minmax(0,1fr) minmax(0,1.33fr);
- grid-template-rows:repeat(3,minmax(0,1fr))
-}
-.wb-model-promos[data-composition=wide]>[data-spotlight=hero]{grid-column:1/4;grid-row:1/3}
-.wb-model-promos[data-composition=wide]>[data-spotlight="0"]{grid-column:4;grid-row:1/4}
-.wb-model-promos[data-composition=wide]>[data-spotlight="1"]{grid-column:1;grid-row:3}
-.wb-model-promos[data-composition=wide]>[data-spotlight="2"]{grid-column:2;grid-row:3}
-.wb-model-promos[data-composition=wide]>[data-spotlight="3"]{grid-column:3;grid-row:3}
 .wb-model-promos[data-composition=pair]{grid-template-columns:repeat(2,minmax(0,1fr))}
-.wb-model-promos[data-composition=triptych]{
- grid-template-columns:repeat(8,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr))
-}
-.wb-model-promos[data-composition=triptych]>[data-spotlight=hero]{grid-column:1/6;grid-row:1}
-.wb-model-promos[data-composition=triptych]>[data-spotlight="0"]{grid-column:6/9;grid-row:1/3}
-.wb-model-promos[data-composition=triptych]>[data-spotlight="1"]{grid-column:1/6;grid-row:2}
-#wbModelNews .wb-model-promo,#wbModelNews .wb-model-story{min-height:0;position:relative;isolation:isolate;overflow:hidden}
-#wbModelNews .wb-model-promo{display:grid;align-items:end;padding:clamp(15px,2vw,30px)}
-#wbModelNews .wb-model-hero-art,#wbModelNews .wb-model-story-art{
+.wb-model-promos[data-composition=triptych]{grid-template-columns:repeat(3,minmax(0,1fr))}
+#wbModelNews .wb-model-story{min-height:0;position:relative;isolation:isolate;overflow:hidden}
+#wbModelNews .wb-model-story-art{
  position:absolute;inset:0;width:100%;height:100%;object-fit:cover;aspect-ratio:auto;z-index:-2;border-radius:0
 }
-#wbModelNews .wb-model-hero-art{object-position:50% 52%}
-#wbModelNews .wb-model-promo::before{display:block;background:
- linear-gradient(17deg,#09121cfa 0%,#09121cd9 19%,#09121c50 60%,#09121c0a 100%),
- linear-gradient(90deg,#09121c6f 0%,transparent 73%)}
-#wbModelNews .wb-model-promo-body{width:min(100%,345px);gap:6px;padding:0}
-.wb-model-promo-copy{color:#eef2f8}
 #wbModelNews .wb-model-story{
  display:grid;align-content:end;align-items:end;grid-template-columns:minmax(0,1fr);
  gap:0;padding:clamp(10px,1.2vw,16px);color:#fff;background:#262431;border-color:#65637770
@@ -89,16 +68,12 @@ STYLE = r'''
 #wbModelNews .wb-model-inline-setup{background:#f2f5fbe8;color:#162034;font-weight:700;
  padding-inline:7px;text-align:start;white-space:normal}
 #wbModelNews .wb-model-story-foot{gap:3px}
-#wbModelNews .wb-model-promos[data-composition=wide]>[data-spotlight]:not([data-spotlight="0"]) .wb-model-story-summary,
-#wbModelNews .wb-model-promos[data-composition=triptych]>[data-spotlight="1"] .wb-model-story-summary,
 #wbModelNews .wb-model-promos[data-brief] .wb-model-story-summary{display:none}
 #wbModelNews .wb-model-story-note{line-height:1.25}
 #wbModelNews .wb-model-promos[data-brief] .wb-model-story-note:not(.wb-model-availability){display:none}
-#wbModelNews .wb-model-promos[data-brief] .wb-model-promo-copy{display:none}
-#wbModelNews .wb-model-promos[data-brief] #wbModelPromoSetup{min-height:36px}
 #wbModels :is(.wb-model-pager,.wb-model-mode) button:focus-visible{outline:2px solid var(--wb-dock-focus);outline-offset:2px}
 @media(pointer:coarse){
- .wb-model-mode>button,#wbModelNews .wb-model-promos[data-brief] #wbModelPromoSetup{min-height:44px}
+ .wb-model-mode>button{min-height:44px}
 }
 /* Rotate the painted face and its content around the same card center, leaving both controls in place. */
 @media (any-hover:hover) and (any-pointer:fine) and (prefers-reduced-motion:no-preference){
@@ -201,13 +176,12 @@ function OAModelLayout(){
    const modelRows=Math.ceil(Math.min(capacity,cards.length)/columns);
    const mediaHeight=stacked?available:modelRows*edge+(modelRows-1)*gap;
    root.style.setProperty('--wb-promo-height',mediaHeight+'px');
-   root.style.setProperty('--wb-promo-square',Math.max(0,(mediaHeight-22)/3)+'px');
-   const promoCount=stacked?1:mediaWidth>=680&&mediaHeight>=450?5:mediaHeight>=370?3:2;
+   const promoCount=stacked?1:mediaWidth>=600&&mediaHeight>=370?3:2;
    const promoPages=Math.ceil(stories.length/promoCount);
    page.promo=cap(page.promo,0,promoPages-1);
    const first=page.promo*promoCount;
    const shown=Math.min(promoCount,stories.length-first);
-   promos.dataset.composition=shown===5?'wide':shown===3?'triptych':shown===2?'pair':'single';
+   promos.dataset.composition=shown===3?'triptych':shown===2?'pair':'single';
    promos.toggleAttribute('data-brief',available<450||(!stacked&&mediaWidth<500));
    stories.forEach((card,index)=>card.hidden=Math.floor(index/promoCount)!==page.promo);
    pager('promo',promoPages);

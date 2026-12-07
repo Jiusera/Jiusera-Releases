@@ -3,13 +3,7 @@
 HTML = '''
   <h1 id="wbOpenAhoyTitle" tabindex="-1">OpenAhoy</h1>
   <div id="homeFeatures" class="ob-columns" role="region" aria-label="发布平台" tabindex="0"></div>
-  <div class="ob-tools">
-   <p id="homeStatus" class="help" role="status"></p>
-   <div class="ob-steps">
-    <button id="obPrevious" type="button" aria-label="上一个平台" aria-controls="homeFeatures">‹</button>
-    <button id="obNext" type="button" aria-label="下一个平台" aria-controls="homeFeatures">›</button>
-   </div>
-  </div>
+  <p id="homeStatus" class="help" role="status"></p>
   <dialog id="obPlatformDetails" aria-labelledby="obPlatformTitle">
    <header><h2 id="obPlatformTitle"></h2><button id="obPlatformClose" type="button">关闭</button></header>
    <div id="obPlatformBody"></div>
@@ -19,38 +13,31 @@ HTML = '''
 
 STYLE = '''
 #wbOpenAhoy .oa-home-features{
- --ob-gap:16px;--ob-edge:12px;--ob-card-limit:220px;
- display:flex;flex-direction:column;width:100%;height:100%;min-height:0;
- max-width:calc(7 * var(--ob-card-limit) + 6 * var(--ob-gap) + 2 * var(--ob-edge))
+ --ob-gap:clamp(4px,.85cqi,14px);--ob-edge:clamp(4px,.65cqi,14px);
+ --ob-card-pad:clamp(1px,.44cqi,8px);--ob-mark-height:clamp(15px,calc(9px + 1.6cqi),28px);
+ --ob-logo-hit:clamp(34px,4cqi,46px);
+ --ob-avatar-hit:clamp(20px,calc(17px + 1.25cqi),34px);--ob-avatar-gap:clamp(2px,.42cqi,6px);
+ display:flex;flex-direction:column;width:100%;height:100%;min-height:0;max-width:1500px;margin-inline:auto;
+ container:openahoy-board / inline-size
 }
 .oa-native #wbOpenAhoy{
- overflow:hidden;padding-inline:clamp(34px,2vw,40px);
+ overflow:hidden;padding-inline:clamp(8px,1.4vw,26px) var(--wb-tool-gutter);
  padding-block-start:calc(var(--wb-top) - var(--wb-board-card-inset))
 }
-.ob-tools{
- display:flex;align-items:center;gap:8px;min-width:0;flex:none;
- margin:2px var(--ob-edge) 0
-}
-#wbOpenAhoy #homeStatus{min-width:0;margin:0;overflow-wrap:anywhere}
+#wbOpenAhoy #homeStatus{min-width:0;flex:none;margin:0;padding-inline:var(--ob-edge);overflow-wrap:anywhere}
 #wbOpenAhoy #homeStatus:empty{display:none}
-@media(max-width:600px){
- .oa-native #wbOpenAhoy{padding-inline:12px 46px}
-}
 
 .oa-management .ob-button{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:34px;
  padding:5px 8px;font-size:12px;line-height:16px;font-weight:650;white-space:nowrap;-webkit-tap-highlight-color:transparent}
 .ob-button:active{filter:brightness(.91)}
 .ob-button svg{width:14px;height:14px;flex:0 0 14px}
 .ob-button:focus-visible,.ob-account-name:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
-.ob-steps{margin-inline-start:auto;display:flex;gap:4px}
-.oa-management .ob-steps button{width:32px;min-height:32px;padding:0;font-size:17px}
-.ob-columns{display:grid;grid-template-columns:repeat(7,minmax(156px,1fr));grid-template-rows:minmax(0,1fr);
- align-items:start;flex:0 1 auto;min-height:0;gap:8px;overflow:auto hidden;padding:2px 2px 9px;
- overscroll-behavior-inline:contain;scrollbar-width:thin}
+.ob-columns{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));
+ align-items:start;align-content:start;flex:1 1 auto;min-height:0;gap:var(--ob-gap);
+ overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
 .ob-columns:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 .ob-column{display:flex;flex-direction:column;gap:9px;min-width:0;padding:10px;border:1px solid var(--wb-line);
- border-radius:14px;background:var(--wb-float);overflow-wrap:anywhere;max-height:100%;overflow:auto;
- overscroll-behavior-block:contain;scrollbar-width:thin}
+ border-radius:14px;background:var(--wb-float);overflow-wrap:anywhere}
 .ob-column>*{flex:none}
 .oa-card-context:not(:popover-open){display:none}
 .oa-card-context{
@@ -62,10 +49,10 @@ STYLE = '''
 .oa-card-context>button{display:block;width:100%;min-height:36px;padding:6px 9px;
  border:0;border-radius:5px;background:none;box-shadow:none;color:inherit;text-align:start}
 .oa-card-context>button:is(:hover,:focus-visible){background:var(--tint);outline-offset:-2px}
-.ob-column-head{display:grid;align-content:start;gap:7px}
-.ob-title{display:grid;place-items:center;min-height:54px;margin:0}
+.ob-column-head{display:grid;align-content:start;gap:clamp(3px,.45cqi,7px);min-width:0}
+.ob-title{display:grid;place-items:center;min-height:var(--ob-logo-hit);min-width:0;margin:0}
 .oa-management.oa-native[data-workbench=openahoy] #wbOpenAhoy button.ob-platform-entry{
- display:grid;place-items:center;width:56px;height:54px;min-height:54px;padding:0;
+ display:grid;place-items:center;width:100%;height:var(--ob-logo-hit);min-height:var(--ob-logo-hit);padding:0;
  background:transparent;border:0;border-radius:11px;box-shadow:none;cursor:pointer;
  -webkit-tap-highlight-color:transparent
 }
@@ -73,31 +60,41 @@ STYLE = '''
  background:transparent;box-shadow:none;opacity:.8
 }
 .oa-native #wbOpenAhoy .ob-title .oa-platform-mark{
- width:50px;height:50px;padding:0;background:none;border:0;justify-content:center
+ width:100%;height:100%;padding:0;background:none;border:0;justify-content:center
 }
 .oa-native #wbOpenAhoy .ob-title .oa-platform-logo{
- width:auto;height:var(--ob-mark-height,39px);max-width:100%;object-fit:contain
+ width:auto;height:var(--ob-mark-height);max-width:100%;object-fit:contain
 }
-.ob-title [data-brand=wechat_official_account]{--ob-mark-height:40px}
-.ob-title [data-brand=x]{--ob-mark-height:33px}
-.ob-title [data-brand=bilibili]{--ob-mark-height:42px}
 .oa-native #wbOpenAhoy .ob-title [data-brand=xiaohongshu] .oa-platform-logo{border-radius:10%}
-.oa-management.oa-native[data-workbench=openahoy] #wbOpenAhoy [data-platform=tiktok] .ob-platform-entry{
- width:min(100%,172px)
-}
-.oa-native #wbOpenAhoy [data-platform=tiktok] .ob-title .oa-platform-mark{width:100%}
 .ob-title [data-brand=wechat_official_account] .oa-platform-logo{
  filter:brightness(0) saturate(100%) invert(42%) sepia(87%) saturate(974%) hue-rotate(113deg) brightness(105%) contrast(101%)}
 .ob-column :is(p,small){margin:0;color:var(--muted);font-size:11px;line-height:1.45}
-.ob-accounts{display:grid;gap:4px;border-top:1px solid var(--wb-line);padding-top:5px}
-.ob-account{min-width:0}
-.ob-account .avatar{width:22px;height:22px;font-size:11px;border-radius:50%}
-.oa-management .ob-account-name{min-width:0;width:100%;min-height:32px;display:grid;
- grid-template-columns:22px minmax(0,1fr) max-content;align-items:center;gap:5px;
- padding:0 2px;background:transparent;border:0;border-radius:5px;box-shadow:none;
- color:var(--wb-ink);font-size:12px;font-weight:640;line-height:16px;text-align:start;-webkit-tap-highlight-color:transparent}
-.ob-account-label{min-width:0;white-space:normal;overflow-wrap:anywhere}
-.ob-account-name:hover .ob-account-label{text-decoration:underline;text-underline-offset:2px}
+.ob-accounts{
+ /* The visible ring sits 1px inside the hit area on each side. */
+ --ob-middle-space:max(0px,calc((100% - 2 * var(--ob-avatar-hit) - 2px) / 3));
+ display:grid;grid-template-columns:minmax(0,1fr) var(--ob-avatar-hit) var(--ob-middle-space) var(--ob-avatar-hit) minmax(0,1fr);
+ align-content:start;min-width:0;row-gap:var(--ob-avatar-gap);margin-inline:calc(-1 * var(--ob-card-pad))
+}
+.ob-account{grid-column:2;min-width:0}
+.ob-account:nth-child(even){grid-column:4}
+.ob-account:last-child:nth-child(odd){
+ grid-column:1/-1;justify-self:center;inline-size:var(--ob-avatar-hit);max-inline-size:100%
+}
+.oa-management .ob-account-name{
+ position:relative;display:grid;place-items:center;grid-template:1fr / 1fr;inline-size:100%;aspect-ratio:1;
+ min-height:0;padding:0;background:transparent;border:0;border-radius:50%;
+ box-shadow:none;-webkit-tap-highlight-color:transparent
+}
+.oa-management.oa-native #wbOpenAhoy .ob-account-name>.avatar{
+ box-sizing:border-box;inline-size:calc(100% - 2px);block-size:auto;aspect-ratio:1;
+ font-size:clamp(9px,1.15cqi,14px);border-radius:50%;overflow:hidden;
+ border:2px solid light-dark(#757d85,#9ca3ab);
+ background:color-mix(in srgb,var(--wb-ink) 10%,var(--wb-panel));color:var(--wb-ink)
+}
+.oa-management.oa-native #wbOpenAhoy .ob-account-name[data-binding-ready]>.avatar{
+ border-color:light-dark(#238253,#55d699)
+}
+.oa-management.oa-native[data-workbench=openahoy] #oaTooltip{pointer-events:none}
 .ob-workspace-column{position:relative}
 .ob-workspace-column .ob-platform-entry::after{
  content:"";position:absolute;inset:0;border-radius:inherit
@@ -106,12 +103,6 @@ STYLE = '''
  outline:2px solid var(--accent);outline-offset:-3px
 }
 .oa-management #wbOpenAhoy .ob-workspace-column :is(.ob-account-name,.ob-platform-capabilities){position:relative;z-index:1}
-.ob-state{display:inline-flex;align-items:center;gap:3px;min-width:0;margin:0;color:var(--wb-ink);
- font-size:10px;line-height:14px;font-weight:625;white-space:nowrap}
-.ob-state::before{content:"";width:5px;height:5px;flex:none;border-radius:50%;background:var(--muted)}
-.ob-state[data-tone=ready]::before{background:#278262}
-.ob-state[data-tone=attention]::before{background:#c3732c}
-.ob-state[data-tone=attention]{color:var(--error,var(--wb-ink))}
 .ob-actions{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
 .oa-management .ob-actions .ob-primary{background:var(--oa-selection,var(--soft));color:var(--oa-selected-ink,var(--wb-ink))}
 .ob-details-meta{color:var(--muted);font-size:12px}
@@ -130,10 +121,7 @@ STYLE = '''
 .ob-service li{margin:3px 0;line-height:1.45}
 .ob-service .help{overflow-wrap:anywhere}
 @media(max-width:600px){
- .ob-columns{grid-template-columns:repeat(7,minmax(188px,72%));scroll-snap-type:x proximity}
- .ob-column{scroll-snap-align:start}
- .oa-management .ob-steps button{min-width:44px;min-height:44px}
- .oa-management .ob-button,.oa-management .ob-account-name{min-height:44px}
+ .oa-management .ob-button{min-height:44px}
 }
 '''
 
@@ -173,19 +161,34 @@ body.oa-management.oa-native:is([data-workbench=openahoy],[data-workbench=platfo
  color:var(--oh-text)
 }
 .oa-management.oa-native[data-workbench=openahoy] #homeFeatures{
- gap:var(--ob-gap);padding:var(--wb-board-card-inset) var(--ob-edge) 16px;scroll-padding-inline:var(--ob-edge)
+ padding:var(--wb-board-card-inset) var(--ob-edge) 16px;scroll-padding-block:var(--wb-board-card-inset) 16px
 }
 .oa-management.oa-native[data-workbench=openahoy] #homeFeatures .ob-column{
- gap:12px;padding:13px;border-color:transparent;border-radius:18px;
+ gap:clamp(3px,.5cqi,8px);padding:var(--ob-card-pad);border:0;border-radius:clamp(8px,.95cqi,16px);
  background:var(--oh-surface);box-shadow:var(--oh-lift)
 }
-.oa-management.oa-native[data-workbench=openahoy] .ob-column-head{gap:8px}
-.oa-management.oa-native[data-workbench=openahoy] .ob-actions{gap:8px}
-.oa-management.oa-native[data-workbench=openahoy] .ob-steps{gap:8px}
-.oa-management.oa-native[data-workbench=openahoy] .ob-accounts{
- gap:8px;padding:8px;border:0;border-radius:10px;
- background:var(--oh-surface);box-shadow:var(--oh-press)
+.oa-management.oa-native[data-workbench=openahoy] #wbOpenAhoy .ob-column-head>.ob-platform-capabilities{
+ position:relative;width:100%;min-width:0;min-height:24px;padding:0;border:0;
+ color:var(--oh-text);background:none;box-shadow:none;font-size:10px;line-height:14px
 }
+.oa-management.oa-native[data-workbench=openahoy] #wbOpenAhoy .ob-column-head>.ob-platform-capabilities:active{
+ color:var(--oh-selected);background:none;box-shadow:none
+}
+.ob-capability-face{
+ position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+ gap:3px;padding:3px 1px;border-radius:inherit;pointer-events:none;
+ background:var(--oh-surface);box-shadow:var(--oh-control)
+}
+.ob-platform-capabilities:active>.ob-capability-face{box-shadow:var(--oh-control-down)}
+.ob-platform-capabilities:disabled>.ob-capability-face{box-shadow:none}
+@media (any-hover:hover) and (any-pointer:fine) and (prefers-reduced-motion:no-preference){
+ .ob-capability-face{transition:transform 135ms ease-out,box-shadow .16s ease}
+}
+#wbOpenAhoy .ob-capability-face svg{width:12px;height:12px;flex-basis:12px}
+@container openahoy-board (max-width:560px){
+ #wbOpenAhoy .ob-capability-label{display:none}
+}
+.oa-management.oa-native[data-workbench=openahoy] .ob-actions{gap:8px}
 .oa-management.oa-native[data-workbench=openahoy] .ob-account-name{
  background:transparent;box-shadow:none;padding-inline:0
 }
@@ -202,7 +205,7 @@ body.oa-management.oa-native:is([data-workbench=openahoy],[data-workbench=platfo
 body.oa-management.oa-native:is([data-workbench=openahoy],[data-workbench=platform])
  :is(#wbOpenAhoy,#nativeWorkspace,#inlineBinding,.oa-sidebar)
  :is(button.primary,.ob-actions .ob-primary){color:var(--oh-selected)}
-.oa-management.oa-native[data-workbench=openahoy] #wbOpenAhoy :is(.ob-button,.ob-steps button){
+.oa-management.oa-native[data-workbench=openahoy] #wbOpenAhoy .ob-button{
  border-radius:999px;border-color:transparent
 }
 body.oa-management.oa-native:is([data-workbench=openahoy],[data-workbench=platform])
@@ -236,15 +239,15 @@ body.oa-management.oa-native:is([data-workbench=openahoy],[data-workbench=platfo
 .oa-management.oa-native[data-workbench=openahoy] #obPlatformDetails .ob-more>:not(h3,h4){
  margin:8px 7px
 }
-.oa-management.oa-native[data-workbench=platform] #accountPanel #accounts,
+.oa-management.oa-native[data-workbench=platform] #accountPanel:not(:where(.oa-account-rail *,#wechatAccountPicker *)) #accounts,
 .oa-management.oa-native[data-workbench=platform] :is(#nativeWorkspace,#inlineBinding)
  :is(input:not([type=checkbox],[type=radio],[type=file]),select,textarea){
  background:var(--oh-surface);border-color:var(--oh-edge);box-shadow:var(--oh-press);color:var(--oh-text)
 }
-.oa-management.oa-native[data-workbench=platform] #accountPanel #accounts{
+.oa-management.oa-native[data-workbench=platform] #accountPanel:not(:where(.oa-account-rail *,#wechatAccountPicker *)) #accounts{
  padding:4px;gap:4px;border-radius:10px
 }
-.oa-management.oa-native[data-workbench=platform] #accountPanel #accounts>.account.is-selected{
+.oa-management.oa-native[data-workbench=platform] #accountPanel:not(:where(.oa-account-rail *,#wechatAccountPicker *)) #accounts>.account.is-selected{
  background:var(--oh-surface);box-shadow:var(--oh-press);color:var(--oh-selected)
 }
 .oa-management.oa-native[data-workbench=platform] #nativeWorkspace :is(.actions,.oa-task-rows){
@@ -258,9 +261,6 @@ body.oa-management.oa-native:is([data-workbench=openahoy],[data-workbench=platfo
  .oa-management.oa-native[data-workbench=openahoy] #homeFeatures{
   padding-block-end:14px
  }
- #wbOpenAhoy .oa-home-features{--ob-gap:12px;--ob-edge:9px}
- .oa-management.oa-native[data-workbench=openahoy] #homeFeatures .ob-column{padding:11px}
- .oa-management.oa-native[data-workbench=openahoy] .ob-account-name{min-height:44px}
 }
 @media(prefers-reduced-motion:reduce){
  body.oa-management.oa-native:is([data-workbench=openahoy],[data-workbench=platform])
@@ -269,82 +269,107 @@ body.oa-management.oa-native:is([data-workbench=openahoy],[data-workbench=platfo
 '''
 
 STYLE += '''
+body.oa-management.oa-native{
+ --oa-rail-width:clamp(168px,17vw,205px);--oa-rail-edge:clamp(12px,1.2vw,22px);
+ --oa-rail-inset:7px;--oa-rail-gap:10px;--oa-rail-top:calc(var(--wb-top) - 7px);
+ --oa-rail-avatar-size:34px;--oa-rail-menu-width:36px
+}
 body.oa-management.oa-native.oa-platform-view.oa-account-workspace .oa-shell{display:block;height:100dvh;overflow:hidden;padding:0}
 body.oa-management.oa-native.oa-platform-view.oa-account-workspace .oa-sidebar{display:none}
 .oa-management.oa-native.oa-account-workspace .oa-content{display:block;width:100%;max-width:none;height:100%;overflow:auto;
- padding:var(--wb-top) calc(var(--wb-side-width) + 12px) var(--wb-dock)}
+ padding:var(--oa-rail-top) clamp(39px,3.2vw,50px) var(--wb-dock) var(--oa-rail-edge)}
 body.oa-management.oa-native.oa-account-workspace #nativeWorkspace:not([hidden]),.ob-douyin-layout{
- --oa-account-column:clamp(168px,17vw,205px);--oa-account-gap:clamp(10px,2vw,26px);
- display:grid;grid-template-columns:var(--oa-account-column) minmax(0,1fr);gap:0 var(--oa-account-gap);
- align-items:start;width:min(100%,1240px);height:auto;margin-inline:auto;overflow:visible
+ --oa-account-gap:clamp(10px,2vw,26px);
+ display:grid;grid-template-columns:var(--oa-rail-width) minmax(0,1fr);gap:0 var(--oa-account-gap);
+ align-items:start;width:100%;height:auto;margin:0;overflow:visible
 }
 .oa-account-workspace #nativeWorkspace>.oa-account-header{grid-area:1/2;min-width:0;display:flex;flex-wrap:wrap;align-items:center;gap:10px}
 .oa-account-workspace #wechatWorkspaceMain{display:block;grid-area:2/2;min-width:0}
 .oa-account-workspace #nativeWorkspace>.oa-footer{grid-column:2;min-width:0}
 .oa-account-workspace #xPlatformBack:not([hidden]){display:inline-flex;align-items:center;gap:5px;min-height:44px}
 .oa-account-rail{grid-column:1;grid-row:1/span 2;align-self:start;position:sticky;inset-block-start:0;z-index:3;min-width:0}
-.oa-account-rail-tools{display:flex;align-items:center;justify-content:center;min-height:44px;gap:6px;margin-block-end:5px}
-.oa-account-rail-name{display:flex;align-items:center;justify-content:center;gap:8px;font-size:16px;font-weight:680;min-width:0}
-.oa-account-rail-name .oa-platform-mark{display:grid;place-items:center;width:24px;height:24px;flex:0 0 24px;padding:3px}
-.oa-account-rail-name .oa-platform-logo{width:100%;height:100%;object-fit:contain}
-.oa-account-rail-toggle:not([hidden]){display:inline-grid;place-items:center;width:44px;height:44px;padding:0}
+.oa-account-rail-tools{display:flex;align-items:center;justify-content:center;gap:5px;padding:var(--oa-rail-inset)}
+body.oa-management.oa-native button.oa-platform-rail-return:not([hidden]){
+ display:flex;align-items:center;justify-content:center;margin-inline:auto;
+ width:92px;min-width:40px;height:36px;min-height:36px;padding:0;
+ background:transparent!important;box-shadow:none!important;border:0!important;border-radius:0;
+ transform:none!important;translate:none!important;scale:none!important
+}
+body.oa-management.oa-native button.oa-platform-rail-return:focus-visible{
+ outline:2px solid var(--oa-focus,var(--ink));outline-offset:1px
+}
+body.oa-management.oa-native .oa-platform-rail-return .oa-platform-mark{
+ background:transparent!important;box-shadow:none!important;border:0!important;border-radius:0;
+ position:relative;display:grid;place-items:center;width:24px;height:24px;flex:0 0 24px;padding:0;overflow:visible
+}
+body.oa-management.oa-native .oa-platform-rail-return .oa-platform-logo{
+ position:absolute;inset:50% auto auto 50%;width:var(--oa-rail-mark-size,29.5px);height:var(--oa-rail-mark-size,29.5px);
+ max-width:none;object-fit:contain;transform:translate(-50%,calc(-50% + var(--oa-rail-mark-y,0px)))
+}
+/* Match the visible artwork inside the original button, including source transparency. */
+.oa-platform-rail-return [data-brand=wechat_official_account]{--oa-rail-mark-size:31.25px}
+.oa-platform-rail-return [data-brand=douyin]{--oa-rail-mark-size:30.25px;--oa-rail-mark-y:.4px}
+.oa-platform-rail-return [data-brand=bilibili]{--oa-rail-mark-size:33px}
+body.oa-management.oa-native .oa-platform-rail-return
+ :is([data-brand=weibo],[data-brand=kuaishou],[data-brand=youtube],[data-brand=threads],[data-brand=zhihu]) .oa-platform-logo{
+ width:auto;height:30px
+}
+.oa-account-rail-toggle:not([hidden]){display:inline-grid;place-items:center;width:40px;height:36px;min-height:36px;padding:0}
 .oa-account-rail-toggle svg{width:14px;height:14px;transform:rotate(180deg)}
 .oa-account-rail-toggle[aria-expanded=true] svg{transform:none}
-body.oa-management.oa-native .oa-account-rail :is(#accountPanel,.oa-account-rail-panel){
- position:relative;max-height:none;min-width:0;width:100%;margin:0;padding:0;border:0;background:none
+body.oa-management.oa-native :is(.oa-account-rail,#wechatAccountPicker) :is(#accountPanel,.oa-account-rail-panel){
+ position:relative;min-height:0;max-height:none;min-width:0;max-width:none;width:100%;margin:0;padding:0;border:0;background:none;
+ box-shadow:none
 }
-body.oa-management.oa-native .oa-account-rail #accounts,
-body.oa-management.oa-native .oa-account-rail .oa-account-rail-list{
- display:grid;grid-template-columns:minmax(0,1fr);gap:6px;padding:4px;max-height:min(66dvh,640px);
- overflow:auto;overscroll-behavior:contain;align-content:start;min-width:0
+body.oa-management.oa-native :is(.oa-account-rail,#wechatAccountPicker) :is(#accounts,#douyinAccountList){
+ display:grid;grid-template-columns:minmax(0,1fr);gap:var(--oa-rail-gap);padding:var(--oa-rail-inset);
+ max-height:calc(100dvh - var(--oa-rail-top) - var(--wb-dock,64px) - 90px);
+ overflow:auto;overscroll-behavior:contain;align-content:start;min-width:0;scrollbar-width:thin;
+ background:transparent;box-shadow:none;border:0
 }
-.oa-account-rail #accountPanel .oa-list-head{display:none}
-body.oa-management.oa-native .oa-account-rail :is(#accounts,.oa-account-rail-list)>.account{
- display:flex;align-items:center;min-width:0;min-height:46px;padding:0;border:0;border-radius:9px;
- margin:0;box-shadow:none;background:transparent
+.oa-account-rail #accountPanel .oa-list-head,
+.oa-account-workspace:has(#accounts>#xhsRailBind) #showAdd{display:none}
+body.oa-management.oa-native :is(.oa-account-rail,#wechatAccountPicker) :is(#accounts,#douyinAccountList)>.account{
+ position:relative;display:block;width:100%;min-width:0;min-height:var(--oa-account-card-height);
+ padding:0;margin:0;border:0
 }
-body.oa-management.oa-native .oa-account-rail :is(#accounts,.oa-account-rail-list)>.account.is-selected{
- color:var(--oh-selected,var(--wb-ink));background:var(--oh-surface,var(--wb-surface));box-shadow:var(--oh-press,var(--wb-dock-inset))
-}
-body.oa-management.oa-native .oa-account-rail :is(#accounts,.oa-account-rail-list) .account-select{
- display:flex;align-items:center;justify-content:flex-start;text-align:start;gap:8px;flex:1;
- min-width:0;width:100%;min-height:46px;border:0;padding:4px 6px;border-radius:8px;background:transparent;box-shadow:none
+body.oa-management.oa-native :is(.oa-account-rail,#wechatAccountPicker) :is(#accounts,#douyinAccountList) .account-select{
+ display:flex;align-items:center;justify-content:flex-start;text-align:start;gap:9px;
+ min-width:0;width:100%;min-height:var(--oa-account-card-height);border:0;
+ padding:3px var(--oa-rail-menu-width) 3px 9px;border-radius:inherit;background:transparent;box-shadow:none
 }
 .oa-account-rail .account-select:focus-visible,.oa-account-rail-toggle:focus-visible{
  outline:2px solid var(--oh-focus,var(--oa-focus,currentColor));outline-offset:-2px
 }
-body.oa-management.oa-native .oa-account-rail :is(#accounts,.oa-account-rail-list) .account-select .avatar{
- width:30px;height:30px;flex:0 0 30px;font-size:13px;border-radius:8px
+body.oa-management.oa-native :is(.oa-account-rail,#wechatAccountPicker) :is(#accounts,#douyinAccountList) .account-select .avatar{
+ display:grid;place-items:center;flex:0 0 var(--oa-rail-avatar-size);
+ width:var(--oa-rail-avatar-size);height:var(--oa-rail-avatar-size);font-size:15px;
+ border-radius:10px;font-weight:700;line-height:1;overflow:hidden
 }
-.oa-account-rail .oa-account-copy{display:grid;min-width:0;gap:2px}
-.oa-account-rail .oa-account-copy strong{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
-.oa-account-rail .oa-account-copy small{font-size:11px;overflow:hidden;text-overflow:ellipsis;color:var(--oh-muted,var(--wb-muted))}
-.oa-management.oa-native.oa-x-workspace #platformAccountRail #accountPanel{
- box-shadow:none;background:transparent;border:0
+:is(.oa-account-rail,#wechatAccountPicker) .oa-account-copy{
+ display:grid;min-width:0;gap:1px;align-self:start;padding-block-start:6px
 }
-.oa-management.oa-native.oa-x-workspace #platformAccountRail #accounts{
- gap:10px;background:none;box-shadow:none;border:0;padding:3px
+:is(.oa-account-rail,#wechatAccountPicker) .oa-account-copy strong{
+ display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;line-height:16px
 }
-.oa-management.oa-native.oa-x-workspace #platformAccountRail #accounts>.account{
- width:100%;min-height:48px;overflow:visible;border:1px solid var(--oh-edge,var(--wb-line));
- border-radius:10px;background:var(--oh-surface,var(--wb-surface));box-shadow:none
+:is(.oa-account-rail,#wechatAccountPicker) .oa-account-copy small{font-size:12px;overflow:hidden;text-overflow:ellipsis}
+body.oa-management.oa-native :is(.oa-account-rail,#wechatAccountPicker) :is(#accounts,#douyinAccountList) .oa-account-menu{
+ position:static;width:100%;margin:0
 }
-.oa-management.oa-native.oa-x-workspace #platformAccountRail #accounts>.account.is-selected{
- border-color:var(--oh-focus,var(--oa-focus,#3766bc));
- background:color-mix(in srgb,var(--oh-focus,var(--oa-focus,#3766bc)) 15%,var(--oh-surface,var(--wb-surface)));
- box-shadow:none
+body.oa-management.oa-native :is(.oa-account-rail,#wechatAccountPicker) :is(#accounts,#douyinAccountList)
+ :is(.oa-account-menu summary,.oa-account-more){
+ position:absolute;inset:0 0 auto auto;z-index:1;width:var(--oa-rail-menu-width);height:var(--oa-account-card-height);
+ padding:0;border:0;border-radius:8px;background:transparent;box-shadow:none;color:inherit;
+ font-size:0;min-height:0;min-width:0
 }
-.oa-management.oa-native.oa-x-workspace #platformAccountRail #accounts .account-select{flex:1 1 auto;width:auto;min-height:46px}
-.oa-management.oa-native.oa-x-workspace #platformAccountRail #accounts .oa-account-menu{align-self:center;margin:0}
-.oa-management.oa-native.oa-x-workspace #platformAccountRail #accounts .oa-account-menu summary{width:38px;height:44px}
+:is(.oa-account-rail,#wechatAccountPicker) :is(.oa-account-menu summary,.oa-account-more)::before{
+ content:"";position:absolute;inset:50% auto auto 50%;width:7px;height:7px;border:0;
+ border-inline-end:2px solid;border-block-end:2px solid;transform:translate(-50%,calc(-50% - 2px)) rotate(45deg)
+}
+:is(.oa-account-rail,#wechatAccountPicker) :is(.oa-account-menu[open] summary,.oa-account-more[aria-expanded=true])::before{
+ transform:translate(-50%,calc(-50% + 2px)) rotate(225deg)
+}
 .oa-x-workspace .oa-workspace-popover button{white-space:normal;overflow-wrap:anywhere}
-@media(max-width:699px){
- .oa-management.oa-native.oa-x-workspace #platformAccountRail:not([data-expanded]) #accounts{padding:1px;gap:10px}
- .oa-management.oa-native.oa-x-workspace #platformAccountRail[data-expanded] #accountPanel{
-  width:min(210px,calc(100vw - 164px));background:var(--oh-surface,var(--wb-surface));
-  border:1px solid var(--oh-edge,var(--wb-line));box-shadow:var(--oh-lift,var(--wb-depth))
- }
-}
 .oa-account-workspace #accountCurrent{display:block}
 .oa-account-workspace #accountCurrent h1{font-size:18px;line-height:1.3;margin:0}
 .oa-account-workspace #accountCaption{font-size:11px}
@@ -352,34 +377,20 @@ body.oa-management.oa-native .oa-account-rail :is(#accounts,.oa-account-rail-lis
  padding:8px 10px;margin:3px 0;font-size:12px;line-height:1.5;overflow-wrap:anywhere}
 #xAccountEvidence p{margin:0;min-width:0}
 .ob-douyin-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);margin:0}
-#wbDouyin{min-height:0;flex:1;overflow:auto;padding:
- calc(var(--wb-top) - 7px) clamp(39px,3.2vw,50px) var(--wb-dock) clamp(12px,1.2vw,22px)}
-#wbDouyin .ob-douyin-layout{color:var(--wb-ink);width:100%;margin:0;--oa-account-gap:clamp(10px,1vw,16px)}
-#wbDouyin .oa-account-rail-tools{justify-content:center;margin:0;gap:5px}
-#wbDouyin .oa-account-rail-name{border:0;background:transparent!important;box-shadow:none!important;padding:0;color:inherit;cursor:pointer}
-#wbDouyin #douyinAccountList{padding:7px;gap:8px}
-body.oa-management.oa-native #wbDouyin #douyinAccountList>.account{
- background:var(--oh-surface,var(--wb-surface));box-shadow:var(--oh-control,var(--wb-depth));
- border-radius:12px;min-height:53px
+:is(#wbDouyin,#wbPlatformInfo){min-height:0;flex:1;overflow:auto;
+ padding:var(--oa-rail-top) clamp(39px,3.2vw,50px) var(--wb-dock) var(--oa-rail-edge)}
+#wbDouyin .ob-douyin-layout{color:var(--wb-ink);--oa-account-gap:clamp(10px,1vw,16px)}
+.ob-platform-info-main{grid-area:1/2;max-width:770px;min-width:0;display:grid;gap:16px;padding-block-start:7px}
+.ob-platform-info-main>header{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
+.ob-platform-info-main h1{margin:0;font-size:clamp(21px,3vw,31px);line-height:1.2}
+.ob-platform-info-empty{
+ display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;
+ padding:clamp(15px,3vw,23px);border-radius:16px;background:var(--wb-panel);box-shadow:var(--wb-raised)
 }
-body.oa-management.oa-native #wbDouyin #douyinAccountList>.account.is-selected{
- background:color-mix(in srgb,var(--wb-active) 13%,var(--oh-surface,var(--wb-surface)))
-}
-#wbDouyin .dy-add-account{
- display:flex;justify-content:center;align-items:center;gap:6px;min-height:53px;width:100%;margin:0;
- border:0;border-radius:12px;color:inherit;background:var(--oh-surface,var(--wb-surface));
- box-shadow:var(--oh-control,var(--wb-depth));font:inherit
-}
-#wbDouyin .dy-add-account .dy-plus{font-size:18px;line-height:1}
-#wbDouyin .dy-add-account:focus-visible{outline:2px solid var(--wb-active);outline-offset:2px}
-@media(max-width:699px){
- #wbDouyin{padding-inline:8px 36px}
- #wbDouyin .ob-douyin-layout{--oa-account-gap:7px}
- #wbDouyin #douyinAccountList{padding:4px}
- #wbDouyin #douyinAccountRail:not([data-expanded]) .dy-add-account{min-height:40px;padding:3px}
- #wbDouyin #douyinAccountRail:not([data-expanded]) .dy-add-account span:nth-child(2){display:none}
- #wbDouyin #douyinAccountRail:not([data-expanded]) #douyinAccountList>.account{min-height:44px}
-}
+.ob-platform-info-empty h2{margin:0;font-size:16px;line-height:1.3}
+.ob-platform-info-empty p{flex-basis:100%;margin:0;color:var(--muted);font-size:12px}
+.ob-platform-info-empty p:empty{display:none}
+
 .ob-douyin-layout :is(aside,section){min-width:0}
 .ob-douyin-layout h2{margin:0 0 12px;font-size:16px}
 .ob-douyin-layout h3{margin:0;font-size:14px}
@@ -403,21 +414,22 @@ body.oa-management.oa-native #wbDouyin #douyinAccountList>.account.is-selected{
 .ob-douyin-code img{display:block;width:min(100%,300px);height:auto;box-sizing:border-box;
   background:#fff;padding:18px;border-radius:12px;image-rendering:pixelated}
 @media(max-width:699px){
- .oa-management.oa-native.oa-account-workspace .oa-content,#wbDouyin{padding-inline:8px calc(var(--wb-side-width) + 6px)}
- body.oa-management.oa-native.oa-account-workspace #nativeWorkspace:not([hidden]),.ob-douyin-layout{
-  --oa-account-column:48px;--oa-account-gap:7px
+ body.oa-management.oa-native{
+  --oa-rail-width:48px;--oa-rail-edge:8px;--oa-rail-inset:4px;--oa-rail-gap:8px
  }
- .oa-account-rail-tools{flex-direction:column;gap:3px}
- .oa-account-rail .oa-account-rail-name .oa-platform-label{display:none}
- body.oa-management.oa-native .oa-account-rail:not([data-expanded]) :is(#accounts,.oa-account-rail-list){padding:2px}
- body.oa-management.oa-native .oa-account-rail:not([data-expanded]) :is(#accounts,.oa-account-rail-list) .account-select{
-  justify-content:center;padding:3px;min-height:44px
- }
- .oa-account-rail:not([data-expanded]) :is(.oa-account-copy,.oa-account-menu,.empty){display:none!important}
- body.oa-management.oa-native .oa-account-rail[data-expanded] :is(#accountPanel,.oa-account-rail-panel){
-  position:absolute;inset-inline-start:100%;inset-block-start:0;width:min(216px,calc(100vw - 82px));
-  padding:6px;border-radius:10px;border:1px solid var(--oh-edge,var(--wb-line));
-  background:var(--oh-surface,var(--wb-surface));box-shadow:var(--oh-lift,var(--wb-depth))
+ .oa-management.oa-native.oa-account-workspace .oa-content,:is(#wbDouyin,#wbPlatformInfo){padding-inline:var(--oa-rail-edge) 36px}
+ body.oa-management.oa-native.oa-account-workspace #nativeWorkspace:not([hidden]),:is(#wbDouyin,#wbPlatformInfo) .ob-douyin-layout{--oa-account-gap:7px}
+ .oa-account-rail-tools{flex-direction:column}
+ body.oa-management.oa-native button.oa-platform-rail-return:not([hidden]){width:40px}
+ :is(.oa-account-rail,#wechatAccountPicker):not([data-expanded]){--oa-rail-avatar-size:27px}
+ body.oa-management.oa-native :is(.oa-account-rail,#wechatAccountPicker):not([data-expanded])
+  :is(#accounts,#douyinAccountList) .account-select{justify-content:center;padding:4px;gap:0}
+ :is(.oa-account-rail,#wechatAccountPicker):not([data-expanded])
+  :is(.oa-account-copy,.oa-account-menu,.oa-account-more,.empty){display:none!important}
+ body.oa-management.oa-native :is(.oa-account-rail,#wechatAccountPicker)[data-expanded] :is(#accountPanel,.oa-account-rail-panel){
+  position:absolute;inset:0 auto auto 50px;width:min(220px,calc(100vw - 88px));
+  padding:40px 5px 5px;border-radius:12px;background:var(--oh-surface,var(--surface));
+  box-shadow:var(--oh-control);z-index:3
  }
  .oa-account-workspace #accountCurrent{width:100%}
  .ob-douyin-panel .ob-button{min-height:44px}
@@ -425,6 +437,10 @@ body.oa-management.oa-native #wbDouyin #douyinAccountList>.account.is-selected{
 '''
 
 SCRIPT = r'''
+const OAPlatformInfoNames=Object.freeze({
+ tiktok:'TikTok',bilibili:'哔哩哔哩',instagram:'Instagram',
+ weibo:'微博',kuaishou:'快手',youtube:'YouTube',threads:'Threads',zhihu:'知乎'
+});
 function OACardContext(ui){
  const menu=document.createElement('div');menu.className='oa-card-context';
  menu.setAttribute('popover','auto');menu.setAttribute('role','menu');
@@ -432,6 +448,7 @@ function OACardContext(ui){
  let trigger=null;
  function close(restore=false){
    const target=trigger;trigger=null;
+   if(target?.matches('.oa-account-more'))target.setAttribute('aria-expanded','false');
    if(menu.matches(':popover-open'))menu.hidePopover();
    if(restore&&target?.isConnected)target.focus({preventScroll:true});
  }
@@ -439,6 +456,7 @@ function OACardContext(ui){
    if(!items.length||typeof menu.showPopover!=='function')return;
    event.preventDefault();event.stopPropagation();close();
    trigger=anchor;
+   if(anchor.matches('.oa-account-more'))anchor.setAttribute('aria-expanded','true');
    const buttons=items.map(({label,run,danger})=>{
      const button=document.createElement('button');button.type='button';
      button.setAttribute('role','menuitem');ui.raw(button,label);
@@ -466,7 +484,7 @@ function OACardContext(ui){
      buttons[event.key==='Home'?0:event.key==='End'?buttons.length-1:(i+offset+buttons.length)%buttons.length]?.focus();
    }
  });
- menu.addEventListener('toggle',()=>{if(!menu.matches(':popover-open'))trigger=null;});
+ menu.addEventListener('toggle',()=>{if(!menu.matches(':popover-open'))close();});
  addEventListener('resize',()=>close());
  return {close,closeWithin(node){if(trigger&&node.contains(trigger))close();},bind(node,anchor,items,more){
    node.addEventListener('contextmenu',event=>show(event,anchor,items(),event.button===2));
@@ -476,6 +494,24 @@ function OACardContext(ui){
    });
    more?.addEventListener('click',event=>show(event,more,items(),false));
  }};
+}
+function OAAccountBindButton(button,label,ui){
+ button.type='button';
+ button.classList.add('oa-account-bind');
+ const plus=document.createElement('span');
+ plus.textContent='＋';
+ plus.setAttribute('aria-hidden','true');
+ button.append(plus);
+ ui.attr(button,'aria-label',label);ui.attr(button,'title',label);
+}
+function OAUpdateRailChildren(parent,next){
+ const keep=new Set(next);
+ for(const child of [...parent.children])if(!keep.has(child))child.remove();
+ let cursor=parent.firstElementChild;
+ for(const child of next){
+   if(child===cursor)cursor=cursor.nextElementSibling;
+   else parent.insertBefore(child,cursor);
+ }
 }
 function OAAccountRail(root,toggle,ui,labels=['展开账号列表','收起账号列表']){
  const narrow=matchMedia('(max-width:699px)');
@@ -501,11 +537,12 @@ function OAAccountRail(root,toggle,ui,labels=['展开账号列表','收起账号
    }
  });
  document.addEventListener('click',event=>{
-   if(root.hasAttribute('data-expanded')&&!event.composedPath().includes(root))setExpanded(false);
+   if(root.hasAttribute('data-expanded')&&!event.composedPath().includes(root)&&
+      !event.target.closest?.('button,a[href],[role=tab]'))setExpanded(false);
  });
  return {show,collapse:()=>setExpanded(false)};
 }
-function OAOpenAhoyBoard({ui,decorate,avatar,manage,reload,openLink,checkService,selectDouyin,handoff,wechatName,detect,douyinAction,refreshDouyin,douyinVideoAction,douyinShowcase,openCanvas,openLunify,openAssets,accountContext}){
+function OAOpenAhoyBoard({ui,decorate,avatar,manage,reload,openLink,checkService,selectDouyin,handoff,wechatName,detect,douyinAction,refreshDouyin,douyinVideoAction,douyinShowcase,accountContext}){
  const wechat='wechat_official_account',douyin='douyin';
  const workspaces={
    [wechat]:['nativeWorkspace','打开公众号配置','打开公众号账号 {0}'],
@@ -526,6 +563,11 @@ function OAOpenAhoyBoard({ui,decorate,avatar,manage,reload,openLink,checkService
    tiktok:[['TikTok 内容发布 API','https://developers.tiktok.com/products/content-posting-api/']],
    bilibili:[['哔哩哔哩开放平台','https://open.bilibili.com/doc/']],
    instagram:[['Meta 内容发布','https://developers.facebook.com/documentation/instagram-platform/content-publishing']],
+   weibo:[['微博开放平台','https://open.weibo.com/cli/quickstart']],
+   kuaishou:[['快手开放平台','https://open.kuaishou.com/platformDocs/openAbility/contentManagement/createAVideo']],
+   youtube:[['YouTube Data API','https://developers.google.com/youtube/data/reference/rest/v3/videos/insert']],
+   threads:[['Meta Threads API','https://www.postman.com/meta/threads/overview']],
+   zhihu:[['知乎数据开放平台','https://developer.zhihu.com/']],
  };
  const platforms=[
    ['wechat_official_account','微信公众号','图文、草稿、普通发表与群发接口','已接入公众号草稿、普通发表及适用账号的群发。','发布权限取决于公众号类型和接口授权。'],
@@ -535,6 +577,7 @@ function OAOpenAhoyBoard({ui,decorate,avatar,manage,reload,openLink,checkService
    ['tiktok','TikTok','Content Posting API 支持照片和视频。Social 与广告各有独立 MCP。','','需要应用审核和用户授权。'],
    ['bilibili','哔哩哔哩','官方 Open API 支持视频及专栏投稿。','','需要应用通过审核并取得账号授权。'],
    ['instagram','Instagram','Meta API 支持专业账号发布图片、视频、Reels 和轮播。','','需要专业账号及内容发布权限。'],
+   ...['weibo','kuaishou','youtube','threads','zhihu'].map(id=>[id,OAPlatformInfoNames[id]]),
  ];
  const mcpServices={
    douyin:[{
@@ -603,6 +646,16 @@ function OAOpenAhoyBoard({ui,decorate,avatar,manage,reload,openLink,checkService
    if(short)ui.attr(node,'aria-label',key);
    return node;
  }
+ function capabilityButton(label,glyph,action,id){
+   const trigger=button(label,glyph,action),face=el('span');
+   trigger.dataset.focusKey=id+':capabilities';
+   trigger.classList.add('ob-platform-capabilities');
+   ui.attr(trigger,'aria-label',label);ui.attr(trigger,'title',label);
+   face.className='ob-capability-face';
+   trigger.lastElementChild.className='ob-capability-label';
+   face.append(...trigger.childNodes);trigger.append(face);
+   return trigger;
+ }
  function timeLine(label,value){
    if(!Number.isFinite(value)||value<=0)return el('p',label,'—');
    const ts=new Date(value*1000);if(Number.isNaN(ts.valueOf()))return el('p',label,'—');
@@ -658,14 +711,12 @@ function OAOpenAhoyBoard({ui,decorate,avatar,manage,reload,openLink,checkService
    const node=el('article');node.className='ob-account';
    const image=avatar(row);image.setAttribute('aria-hidden','true');
    const action=el('button');action.type='button';action.className='ob-account-name';
-   const name=el('span');name.className='ob-account-label';
-   if(accountLabel(row))ui.raw(name,accountLabel(row));else ui.set(name,'账号名称待核验');
    const [label,tone]=compactStatus(row,stale);
-   const connection=el('span',label);connection.className='ob-state';connection.dataset.tone=tone;
-   ui.attr(connection,'title',stale?'上次记录 · {0}':status(row),ui.format(status(row)));
+   action.toggleAttribute('data-binding-ready',tone==='ready'&&healthy.has(row.state)&&
+     row.authorization?.state!=='REFRESHING');
    const display=accountLabel(row)||ui.format('账号名称待核验');
-   action.title=display;
-   action.append(image,name,connection);
+   action.dataset.oaHint=display+' · '+ui.format(label);
+   action.append(image);
    const workspace=workspaces[row.platform_id];
    if(workspace){
      const sameName=model(row.platform_id).accounts.filter(item=>accountLabel(item)===accountLabel(row));
@@ -732,7 +783,7 @@ function OAOpenAhoyBoard({ui,decorate,avatar,manage,reload,openLink,checkService
    douyinSettingsBack.focus({preventScroll:true});
  }
  function chooseDouyin(connection){
-   douyinRail.collapse();douyinSettingsOpen=false;
+   douyinSettingsOpen=false;
    douyinSelection=connection;selectDouyin(connection);paintDouyin();
  }
  function paintDouyin(){
@@ -742,37 +793,47 @@ function OAOpenAhoyBoard({ui,decorate,avatar,manage,reload,openLink,checkService
    const {accounts,state,adapter}=model(douyin);
    const stale=state==='FAILED';
    const row=douyinSelection?accounts.find(item=>item.connection_id===douyinSelection):null;
-   const focus=douyinList.contains(document.activeElement)?document.activeElement.dataset.connection:null;
-   douyinList.replaceChildren();
+   const focused=document.activeElement,focus=douyinList.contains(focused)?focused.dataset.connection:null;
+   const scroll=douyinList.scrollTop,next=[];
+   if(adapter?.douyin_login_supported&&loaded&&!stale)next.push(douyinBind);
    if(stale||!loaded||!accounts.length){
-     const message=el('p',stale?'账号读取失败':!loaded?'正在读取账号…':'尚未绑定抖音账号');
-     message.className='empty';douyinList.append(message);
+     ui.set(douyinEmpty,stale?'账号读取失败':!loaded?'正在读取账号…':'尚未绑定抖音账号');
+     next.push(douyinEmpty);
    }
+   const records=new Map();
    for(const item of accounts){
      const [label,tone]=compactStatus(item,stale),accountName=accountLabel(item);
-     const name=el('strong');
-     if(accountName)ui.raw(name,accountName);
-     else ui.set(name,'账号名称待核验');
-     if(accounts.some(other=>other!==item&&accountLabel(other)===accountName)&&item.masked_open_id)
-       ui.raw(name,(accountName||ui.format('账号名称待核验'))+' · '+item.masked_open_id);
-     const stateLabel=el('small',label);stateLabel.className='status';stateLabel.dataset.tone=tone;
-     const copy=el('span');copy.className='oa-account-copy';copy.append(name,stateLabel);
-     const account=el('div');account.className='account'+(row===item?' is-selected':'');
-     const pick=el('button');pick.type='button';pick.className='account-select ob-douyin-choice';pick.dataset.connection=item.connection_id;
-     pick.setAttribute('aria-label',name.textContent);pick.setAttribute('aria-current',String(row===item));
-     pick.setAttribute('aria-pressed',String(row===item));pick.setAttribute('aria-controls','obDouyinDetails');
-     const image=avatar(item);image.setAttribute('aria-hidden','true');pick.append(image,copy);
-     pick.onclick=()=>chooseDouyin(item.connection_id);
-     account.append(pick);accountContext?.(account,pick,item,pick.onclick,stale);douyinList.append(account);
+     const display=accounts.some(other=>other!==item&&accountLabel(other)===accountName)&&item.masked_open_id?
+       (accountName||ui.format('账号名称待核验'))+' · '+item.masked_open_id:accountName;
+     const signature=JSON.stringify([item,display,label,tone,stale]);
+     const saved=douyinCards.get(item.connection_id);
+     let record=saved?.signature===signature?saved:null;
+     if(!record){
+       const name=el('strong');
+       if(display)ui.raw(name,display);else ui.set(name,'账号名称待核验');
+       const stateLabel=el('small',label);stateLabel.className='status';stateLabel.dataset.tone=tone;
+       const copy=el('span');copy.className='oa-account-copy';copy.append(name,stateLabel);
+       const account=el('div');account.className='account oa-account-jelly';
+       const pick=el('button');pick.type='button';pick.className='account-select ob-douyin-choice';pick.dataset.connection=item.connection_id;
+       pick.setAttribute('aria-label',name.textContent);pick.setAttribute('aria-controls','obDouyinDetails');
+       const image=avatar(item);image.setAttribute('aria-hidden','true');pick.append(image,copy);
+       pick.onclick=()=>chooseDouyin(item.connection_id);
+       const more=el('button');more.type='button';more.className='oa-account-more';
+       more.setAttribute('aria-haspopup','menu');more.setAttribute('aria-expanded','false');
+       ui.attr(more,'aria-label','{0} 的更多操作',display||name.textContent);
+       account.append(pick,more);accountContext?.(account,pick,item,pick.onclick,stale,more);
+       record={signature,account,pick};
+     }
+     const selected=row===item;
+     record.account.classList.toggle('is-selected',selected);
+     for(const attribute of ['aria-current','aria-pressed']){
+       if(record.pick.getAttribute(attribute)!==String(selected))record.pick.setAttribute(attribute,String(selected));
+     }
+     records.set(item.connection_id,record);next.push(record.account);
    }
-   if(adapter?.douyin_login_supported&&loaded&&!stale){
-     const add=el('button');add.type='button';add.className='dy-add-account';ui.attr(add,'aria-label','绑定抖音账号');
-     const plus=el('span','+');plus.className='dy-plus';plus.setAttribute('aria-hidden','true');
-     add.append(plus,el('span','绑定账号'));
-     add.onclick=event=>{chooseDouyin('');showDouyinSettings();beginDouyin(event);};
-     douyinList.append(add);
-   }
-   if(focus)[...douyinList.querySelectorAll('button')].find(node=>node.dataset.connection===focus)?.focus({preventScroll:true});
+   OAUpdateRailChildren(douyinList,next);
+   douyinCards=records;douyinList.scrollTop=scroll;
+   if(focus&&!focused.isConnected)records.get(focus)?.pick.focus({preventScroll:true});
    douyinIdentity.replaceChildren(el('h3','账号身份'));
    if(row){
      const identity=el('div'),display=el('strong');
@@ -903,8 +964,7 @@ function OAOpenAhoyBoard({ui,decorate,avatar,manage,reload,openLink,checkService
  function paint(){
    $('openAhoyBoardRefresh').disabled=loading;
    $('openAhoyBoardRefresh').setAttribute('aria-busy',String(loading));
-   const scroll=board.scrollLeft,columns=[];
-   const priorScroll=new Map([...board.children].map(column=>[column.dataset.platform,column.scrollTop]));
+   const scroll=board.scrollTop,columns=[];
    const focused=board.contains(document.activeElement)?document.activeElement:null;
    const focusKey=focused?.dataset.focusKey;
    for(const item of platforms){
@@ -916,20 +976,21 @@ function OAOpenAhoyBoard({ui,decorate,avatar,manage,reload,openLink,checkService
      const title=el('h2');title.id='ob-title-'+id;title.className='ob-title';ui.attr(title,'aria-label',name);
      const entry=el('button');entry.type='button';entry.className='ob-platform-entry';
      entry.dataset.focusKey=id+':details';
-     if(workspace){
-       entry.setAttribute('aria-controls',workspace[0]);entry.onclick=()=>void manage(id);
+     if(workspace||Object.hasOwn(OAPlatformInfoNames,id)){
+       entry.setAttribute('aria-controls',workspace?.[0]||'wbPlatformInfo');entry.onclick=()=>void manage(id);
      }else{
        entry.setAttribute('aria-haspopup','dialog');
        entry.setAttribute('aria-controls','obPlatformDetails');entry.onclick=()=>details(item);
      }
-     decorate(entry,id,name,'board');entry.lastElementChild.hidden=true;
+     decorate(entry,id,name,id==='tiktok'?undefined:'board');entry.lastElementChild.hidden=true;
      ui.attr(entry,'aria-label',workspace?workspace[1]:name);
+     ui.attr(entry,'title',workspace?workspace[1]:name);
      title.append(entry);
      section.setAttribute('aria-labelledby',title.id);header.append(title);
      if(id===wechat||id==='x'){
-       const check=button('能力检测','go',()=>void detect(id));
-       check.dataset.focusKey=id+':capabilities';check.classList.add('ob-platform-capabilities');
-       header.append(check);
+       header.append(capabilityButton('能力检测','go',()=>void detect(id),id));
+     }else if(item[2]&&Object.hasOwn(OAPlatformInfoNames,id)){
+       header.append(capabilityButton('平台能力与接入','list',()=>details(item),id));
      }
      section.append(header);
      if(current.accounts.length){
@@ -943,35 +1004,15 @@ function OAOpenAhoyBoard({ui,decorate,avatar,manage,reload,openLink,checkService
      }
      columns.push(section);
    }
-   board.replaceChildren(...columns);board.scrollLeft=scroll;
-   for(const column of columns)column.scrollTop=priorScroll.get(column.dataset.platform)||0;
+   board.replaceChildren(...columns);board.scrollTop=scroll;
    if(focusKey)[...board.querySelectorAll('button[data-focus-key]')].find(node=>node.dataset.focusKey===focusKey)?.focus({preventScroll:true});
-   syncArrows();
  }
- function syncArrows(){
-   $('obPrevious').disabled=board.scrollLeft<=1;
-   $('obNext').disabled=board.scrollLeft+board.clientWidth>=board.scrollWidth-1;
- }
- function step(direction){
-   const width=board.firstElementChild?.getBoundingClientRect().width||board.clientWidth;
-   const gap=parseFloat(getComputedStyle(board).columnGap)||0;
-   board.scrollBy({left:direction*(width+gap),
-     behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
- }
- $('obPrevious').onclick=()=>step(-1);$('obNext').onclick=()=>step(1);
  board.addEventListener('keydown',event=>{
-   if(event.target!==board)return;
-   if(event.key==='ArrowLeft'||event.key==='ArrowRight'){event.preventDefault();step(event.key==='ArrowLeft'?-1:1);}
-   if(event.key==='Home'||event.key==='End'){
-     event.preventDefault();
-     board.scrollTo({left:event.key==='Home'?0:board.scrollWidth,behavior:'instant'});
-   }
+   if(event.target!==board||!['Home','End'].includes(event.key))return;
+   event.preventDefault();
+   board.scrollTop=event.key==='Home'?0:board.scrollHeight;
  });
- board.addEventListener('scroll',syncArrows,{passive:true});
- new ResizeObserver(syncArrows).observe(board);
  ui.attr(board,'aria-label','发布平台');
- ui.attr($('obPrevious'),'aria-label','上一个平台');
- ui.attr($('obNext'),'aria-label','下一个平台');
  decorateButton($('obPlatformClose'),'关闭','close');
  decorateButton($('openAhoyBoardRefresh'),'刷新连接状态','refresh');
  ui.attr($('openAhoyBoardRefresh'),'aria-label','刷新连接状态');
@@ -981,8 +1022,9 @@ function OAOpenAhoyBoard({ui,decorate,avatar,manage,reload,openLink,checkService
  const douyinRailRoot=el('aside');douyinRailRoot.className='oa-account-rail';douyinRailRoot.id='douyinAccountRail';
  ui.attr(douyinRailRoot,'aria-label','抖音账号');
  const railTools=el('div');railTools.className='oa-account-rail-tools';
- const railName=el('button');railName.type='button';railName.className='oa-account-rail-name';
- OAPlatformBranding.decorate(railName,douyin,'抖音',ui);ui.attr(railName,'aria-label','抖音平台首页');
+ const railName=el('button');railName.type='button';railName.className='oa-account-rail-name oa-platform-rail-return';
+ OAPlatformBranding.decorate(railName,douyin,'抖音',ui,'rail');
+ ui.attr(railName,'aria-label','抖音平台首页');ui.attr(railName,'title','抖音平台首页');
  railName.onclick=()=>chooseDouyin('');
  const railToggle=el('button');railToggle.className='oa-account-rail-toggle';railToggle.type='button';
  railToggle.setAttribute('aria-controls','douyinAccountList');railToggle.setAttribute('aria-expanded','false');
@@ -993,6 +1035,10 @@ function OAOpenAhoyBoard({ui,decorate,avatar,manage,reload,openLink,checkService
  railPanel.append(douyinList);
  douyinRailRoot.append(railTools,railPanel);
  const douyinRail=OAAccountRail(douyinRailRoot,railToggle,ui);
+ let douyinCards=new Map();
+ const douyinEmpty=el('p');douyinEmpty.className='empty';
+ const douyinBind=el('button');douyinBind.className='dy-add-account';OAAccountBindButton(douyinBind,'绑定抖音账号',ui);
+ douyinBind.onclick=event=>{chooseDouyin('');showDouyinSettings();beginDouyin(event);};
  douyinMain.className='ob-douyin-main';douyinMain.id='obDouyinDetails';
  douyinIdentity.className='ob-douyin-panel';
  const douyinCapabilities=el('section');
@@ -1178,17 +1224,37 @@ function OAOpenAhoyBoard({ui,decorate,avatar,manage,reload,openLink,checkService
  }
  postButtons();
  const douyinVideoDesk=OADouyinVideoDesk({ui,action:douyinVideoAction,showcase:douyinShowcase,avatar,accountLabel,openLink,
-   openCanvas,openLunify,openAssets,settings:showDouyinSettings});
+   settings:showDouyinSettings});
  const douyinSettingsBack=button('返回主页','go',()=>{douyinSettingsOpen=false;paintDouyin();});
  douyinSettingsBack.hidden=true;
  douyinMain.append(douyinVideoDesk.node,douyinSettingsBack,douyinIdentity,douyinPost,douyinCapabilities,douyinMcp);douyinPage.append(douyinRailRoot,douyinMain);
  ui.onChange(()=>{if(loaded)paint();paintDouyin();});
  paint();
+ const infoMark=$('platformInfoMark'),infoTitle=$('wbPlatformInfoTitle'),infoStatus=$('platformInfoStatus');
+ const infoOfficial=$('platformInfoOfficial');
+ let infoPlatform='';
+ infoMark.onclick=()=>infoTitle.focus({preventScroll:true});
+ infoOfficial.onclick=async()=>{
+   const id=infoPlatform;
+   if(!Object.hasOwn(OAPlatformInfoNames,id))return;
+   ui.raw(infoStatus,'');
+   try{await openLink(links[id][0][1]);}
+   catch(_){if(infoPlatform===id)ui.set(infoStatus,'当前宿主无法打开链接，请从平台官方入口访问。');}
+ };
  return {
    navigationDirectory(directory){
      const registered=new Map(directory.map(item=>[item.id,item]));
      return platforms.map(([id,name])=>({id,name:registered.get(id)?.name||name,
-       navigable:Boolean(workspaces[id])&&(registered.has(id)||id===douyin)}));
+       navigable:Object.hasOwn(OAPlatformInfoNames,id)||Object.hasOwn(workspaces,id)}));
+   },
+   showPlatformInfo(id){
+     if(infoPlatform===id)return;
+     infoPlatform=id;ui.raw(infoStatus,'');
+     if(!Object.hasOwn(OAPlatformInfoNames,id))return;
+     const name=OAPlatformInfoNames[id];
+     decorate(infoMark,id,name,'rail');
+     ui.attr(infoMark,'aria-label','{0} 平台首页',name);ui.attr(infoMark,'title','{0} 平台首页',name);
+     ui.set(infoTitle,name);
    },
    workspaceDirectory(directory){
      return platforms.filter(([id])=>workspaces[id]).flatMap(([id,name])=>{
@@ -1205,7 +1271,7 @@ function OAOpenAhoyBoard({ui,decorate,avatar,manage,reload,openLink,checkService
    },
    showDouyin(connection){
      const entering=!douyinAuthActive;
-     douyinAuthActive=true;douyinSettingsOpen=false;douyinRail.collapse();douyinSelection=connection;paintDouyin();
+     douyinAuthActive=true;douyinSettingsOpen=false;douyinSelection=connection;paintDouyin();
      if(entering){douyinAuthSeen=false;returnedToDouyin();}
    },
    showDouyinSettings,
@@ -1217,8 +1283,8 @@ function OAOpenAhoyBoard({ui,decorate,avatar,manage,reload,openLink,checkService
    focusAccount(id,connection){
      const column=[...board.children].find(node=>node.dataset.platform===id);
      const focusKey=connection?id+':'+connection:id+':details';
-     ([...column?.querySelectorAll('button[data-focus-key]')||[]].find(node=>node.dataset.focusKey===focusKey)||
-       column?.querySelector('button.ob-platform-entry'))?.focus();
+     const target=[...column?.querySelectorAll('button[data-focus-key]')||[]].find(node=>node.dataset.focusKey===focusKey);
+     (target?.getClientRects().length?target:column?.querySelector('button.ob-platform-entry'))?.focus();
    },
    loading(){loading=true;$('openAhoyBoardRefresh').disabled=true;$('openAhoyBoardRefresh').setAttribute('aria-busy','true');},
    update(directory,rows,reads){

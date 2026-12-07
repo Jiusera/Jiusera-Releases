@@ -75,13 +75,17 @@ function createDockTransport() {
     </div>`;
   const $ = id => root.getElementById(id);
   const narrow = matchMedia("(max-width: 820px)");
+  const stacked = matchMedia("(max-width: 1390px)");
   const adapt = () => {
     const focus = root.activeElement;
+    if (home && stacked.matches) {
+      if (transport.parentElement !== nav) nav.append(transport);
+    } else if (anchor.nextElementSibling !== transport) {
+      anchor.after(transport);
+    }
     if (narrow.matches) {
-      (home ? nav : entries).append(transport);
       $("shuttle-slot").append($("shuttle"));
     } else {
-      anchor.after(transport);
       root.querySelector(".controls").insertBefore($("shuttle"), root.querySelector(".playback"));
     }
     if (focus?.getClientRects().length) focus.focus({ preventScroll: true });
@@ -89,6 +93,7 @@ function createDockTransport() {
   };
   adapt();
   narrow.addEventListener("change", adapt);
+  stacked.addEventListener("change", adapt);
 
   const open = value => {
     $("more").setAttribute("aria-expanded", String(value));

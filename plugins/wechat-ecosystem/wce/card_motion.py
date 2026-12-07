@@ -3,6 +3,7 @@
 import json
 
 SHARED_STYLE = r'''
+#wbOpenAhoy .ob-column>.jiu-card-motion-face{display:none}
 @media (any-hover:hover) and (any-pointer:fine) and (prefers-reduced-motion:no-preference){
  .jiu-card-motion-relative{position:relative}
  :is(.jiu-card-motion-host,.jiu-card-motion-whole){
@@ -22,6 +23,18 @@ SHARED_STYLE = r'''
  :is(.jiu-card-motion-plane,.jiu-card-motion-whole)>.jiu-card-motion-face{
   position:absolute;inset:0;z-index:2;display:block;pointer-events:none;border-radius:inherit
  }
+ .wb-dock[data-card-hover]>.jiu-card-motion-face{
+  position:absolute;inset:0;z-index:2;pointer-events:none;border-radius:inherit;
+  --jiu-card-glow:light-dark(#8acade38,#9ac5ff33)
+ }
+ #wbOpenAhoy .ob-column.jiu-card-motion-host>.jiu-card-motion-face{
+  position:absolute;inset:0;z-index:2;box-sizing:border-box;display:block;pointer-events:none;
+  border-radius:inherit;opacity:0;transform:none;transition:transform 135ms ease-out,opacity 135ms ease-out
+ }
+ #wbOpenAhoy .ob-column.jiu-card-motion-host[data-card-hover]>.jiu-card-motion-face{
+  opacity:1;transform:var(--jiu-card-motion-projection)
+ }
+ #wbOpenAhoy .ob-column:not([data-card-hover]) .jiu-card-motion-part{transform:none}
  .jiu-card-motion-face::before{
   content:"";display:block;position:absolute;inset:0;border-radius:inherit;padding:2px;pointer-events:none;
   background:radial-gradient(circle 74px at var(--wb-card-x) var(--wb-card-y),light-dark(#3a849a,#b6d2ff),transparent 100%);
@@ -29,7 +42,7 @@ SHARED_STYLE = r'''
  }
  .jiu-card-motion-face::after{
   content:"";display:block;position:absolute;inset:0;border-radius:inherit;pointer-events:none;
-  background:radial-gradient(ellipse at var(--wb-card-x) var(--wb-card-y),light-dark(#b0e0ef24,#9ac5ff26),transparent 68%)
+  background:radial-gradient(ellipse at var(--wb-card-x) var(--wb-card-y),var(--jiu-card-glow,light-dark(#b0e0ef24,#9ac5ff26)),transparent 68%)
  }
  .jiu-card-motion-host[data-card-hover].jiu-card-motion-skin{
   background:transparent!important;border-color:transparent!important;box-shadow:none!important
@@ -49,8 +62,7 @@ SHARED_STYLE = r'''
 }
 '''
 
-# parts are confined to pictures and labels. Buttons, links, players and their
-# hot areas retain their original layout even when their visible content tilts.
+# Parts contain only paint and text. Interactive hit areas stay in their original layout.
 FAMILIES = [
     dict(selector="#characterLibrary .cl-card", parts=[(".cl-picture", 9), (".cl-card-copy", 16)], focus=[":self .cl-card-copy strong"]),
     dict(selector="#characterPicker .cl-card", parts=[(".cl-picture", 9), (".cl-card-copy", 16)], focus=[":self .cl-card-copy strong"]),
@@ -59,25 +71,20 @@ FAMILIES = [
                      ".ja-exhibit[data-center-preview] .ja-exhibit-media"], primary=".ja-category", clipped=True,
          focus=[".ja-category >span"]),
     dict(selector="#wbOpenAhoy .ob-column", parts=[(".ob-platform-entry .oa-platform-mark", 24), (".ob-account-name>.avatar", 7),
-                                                   (".ob-account-label", 9), (".ob-state", 4)], primary=".ob-platform-entry",
-         clipped=True, skin=False, focus=[".ob-platform-entry .oa-platform-mark", ".ob-account-name .ob-account-label"]),
-    dict(selector="#wbDouyin .ob-douyin-choice", parts=[(".avatar", 15), (".ob-state", 8)],
-         focus=[":self .ob-state"]),
-    dict(selector="#wbDouyin :is(.dy-feature,.dy-card,.dy-service-ad)", parts=[], whole=True),
-    dict(selector="body:not(.oa-wechat-overview) :is(#accountPanel,#wechatAccountPicker) .account-select", parts=[(".avatar", 13), (".oa-account-copy", 16)], clipped=True,
-         focus=[":self .oa-account-copy"]),
-    dict(selector="body.oa-wechat-overview #wechatAccountPicker #accounts>.account:not(:has(details[open]))", parts=[], whole=True),
+                                                   (".ob-capability-face", 0)], primary=".ob-platform-entry",
+         clipped=True, skin=False, keepFace=True, focus=[".ob-platform-entry .oa-platform-mark"]),
+    dict(selector=".wb-dock-wrap>.wb-dock", parts=[], lightOnly=True),
+    dict(selector="#wbDouyin :is(.dy-feature,.dy-card)", parts=[], whole=True),
+    dict(selector="body:not(.oa-wechat-overview) :is(#accountPanel,#wechatAccountPicker) .account-select:not(.oa-account-jelly > .account-select)",
+         parts=[(".avatar", 13), (".oa-account-copy", 16)], clipped=True, focus=[":self .oa-account-copy"]),
     dict(selector="#wechatAllHome :is(.wx-issue-update,.wx-issue-feature,.wx-recommendation-card)", parts=[], whole=True),
     dict(selector="#xOverview .x-media-card", parts=[], whole=True),
     dict(selector="#wechatAccountHome .wx-home-group", parts=[], whole=True),
-    dict(selector="#wxHomeData #wxRecommendations .wx-recommendation-card", parts=[(":scope>img", 9), (":scope>span", 13)],
-         clipped=True, focus=[":self strong"]),
     dict(selector="#creativeTemplates .template-card", parts=[(":scope>img", 14), ("h3", 14), ("p", 7)], clipped=True),
     dict(selector="#settingsPanel .wx-setup-feature", parts=[(".wx-setup-art", 14), ("h3", 14), (".wx-setup-type", 8)], clipped=True),
     dict(selector="#wechatArticlesPage .wx-article-card", parts=[(":scope>img", 10), (":scope>span", 13)],
          focus=[":self strong"]),
-    dict(selector="#wbPublished .wb-published-card", parts=[(".jh-work-meta", 8), ("h3", 15), (".jh-work-metrics", 8)], clipped=True),
-    dict(selector="#wbPublished .jhs-card", parts=[], whole=True),
+    dict(selector="#wbHomeStats .wb-published-card", parts=[(".jh-work-meta", 8), ("h3", 15), (".jh-work-metrics", 8)], clipped=True),
     dict(selector="#wbMusicHome .lh-project-card", parts=[], plane=".lh-project-plane",
          focus=[":self .lh-project-name strong"]),
     dict(selector="#wbMusicHome .lh-recent-card", parts=[], plane=".lh-recent-plane",
@@ -118,7 +125,87 @@ html:not([data-jiu-card-pointer]) {target}:focus-visible .oa-platform-mark{{
 }}
 '''
 
-STYLE = SHARED_STYLE + FOCUS_STYLE
+ACCOUNT_STYLE = r"""
+/* The existing add card defines the height of the account row. */
+.oa-management.oa-native :is(#accounts,#douyinAccountList){--oa-account-card-height:53px}
+@media(max-width:699px){
+ .oa-management.oa-native :is(#platformAccountRail,#wechatAccountPicker,#douyinAccountRail):not([data-expanded])
+  :is(#accounts,#douyinAccountList){--oa-account-card-height:40px}
+}
+.oa-management.oa-native :is(#platformAccountRail,#wechatAccountPicker,#douyinAccountRail)
+ :is(#accounts,#douyinAccountList)>.oa-account-bind{
+ --oa-account-fill:var(--wb-panel);--oa-account-ink:var(--oh-text,light-dark(#242424,#f3f3f3));
+ display:grid;place-items:center;width:100%;min-height:var(--oa-account-card-height);margin:0;padding:6px;
+ border:0;color:var(--oa-account-ink);font-size:19px;font-weight:650;line-height:1;
+}
+.oa-management.oa-native :is(#accounts,#douyinAccountList)>.oa-account-bind[hidden]{display:none}
+.oa-management.oa-native :is(#accounts,#douyinAccountList)>.oa-account-bind:disabled{opacity:.48}
+/* Platform colour changes the surface; lift and press are shared workbench materials. */
+.oa-management.oa-native.oa-x-workspace #platformAccountRail{--oa-account-hue:253}
+.oa-management.oa-native #wechatAccountPicker{--oa-account-hue:151}
+.oa-management.oa-native #douyinAccountRail{--oa-account-hue:309}
+.oa-management.oa-native.oa-account-workspace:not(.oa-x-workspace) #platformAccountRail{--oa-account-hue:19}
+.oa-management.oa-native :is(#accounts,#douyinAccountList)>.oa-account-jelly{
+ --oa-account-fill:light-dark(oklch(.81 .12 var(--oa-account-hue)),oklch(.43 .14 var(--oa-account-hue)));
+ --oa-account-ink:light-dark(#14232c,#f6fbff);
+}
+.oa-management.oa-native :is(#platformAccountRail,#wechatAccountPicker,#douyinAccountRail)
+ :is(#accounts,#douyinAccountList)>:is(.oa-account-jelly,.oa-account-bind){
+ position:relative;isolation:isolate;border-radius:13px;
+ background:var(--oa-account-fill)!important;border-color:transparent!important;box-shadow:var(--wb-raised)!important;
+ transition:background-color 145ms ease-out
+}
+@media(prefers-reduced-motion:reduce){
+ .oa-management.oa-native :is(#platformAccountRail,#wechatAccountPicker,#douyinAccountRail)
+ :is(#accounts,#douyinAccountList)>:is(.oa-account-jelly,.oa-account-bind){transition:none}
+}
+.oa-management.oa-native :is(#accounts,#douyinAccountList)>.oa-account-jelly.is-selected{
+ --oa-account-fill:light-dark(oklch(.46 .17 var(--oa-account-hue)),oklch(.77 .16 var(--oa-account-hue)));
+ --oa-account-ink:light-dark(#fff,#18202c)
+}
+.oa-management.oa-native :is(#platformAccountRail,#wechatAccountPicker,#douyinAccountRail)
+ :is(#accounts,#douyinAccountList)>:is(.oa-account-jelly:has(>.account-select:active),.oa-account-bind:enabled:active){
+ box-shadow:var(--wb-inset)!important
+}
+@media(any-hover:hover) and (any-pointer:fine){
+ .oa-management.oa-native :is(#platformAccountRail,#wechatAccountPicker,#douyinAccountRail)
+  :is(#accounts,#douyinAccountList)>:is(.oa-account-jelly,.oa-account-bind:enabled):hover{
+  background-color:color-mix(in oklab,var(--oa-account-fill),var(--oa-account-ink) 6%)!important
+ }
+}
+.oa-management.oa-native :is(#accounts,#douyinAccountList)>.oa-account-jelly
+ :is(.account-select,.oa-account-copy strong,.oa-account-copy small,.oa-account-id-tail,summary,.oa-account-more){
+ color:var(--oa-account-ink)!important
+}
+.oa-management.oa-native :is(#accounts,#douyinAccountList)>.oa-account-jelly .avatar{
+ background:color-mix(in srgb,var(--oa-account-ink) 15%,transparent)!important;color:var(--oa-account-ink)!important
+}
+.oa-management.oa-native :is(#accounts,#douyinAccountList)>.oa-account-jelly :is(.account-select,summary):focus-visible{
+ outline-color:var(--oa-account-ink)
+}
+.oa-management.oa-native :is(#accounts,#douyinAccountList)>.oa-account-jelly>.account-select{
+ background:transparent!important;box-shadow:none!important;border-radius:inherit
+}
+.oa-management.oa-native :is(#accounts,#douyinAccountList)>.oa-account-jelly .oa-account-copy{
+ line-height:1.2;gap:1px;min-width:0
+}
+.oa-management.oa-native :is(#accounts,#douyinAccountList)>.oa-account-jelly .oa-account-copy>.status{
+ white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.2
+}
+.oa-management.oa-native :is(#accounts,#douyinAccountList) :is(.oa-account-bind,.oa-account-jelly>.account-select):focus-visible{
+ outline:2px solid var(--oa-focus,var(--wb-active));outline-offset:-3px
+}
+@media(max-width:699px){
+ .oa-management.oa-native :is(#platformAccountRail,#wechatAccountPicker,#douyinAccountRail):not([data-expanded])
+  :is(#accounts,#douyinAccountList)>.oa-account-bind{padding:3px}
+}
+@media(forced-colors:active){
+ .oa-management.oa-native :is(#accounts,#douyinAccountList)>:is(.oa-account-jelly,.oa-account-bind){outline:1px solid ButtonText}
+ .oa-management.oa-native :is(#accounts,#douyinAccountList)>.oa-account-jelly.is-selected{outline:2px solid Highlight}
+}
+"""
+
+STYLE = SHARED_STYLE + FOCUS_STYLE + ACCOUNT_STYLE
 
 SCRIPT = (
     'globalThis.JiuseraCardMotion=(()=>{\n'
@@ -141,19 +228,19 @@ SCRIPT = (
   const inside=(rect,x,y)=>rect&&x>=rect.left&&x<=rect.right&&y>=rect.top&&y<=rect.bottom;
   function reset(){
    if(!active)return;
-   const {card,layers,face,primary}=active;
+   const {card,layers,face,primary,rule}=active;
    card.removeAttribute('data-card-hover');
-   for(const prop of ['pitch','yaw','x','y'])card.style.removeProperty('--wb-card-'+prop);
-   if(face){
+   for(const prop of rule.keepFace?['pitch','yaw']:['pitch','yaw','x','y'])card.style.removeProperty('--wb-card-'+prop);
+   primary?.classList.remove('jiu-card-motion-primary');
+   if(face&&!rule.keepFace){
     card.style.removeProperty('--jiu-card-motion-distance');
     face.remove();
-    primary?.classList.remove('jiu-card-motion-primary');
     card.classList.remove('jiu-card-motion-host','jiu-card-motion-relative','jiu-card-motion-skin','jiu-card-motion-clipped','jiu-card-motion-whole');
-   }
-   if(face)for(const {node} of layers){
-    node.classList.remove('jiu-card-motion-part');
-    node.style.removeProperty('--wb-card-origin');
-    node.style.removeProperty('--jiu-card-motion-depth');
+    for(const {node} of layers){
+     node.classList.remove('jiu-card-motion-part');
+     node.style.removeProperty('--wb-card-origin');
+     node.style.removeProperty('--jiu-card-motion-depth');
+    }
    }
    active=null;
    lifecycle.disconnect();
@@ -169,8 +256,10 @@ SCRIPT = (
    resting=null;
   }
   function restOnPress(event){
-   if(event.pointerType!=='mouse'||!eligible())return;
+   if(event.pointerType!=='mouse'){if(active?.rule.lightOnly)clear();return;}
+   if(!eligible())return;
    const card=find(event.target);
+   if(active?.card===card&&active.rule.lightOnly)return;
    clearRest();
    if(card&&root.contains(card)){
     resting={card,x:event.clientX,y:event.clientY};
@@ -191,12 +280,12 @@ SCRIPT = (
       !rule.stationary?.some(s=>node.matches(s)) ? [{node,depth}] : []));
    let face=null,primary=null;
    const plane=rule.plane&&card.querySelector(rule.plane);
-   if(rule.whole){
-    face=document.createElement('i');
+   if(rule.lightOnly||rule.whole){
+    face=document.createElement(rule.whole?'i':'span');
     face.className='jiu-card-motion-face';
     face.setAttribute('aria-hidden','true');
     card.append(face);
-    card.classList.add('jiu-card-motion-whole');
+    if(rule.whole)card.classList.add('jiu-card-motion-whole');
    }else if(plane){
     face=document.createElement('span');
     face.className='jiu-card-motion-face';
@@ -208,7 +297,7 @@ SCRIPT = (
     // Check the base paint before moving it. If selected, restore it on exit.
     const skin=rule.skin!==false&&!card.hasAttribute('data-jiu-pressed');
     const positioned=css.position!=='static';
-    face=document.createElement('span');
+    face=(rule.keepFace&&card.querySelector(':scope>.jiu-card-motion-face'))||document.createElement('span');
     face.className='jiu-card-motion-face';
     face.setAttribute('aria-hidden','true');
     if(skin){
@@ -217,12 +306,12 @@ SCRIPT = (
      face.style.boxShadow=css.boxShadow;
     }
     card.classList.add('jiu-card-motion-host');
-    card.classList.toggle('jiu-card-motion-relative',!positioned);
+    if(!positioned)card.classList.add('jiu-card-motion-relative');
     card.classList.toggle('jiu-card-motion-skin',skin);
     card.classList.toggle('jiu-card-motion-clipped',!!rule.clipped);
     primary=rule.primary?card.querySelector(rule.primary):null;
     primary?.classList.add('jiu-card-motion-primary');
-    card.append(face);
+    if(!face.parentNode)card.append(face);
     for(const {node,depth} of layers){
      node.classList.add('jiu-card-motion-part');
      node.style.setProperty('--jiu-card-motion-depth',depth+'px');
@@ -250,14 +339,16 @@ SCRIPT = (
    });
    const x=Math.max(0,Math.min(1,(clientX-rect.left)/rect.width));
    const y=Math.max(0,Math.min(1,(clientY-rect.top)/rect.height));
-   const dx=(2*x-1)*1.35,dy=2*y-1;
-   // Keep the moving plane readable when the same treatment is used for wide rows.
-   const longest=Math.max(rect.width,rect.height);
-   const scale=active.face?Math.min(1,230/longest):1;
-   if(active.face)card.style.setProperty('--jiu-card-motion-distance',Math.max(310,longest*1.35)+'px');
-   const gain=scale/Math.max(1,Math.hypot(dx,dy));
-   card.style.setProperty('--wb-card-pitch',(dy*gain*10).toFixed(2)+'deg');
-   card.style.setProperty('--wb-card-yaw',(-dx*gain*14).toFixed(2)+'deg');
+   if(!active.rule.lightOnly){
+    const dx=(2*x-1)*1.35,dy=2*y-1;
+    // Keep the moving plane readable when the same treatment is used for wide rows.
+    const longest=Math.max(rect.width,rect.height);
+    const scale=active.face?Math.min(1,230/longest):1;
+    if(active.face)card.style.setProperty('--jiu-card-motion-distance',Math.max(310,longest*1.35)+'px');
+    const gain=scale/Math.max(1,Math.hypot(dx,dy));
+    card.style.setProperty('--wb-card-pitch',(dy*gain*10).toFixed(2)+'deg');
+    card.style.setProperty('--wb-card-yaw',(-dx*gain*14).toFixed(2)+'deg');
+   }
    card.style.setProperty('--wb-card-x',(x*100).toFixed(1)+'%');
    card.style.setProperty('--wb-card-y',(y*100).toFixed(1)+'%');
    card.setAttribute('data-card-hover','');
