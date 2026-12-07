@@ -1,0 +1,20 @@
+name: Jiusera 0.7.147 public publish
+on:
+  push:
+    branches: [codex/jiu-release-07147-publish]
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: ${{ github.event.created == true }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact draft and publish
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 ci/jiu-07147-publish/publish.py
