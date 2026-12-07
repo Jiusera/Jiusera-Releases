@@ -200,7 +200,7 @@ class PhoneBindings:
         return {'apps':[self.route_view(key,row) for key,row in routes.items()],
                 'state':'AVAILABLE' if routes else 'PAYER_AUTHORIZATION_REQUIRED'}
 
-    def save_route(self, client_id, name, payer, purpose):
+    def save_route(self, client_id, name, payer, purpose, new_payer=False):
         require(valid_client_id(client_id) and all(valid_application_name(x) for x in (name,payer,purpose)),
                 'X_PHONE_ROUTE_INVALID')
         key=fingerprint(['x-phone-app',client_id])
@@ -212,6 +212,8 @@ class PhoneBindings:
             require(not any(k!=key and item['purpose'].casefold()==purpose.casefold()
                             for k,item in routes.items()),'X_PHONE_PURPOSE_ALREADY_ASSIGNED')
             if key not in routes:
+                if new_payer:
+                    require(all(item['payer'] != payer for item in routes.values()), 'X_PAYER_LABEL_ALREADY_ASSIGNED')
                 current=self.current_payer(routes)
                 if current is not None and payer!=current:
                     atomic_write(self.directory/'phone-current-payer.json',{'payer':current})

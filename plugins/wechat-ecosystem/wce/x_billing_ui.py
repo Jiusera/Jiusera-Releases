@@ -13,6 +13,10 @@ body.oa-management.oa-native.oa-x-workspace:has(#xPayerPage:not([hidden])) #nati
 .oa-native:has(#xPayerPage:not([hidden])) #nativeWorkspace>.oa-footer,
 .oa-native:has(#xPayerPage:not([hidden])) #wechatWorkspaceMain>:not(#xPayerPage){display:none}
 body.oa-management.oa-native.oa-x-workspace:has(#xPayerPage:not([hidden])) #platformAccountRail :is(#accountPanel,#platformAccountRailToggle){display:none}
+.oa-native:has(#xPayerPage:not([hidden])) #platformAccountRail{
+ display:flex;flex-direction:column;max-block-size:calc(100dvh - var(--wb-dock,64px) - 66px)
+}
+.oa-native:has(#xPayerPage:not([hidden])) #platformAccountRail>:is(.oa-account-rail-tools,#xPayerAccountRail){flex:none}
 #xPayerAccountRail{
  position:relative;display:grid;align-content:center;gap:10px;min-width:0;min-block-size:156px;
  margin:var(--account-inset);padding:15px;border-radius:18px;color:var(--oh-text,var(--ink));
@@ -25,12 +29,30 @@ body.oa-management.oa-native.oa-x-workspace:has(#xPayerPage:not([hidden])) #plat
 #xPayerRailApp{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
 .x-payer-rail-state{display:flex;align-items:center;gap:5px;font-size:11px;line-height:1.3}
 .x-payer-rail-state::before{content:"";width:5px;height:5px;border-radius:50%;background:currentColor;flex:none}
+#xPayerRailState:empty{display:none}
 :is(#xPayerAccountRail,#xPayerPage) .x-bill-glyph{
  display:grid;place-items:center;width:30px;height:30px;border-radius:10px;flex:none;
  background:color-mix(in srgb,var(--x-bill-tint,var(--oh-selected,var(--accent))) 11%,transparent);
  color:var(--x-bill-tint,var(--oh-selected,var(--accent)))
 }
 #xPayerAccountRail .x-payer-rail-toggle{display:none}
+#xPayerAccountRail:has(+ #xPayerRailRegistration:not([hidden])) #xPayerRailBind{display:none}
+#xPayerAccountRail:has(#xPayerRailBind:not([hidden])):has(+ #xPayerRailRegistration:not([hidden])){
+ min-block-size:0
+}
+#xPayerRailRegistration:not([hidden]){
+ display:grid;align-content:start;gap:8px;margin:8px var(--account-inset,0) 0;padding:12px;
+ box-sizing:border-box;min-block-size:0;flex:0 1 auto;
+ overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;border-radius:14px;
+ background:var(--oh-surface,var(--wb-panel));box-shadow:var(--oh-floating,var(--wb-depth));
+ color:var(--oh-text,var(--ink));font-size:12px
+}
+#xPayerRailRegistration label{display:grid;gap:3px;min-width:0;margin:0}
+#xPayerRailRegistration input{box-sizing:border-box;width:100%;min-width:0;margin:0}
+#xPayerRailRegistration button{min-height:32px;padding:4px 7px;font-size:12px;white-space:normal}
+#xPayerRegistrationStatus{margin:0;overflow-wrap:anywhere}
+#xPayerRegistrationStatus:empty{display:none}
+.x-payer-rail-form-actions{display:flex;gap:5px;flex-wrap:wrap}
 @media(max-width:699px){
  #xPayerAccountRail{min-block-size:0;padding:0;gap:0}
  #xPayerAccountRail:has(#xPayerRailToggle:not([hidden])) #xPayerRailDetails{
@@ -43,6 +65,17 @@ body.oa-management.oa-native.oa-x-workspace:has(#xPayerPage:not([hidden])) #plat
  #xPayerAccountRail .x-payer-rail-toggle:not([hidden]),#xPayerRailBind:not([hidden]){
   display:grid;place-items:center;min-height:40px;width:100%;padding:3px;
  }
+ #xPayerAccountRail:has(#xPayerRailBind:not([hidden])):has(+ #xPayerRailRegistration:not([hidden])){
+  min-block-size:40px
+ }
+ #xPayerAccountRail:has(#xPayerRailBind:not([hidden])):has(+ #xPayerRailRegistration:not([hidden])) #xPayerRailDetails{
+  position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;
+ }
+ #xPayerAccountRail:has(#xPayerRailBind:not([hidden])):has(+ #xPayerRailRegistration:not([hidden])) .x-payer-rail-symbol small,
+ #xPayerAccountRail:has(#xPayerRailBind:not([hidden])):has(+ #xPayerRailRegistration:not([hidden])) #xPayerRailDetails > :not(.x-payer-rail-symbol){
+  display:none;
+ }
+ #xPayerRailRegistration:not([hidden]){inline-size:min(270px,calc(100vw - 30px))}
 }
 #xPayerPage{
  display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:10px;min-width:0;min-height:0;
@@ -304,6 +337,11 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,desktopAuthorize,
    state:$('xPayerSubpageStatus'),title:$('xPayerSubpageTitle')};
  const accountRail=$('xPayerAccountRail'),railName=$('xPayerRailName'),railApp=$('xPayerRailApp'),railState=$('xPayerRailState'),
    railToggle=$('xPayerRailToggle'),railBind=$('xPayerRailBind');
+ const registration=$('xPayerRailRegistration'),registrationSave=$('xPayerRegistrationSave'),
+   registrationCancel=$('xPayerRegistrationCancel'),
+   registrationConsole=$('xPayerRegistrationConsole'),registrationStatus=$('xPayerRegistrationStatus');
+ const consoleURL='https://console.x.com/';
+ let railSetup=null,railBusy=false,registrationCollapsed=false,verifiedRegistration=null,consoleOpening=false,consoleFeedback='';
  let {body,footer,state}=modal,flowOrigin=null;
  function shown(){return dialog.open||!page.hidden&&!subpage.hidden;}
  railToggle.onclick=event=>{
@@ -1096,27 +1134,52 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,desktopAuthorize,
   if(page.hidden)return openBilling();
   return readBilling();
  }
- async function bindDeveloper(fromOverview=false){
-  if(page.hidden)await openBilling();
-  if(!page.hidden)setup(null,false,fromOverview);
+ async function openRegistrationConsole(){
+  if(consoleOpening)return;
+  consoleOpening=true;
+  consoleFeedback='正在打开 X Developer Console…';
+  registrationConsole.setAttribute('aria-disabled','true');
+  if(!registration.hidden&&!railSetup?.attempted)registrationStatus.textContent=consoleFeedback;
+  try{
+   await openLink(consoleURL);
+   consoleFeedback='';
+  }catch{
+   consoleFeedback='未确认打开 X Developer Console，可重试。';
+  }finally{
+   consoleOpening=false;
+   registrationConsole.removeAttribute('aria-disabled');
+   if(!page.hidden&&!registration.hidden&&!railSetup?.attempted)registrationStatus.textContent=consoleFeedback;
+  }
+ }
+ async function bindDeveloper(){
+  if(!page.hidden||consoleOpening)return;
+  void openRegistrationConsole();
+  await openBilling();
  }
  function paintBillRail(data,snapshot){
   const payer=data.current_payer;
   const apps=(data.groups||[]).filter(group=>payer&&group.payer===payer).map(group=>group.name);
   const empty=snapshot.state==='NOT_CONFIGURED',choose=snapshot.state==='SELECT_REQUIRED';
-  const name=payer||(empty?'尚未绑定':choose?'尚未选择当前开发者账户':'暂无法核实');
-  const key=JSON.stringify([name,apps,empty,choose]);
+  const pending=Boolean(railSetup?.attempted&&!railSetup.addApp);
+  const verified=verifiedRegistration?.payer===payer&&verifiedRegistration?.route===data.explicit_current_route;
+  const name=pending?'登记待核':payer||(empty?'尚未绑定':choose?'尚未选择当前开发者账户':'暂无法核实');
+  const key=JSON.stringify([name,apps,empty,choose,pending,verified]);
   if(key===billRailKey)return;
   billRailKey=key;
   if(railName.textContent!==name)railName.textContent=name;
   railApp.textContent=apps.length?'App · '+apps.join('、'):empty?'尚未登记 App':'App 未知';
-  railState.textContent=payer?'官方身份未核实':empty?'可登记开发者账户':'等待确认当前账户';
+  railState.textContent=verified?'已绑定到本机 · 官方身份待核':
+   pending?'请核对本机登记':payer?'官方身份未核实':empty?'':'等待确认当前账户';
   railName.title=name;railApp.title=railApp.textContent;
-  railBind.hidden=!empty&&!choose;
-  railBind.textContent=choose?'选择':'绑定';
-  railBind.setAttribute('aria-label',choose?'选择开发者账户':'绑定开发者账户');
-  railBind.onclick=event=>{if(event.isTrusted)void (choose?chooseDeveloper(data):bindDeveloper());};
+  railBind.hidden=!empty&&!choose&&!pending;
+  railBind.textContent=pending?'登记待核':choose?'选择':'绑定';
+  railBind.setAttribute('aria-label',pending?'核对开发者账户登记':choose?'选择开发者账户':'绑定开发者账户');
+  railBind.setAttribute('aria-controls',choose&&!pending?'xPayerSubpage':'xPayerRailRegistration');
+  railBind.onclick=event=>{
+   if(event.isTrusted)void (choose&&!pending?chooseDeveloper(data,event.currentTarget):setup(railSetup?.expected??null));
+  };
   railToggle.hidden=!railBind.hidden;
+  if((empty||pending)&&registration.hidden&&!registrationCollapsed)setup(railSetup?.expected??null,false,false);
  }
  function showBilling(visible){
   if(visible===!page.hidden)return;
@@ -1125,12 +1188,14 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,desktopAuthorize,
    accountRail.removeAttribute('data-expanded');railToggle.setAttribute('aria-expanded','false');
    billRailKey='';railBind.hidden=true;railToggle.hidden=false;railName.textContent='正在读取…';
    railApp.textContent='App 未知';railState.textContent='正在核对本机记录';
+   registrationCollapsed=false;
    billTab(billTabs[0]);
    void readBilling();
   }
   else{
    billingRequest++;
    close();
+   registration.hidden=true;railBind.setAttribute('aria-expanded','false');
   }
  }
  $('xPayerPageLinks').append(iconButton('external','去 X 充值',()=>openLink('https://console.x.com/'),'primary'));
@@ -1163,8 +1228,9 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,desktopAuthorize,
     return control;
    };
    actions.append(quick('swap',data.current_payer?'换绑':'选择账户',data.current_payer?'换绑开发者账户':'选择开发者账户',
-    ()=>chooseDeveloper(data)));
-   if(data.current_payer)actions.append(quick('plus','登记 App','登记本账户 App',()=>setup(data.current_payer,true)),
+    event=>chooseDeveloper(data,event.currentTarget)));
+   if(data.current_payer)actions.append(quick('plus','登记 App','登记本账户 App',
+    event=>setup(data.current_payer,true,true,event.currentTarget)),
     quick('refresh','刷新设置','余额刷新设置',()=>balanceSettings(data.current_payer)));
    const periodField=labelled('账期（UTC）',period);periodField.className='x-payer-page-period';
    const metrics=[],balance=snapshot.balance;
@@ -1320,7 +1386,7 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,desktopAuthorize,
    },'primary'));
   }catch(error){failure(token,error);}
  }
- function chooseDeveloper(data){
+ function chooseDeveloper(data,trigger){
   const select=make('select');
   const assigned=(data.groups||[]).filter(group=>data.current_payer&&group.payer===data.current_payer);
   const currentApp=assigned.length===1?assigned[0]:null;
@@ -1345,30 +1411,140 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,desktopAuthorize,
    ...(hasOptions?[labelled('开发者账户',select)]:[])
   ],[...billBack(),button('登记新开发者账户',()=>setup(data.current_payer)),
      ...(currentApp?[confirmCurrent]:[]),...(hasOptions?[save]:[])]);
+  if(trigger)flowOrigin=trigger;
  }
- function setup(expected,addApp=false,fromOverview=false){
-  const fields=[['payer','付款方'],['purpose','独立业务用例'],['name','App 名称'],['client_id','公开 OAuth Client ID']];
-  const values={};
-  const nodes=fields.map(([key,label])=>{const input=make('input');input.maxLength=key==='client_id'?4096:80;
-   input.autocomplete='off';input.required=true;
-   if(key==='payer'&&addApp){input.value=expected;input.readOnly=true;}
-   values[key]=input;return labelled(label,input);});
-  const cancel=fromOverview?button('取消登记',()=>backToOverview(true)):null;
-  const help=fromOverview?'在 X Developer Console 选定开发者账户后，从原 Native App 的 Keys and Tokens 复制公开 OAuth Client ID。'
-    :'登记现有公开 Native App。手机绑定需另行开通官网回调。同一用例沿用原 App。';
-  const token=show(addApp?'登记本账户 App':'登记新开发者账户','payer',[...nodes,make('p',help)],
-   [...(cancel?[cancel]:billBack()),button(addApp?'保存 App':'登记并设为当前',async e=>{
-    const data=Object.fromEntries(Object.entries(values).map(([key,input])=>[key,input.value.trim()]));
-    if(Object.values(data).some(x=>!x))return;
-    const save=e.currentTarget;save.disabled=true;
-    if(cancel)cancel.disabled=true;
-    try{
-     await safe('PHONE_APP_SAVE',{...data,confirm:true});
-     if(addApp){balanceChanged();await reloadBilling(token);}else await activateDeveloper(data.payer,expected,token);
+ const registrationValues=()=>Object.fromEntries([...new FormData(registration)].map(([key,value])=>[key,value.trim()]));
+ function validRegistration(data){
+  const name=Array.from(data.name);
+  return name.length>0&&name.length<=80&&name.every(char=>char===' '||!/[\p{C}\p{Z}]/u.test(char))&&
+   /^[A-Za-z0-9._~+/=-]{1,4096}$/.test(data.client_id);
+ }
+ function registrationButtons(){
+  registrationSave.disabled=railBusy||!validRegistration(registrationValues());
+  registrationCancel.disabled=railBusy;
+  for(const input of registration.querySelectorAll('input'))input.readOnly=railBusy||Boolean(railSetup?.attempted);
+ }
+ function setup(expected,addApp=false,focus=true,trigger=null){
+  if(page.hidden||railBusy)return;
+  const origin=trigger||(!subpage.hidden?flowOrigin:document.activeElement);
+  if(!railSetup||(railSetup.expected!==expected||railSetup.addApp!==addApp)&&!railSetup.attempted){
+   registration.reset();
+   railSetup={expected,addApp,origin,attempted:false};
+   registrationStatus.textContent=consoleFeedback;
+  }
+  if(focus)railSetup.origin=origin;
+  close();
+  registrationCollapsed=false;registration.hidden=false;railBind.setAttribute('aria-expanded','true');
+  registration.setAttribute('aria-label',railSetup.addApp?'登记本账户 App':'登记开发者账户');
+  registrationSave.textContent=railSetup.addApp?'登记 App':'绑定';
+  registrationButtons();
+  if(focus)registrationConsole.focus({preventScroll:true});
+ }
+ function collapseRegistration(restoreFocus=false){
+  registration.hidden=true;registrationCollapsed=true;railBind.setAttribute('aria-expanded','false');
+  if(restoreFocus){
+   const origin=railSetup?.origin;
+   if(!railBind.hidden)railBind.focus({preventScroll:true});
+   else if(origin?.isConnected&&origin.getClientRects().length)origin.focus({preventScroll:true});
+   else pageTitle.focus({preventScroll:true});
+  }
+ }
+ async function registrationDirectory(){
+  const data=await safe('PAYER_DIRECTORY',{period:billingPeriod});
+  if(!Array.isArray(data.groups)||!Array.isArray(data.registered_payers)||
+     (data.current_payer!==null&&typeof data.current_payer!=='string')||
+     (data.explicit_current_route!==null&&!/^[a-f0-9]{64}$/.test(data.explicit_current_route||'')))
+   throw Error('X_PAYER_READ_UNAVAILABLE');
+  return data;
+ }
+ async function saveRegistration(){
+  if(railBusy||!railSetup)return;
+  const data=registrationValues(),attempt=railSetup;
+  if(!validRegistration(data))return;
+  railBusy=true;registrationButtons();
+  registrationStatus.textContent='正在核对本机登记…';
+  try{
+   const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(['x-phone-app',data.client_id])));
+   const route=Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join('');
+   let observed=await registrationDirectory();
+   const existing=observed.groups.find(item=>item.route_id===route&&observed.registered_payers.includes(item.payer));
+   const target=attempt.target||existing||{
+    name:data.name,
+    payer:attempt.addApp?attempt.expected:Array.from(data.name).slice(0,61).join('').trimEnd()+' · '+route.slice(0,16),
+    purpose:'jiusera-app:'+route,
+   };
+   if(attempt.addApp&&target.payer!==attempt.expected)throw Error('X_PHONE_ROUTE_ALREADY_ASSIGNED');
+   const findRoute=directory=>{
+    const value=directory.groups.find(item=>item.route_id===route&&item.payer);
+    if(value&&(!directory.registered_payers.includes(value.payer)||
+              value.payer!==target.payer||value.name!==target.name||value.purpose!==target.purpose))
+     throw Error('X_PHONE_ROUTE_ALREADY_ASSIGNED');
+    return value;
+   };
+   const checkCurrent=directory=>{
+    if(directory.current_payer!==attempt.expected&&directory.current_payer!==target.payer)
+     throw Error('X_PAYER_SELECTION_CHANGED');
+    if(!attempt.addApp&&directory.groups.some(item=>item.payer===target.payer&&item.route_id!==route))
+     throw Error('X_DESKTOP_APP_AMBIGUOUS');
+   };
+   checkCurrent(observed);
+   if(!findRoute(observed)){
+    attempt.attempted=true;attempt.target=target;
+    let writeError=null;
+    try{await safe('PHONE_APP_SAVE',{client_id:data.client_id,name:target.name,payer:target.payer,purpose:target.purpose,
+     confirm:true,...(attempt.addApp?{}:{new_payer:true})});}catch(error){writeError=error;}
+    observed=await registrationDirectory();
+    if(!findRoute(observed)){
+     if(['X_PHONE_ROUTE_ALREADY_ASSIGNED','X_PHONE_PURPOSE_ALREADY_ASSIGNED','X_PHONE_ROUTE_INVALID',
+         'X_PAYER_LABEL_ALREADY_ASSIGNED'].includes(writeError?.message)){
+      attempt.attempted=false;attempt.target=null;
+     }
+     throw writeError||Error('X_RAIL_NOT_CONFIRMED');
     }
-    catch(error){failure(token,error);save.disabled=false;if(cancel)cancel.disabled=false;}
-   },'primary')]);
+    checkCurrent(observed);
+   }
+   if(!attempt.addApp&&
+      (observed.current_payer!==target.payer||observed.explicit_current_route!==route)){
+    attempt.attempted=true;attempt.target=target;
+    let activationError=null;
+    try{
+     await safe('PAYER_ACTIVATE',{payer:target.payer,confirm:true,expected_route_id:route,
+      ...(observed.current_payer?{expected_payer:observed.current_payer}:{})});
+    }catch(error){activationError=error;}
+    observed=await registrationDirectory();
+    if(observed.current_payer!==target.payer||observed.explicit_current_route!==route)
+     throw activationError||Error('X_RAIL_NOT_CONFIRMED');
+   }
+   if(observed.current_payer!==target.payer||!findRoute(observed))throw Error('X_RAIL_NOT_CONFIRMED');
+   if(!attempt.addApp)verifiedRegistration={payer:target.payer,route};
+   collapseRegistration();
+   railSetup=null;registration.reset();
+   balanceChanged(true);
+   if(!page.hidden){
+    paintBillRail(observed,{state:'CURRENT'});
+    pageTitle.focus({preventScroll:true});
+    await readBilling();
+   }
+  }catch(error){
+   const guidance={
+    X_PHONE_ROUTE_ALREADY_ASSIGNED:'这个 Client ID 已有不同登记，请核对原 App。',
+    X_PHONE_PURPOSE_ALREADY_ASSIGNED:'这个业务用途已有 App，请沿用原登记。',
+    X_PAYER_LABEL_ALREADY_ASSIGNED:'本机账户标签已被占用，请换一个 App 名称再试。',
+    X_PAYER_SELECTION_CHANGED:'当前付款方或 App 已变化，请先核对原选择。',
+    X_DESKTOP_APP_AMBIGUOUS:'该付款方已登记其他 App，请先核对唯一 App。',
+   }[error.message];
+   registrationStatus.textContent=guidance||'登记结果尚未核实。资料已保留；再次点击会先查原记录。';
+  }finally{
+   railBusy=false;registrationButtons();
+  }
  }
+ registration.addEventListener('input',registrationButtons);
+ registration.addEventListener('submit',event=>{event.preventDefault();if(event.isTrusted)void saveRegistration();});
+ registrationCancel.onclick=event=>{if(event.isTrusted&&!railBusy)collapseRegistration(true);};
+ registrationConsole.onclick=event=>{if(event.isTrusted)void openRegistrationConsole();};
+ registration.addEventListener('keydown',event=>{
+  if(event.key==='Escape'&&!railBusy){event.preventDefault();collapseRegistration(true);}
+ });
 
  async function auto(){
   const target=selected(),home=$('xHome'),overview=$('xOverview');

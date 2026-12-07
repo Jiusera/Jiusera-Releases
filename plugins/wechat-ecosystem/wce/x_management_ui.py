@@ -168,17 +168,6 @@ body.oa-management.oa-native.oa-x-workspace:has(#xOverview:not([hidden])):has(#x
  color:var(--wb-ink);font-size:11px;line-height:1.4;pointer-events:none
 }
 #xCreditsRefreshStatus:empty{clip-path:inset(50%);width:1px;height:1px;padding:0;overflow:hidden}
-#xCreditsBindGuide{
- position:absolute;inset:auto 8px calc(100% + 7px) auto;
- box-sizing:border-box;inline-size:min(320px,calc(100vw - 36px));padding:8px 10px;
- border-radius:10px;background:var(--wb-panel);box-shadow:var(--wb-floating);
- color:var(--wb-ink);font-size:12px;line-height:1.4;white-space:normal
-}
-#xCreditsBindGuide p{margin:0 0 6px}
-#xCreditsBindGuide>div{display:flex;gap:6px;flex-wrap:wrap}
-.oa-native .wb-dock #xCreditsBindGuide button{
- flex:none;inline-size:auto;block-size:30px;min-block-size:30px;padding-inline:9px;border-radius:999px
-}
 body.oa-management.oa-native.oa-x-workspace:has(#xOverview:not([hidden])) #nativeWorkspace>.oa-account-header,
 .oa-x-workspace:has(#xOverview:not([hidden])) #wechatWorkspaceMain>:not(#xOverview),
 #xOverview>.x-payer-entries{display:none}
@@ -724,13 +713,12 @@ window.OAXManagement = {
 SCRIPT += PUBLISH_SCRIPT
 
 SCRIPT += r'''
-function OAXOverviewCredits({scope,read,refreshBalance,openBilling,openDeveloperConsole,bindDeveloper}){
+function OAXOverviewCredits({scope,read,refreshBalance,openBilling,bindDeveloper}){
  const dock=document.querySelector('.wb-dock');
  const workspace=document.querySelector('.oa-content');
  const overview=document.getElementById('xOverview'),rail=document.getElementById('platformAccountRail');
  let panel,identity,bindButton,amounts,refreshButton,refreshStatus,settingsButton,snapshot=null,revision=null,request=0,timer=0,disposed=false;
- let confirmedUnbound=false,returnFocus=null,consoleOpened=false,consoleOpening=false;
- let bindGuide,bindStatus,registerApp;
+ let confirmedUnbound=false,returnFocus=null;
  const refreshing=new Set();
  function alignTrend(){
    if(!panel?.isConnected)return;
@@ -762,27 +750,6 @@ function OAXOverviewCredits({scope,read,refreshBalance,openBilling,openDeveloper
    bindButton.hidden=!confirmedUnbound;
    panel.setAttribute('aria-labelledby',confirmedUnbound?bindButton.id:identity.id);
    OAUI.raw(identity,payerLabel());
-   if(!confirmedUnbound){bindGuide.hidden=true;consoleOpened=false;}
- }
- async function openDeveloper(){
-   if(consoleOpening)return;
-   if(consoleOpened&&!bindGuide.hidden){registerApp.focus({preventScroll:true});return;}
-   const marker=request;
-   consoleOpening=true;
-   bindButton.setAttribute('aria-busy','true');
-   bindGuide.hidden=false;registerApp.disabled=true;
-   OAUI.set(bindStatus,'正在打开 X Developer Console…');
-   try{
-     await openDeveloperConsole();
-     if(marker!==request||!scope().overview||!confirmedUnbound||bindGuide.hidden)return;
-     consoleOpened=true;
-     OAUI.set(bindStatus,'请在 X 官方页面选择开发者账户。完成后回这里登记该账户的公开 OAuth Client ID。');
-   }catch{
-     if(marker!==request||!scope().overview||!confirmedUnbound||bindGuide.hidden)return;
-     OAUI.set(bindStatus,'宿主未能确认打开 X Developer Console。可重试；已有公开 Client ID 可直接登记。');
-   }finally{
-     consoleOpening=false;registerApp.disabled=false;bindButton.removeAttribute('aria-busy');
-   }
  }
  function paintRefresh(){
    const busy=Boolean(snapshot?.payer&&refreshing.has(snapshot.payer));
@@ -830,30 +797,14 @@ function OAXOverviewCredits({scope,read,refreshBalance,openBilling,openDeveloper
  function paint(){
    if(!panel){
      panel=document.createElement('aside');panel.id='xCreditsOverview';panel.setAttribute('aria-labelledby','xCreditsCurrentPayer');
-     panel.innerHTML='<span id="xCreditsCurrentPayer"></span><button id="xCreditsBindDeveloper" type="button" aria-describedby="xCreditsBindHint" hidden></button><span id="xCreditsBindHint" hidden></span><div id="xCreditsBindGuide" hidden><p id="xCreditsBindStatus" role="status"></p><div><button id="xCreditsRegisterApp" type="button" aria-controls="xPayerPage"></button><button id="xCreditsBindDismiss" type="button"></button></div></div><dl id="xCreditsAmounts"></dl><button id="xCreditsRefresh" type="button" aria-describedby="xCreditsRefreshHint"></button><span id="xCreditsRefreshHint"></span><span id="xCreditsRefreshStatus" role="status"></span><button id="xCreditsSettings" type="button" aria-controls="xPayerPage" hidden>'''''+icon('gear')+r'''</button>';
+     panel.innerHTML='<span id="xCreditsCurrentPayer"></span><button id="xCreditsBindDeveloper" type="button" aria-describedby="xCreditsBindHint" hidden></button><span id="xCreditsBindHint" hidden></span><dl id="xCreditsAmounts"></dl><button id="xCreditsRefresh" type="button" aria-describedby="xCreditsRefreshHint"></button><span id="xCreditsRefreshHint"></span><span id="xCreditsRefreshStatus" role="status"></span><button id="xCreditsSettings" type="button" aria-controls="xPayerPage" hidden>'''''+icon('gear')+r'''</button>';
      identity=panel.querySelector('#xCreditsCurrentPayer');amounts=panel.querySelector('#xCreditsAmounts');
      bindButton=panel.querySelector('#xCreditsBindDeveloper');
      OAUI.set(bindButton,'绑定');
      bindButton.setAttribute('aria-label',OAUI.format('绑定开发者账户'));
      OAUI.set(panel.querySelector('#xCreditsBindHint'),'在浏览器打开 X Developer Console');
-     bindGuide=panel.querySelector('#xCreditsBindGuide');
-     bindStatus=panel.querySelector('#xCreditsBindStatus');
-     registerApp=panel.querySelector('#xCreditsRegisterApp');
-     const dismiss=panel.querySelector('#xCreditsBindDismiss');
-     OAUI.set(registerApp,'登记 App');
-     OAUI.set(dismiss,'取消');
      bindButton.onclick=event=>{
-       if(event.isTrusted&&event.detail<2&&confirmedUnbound&&scope().overview)void openDeveloper();
-     };
-     registerApp.onclick=event=>{
-       if(event.isTrusted&&confirmedUnbound&&scope().overview&&!bindGuide.hidden&&!consoleOpening){
-         bindGuide.hidden=true;consoleOpened=false;void bindDeveloper(true);
-       }
-     };
-     dismiss.onclick=event=>{
-       if(!event.isTrusted)return;
-       bindGuide.hidden=true;consoleOpened=false;
-       bindButton.focus({preventScroll:true});
+       if(event.isTrusted&&event.detail<2&&confirmedUnbound&&scope().overview)void bindDeveloper();
      };
      refreshButton=panel.querySelector('#xCreditsRefresh');
      refreshStatus=panel.querySelector('#xCreditsRefreshStatus');
@@ -923,8 +874,6 @@ function OAXOverviewCredits({scope,read,refreshBalance,openBilling,openDeveloper
      returnFocus=null;clearTimeout(timer);
      if(revision!==null){request++;revision=null;snapshot=null;confirmedUnbound=false;}
      if(refreshStatus)OAUI.raw(refreshStatus,'');
-     if(bindGuide)bindGuide.hidden=true;
-     consoleOpened=false;
      panel?.remove();workspace.style.removeProperty('--x-balance-clearance');return;
    }
    if(revision===active.revision)return;
@@ -948,16 +897,12 @@ function OAXOverviewCredits({scope,read,refreshBalance,openBilling,openDeveloper
  }
  document.addEventListener('visibilitychange',schedule);
  function applyReturnFocus(){
-   if(!returnFocus)return;
-   const {binding,previous}=returnFocus;
-   const button=binding?bindButton:settingsButton;
-   if(!button?.isConnected||button.hidden)return;
+   if(!returnFocus||!settingsButton?.isConnected||settingsButton.hidden)return;
+   if(document.activeElement===returnFocus)settingsButton.focus({preventScroll:true});
    returnFocus=null;
-   if(document.activeElement===previous)button.focus({preventScroll:true});
-   if(binding)OAUI.set(refreshStatus,'已取消登记。');
  }
- function focusSettings(binding=false){
-   returnFocus={binding,previous:document.activeElement};
+ function focusSettings(){
+   returnFocus=document.activeElement;
    applyReturnFocus();
  }
  return {sync,reload,focusSettings,dispose(){

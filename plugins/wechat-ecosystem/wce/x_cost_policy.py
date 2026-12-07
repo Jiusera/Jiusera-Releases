@@ -362,6 +362,9 @@ def billing_directory(platform,period,*,payer=None,include_app_balances=True):
     ownership={}
     registered=platform.phone_bindings.routes()
     current=platform.phone_bindings.current_payer(registered)
+    current_routes=[key for key,row in registered.items() if row['payer']==current]
+    explicit_route=(current_routes[0] if len(current_routes)==1 and
+                    platform.phone_bindings.app_explicitly_selected(current_routes[0]) else None)
     def register(connection_id,active,historical):
         client=active.get('client_id',state['client_id'])
         key=active.get('payer_route') or fingerprint(['x-phone-app',client])
@@ -415,5 +418,6 @@ def billing_directory(platform,period,*,payer=None,include_app_balances=True):
                 row['estimate_usd']=round(row['estimate_usd']+PUBLISHED_PRICES[post_choice(text)],3)
     return {'period_utc':f'{year:04d}-{month:02d}','observed_at':platform.clock(),
             'official_balance':None,'official_total':None,'current_payer':current,
+            'explicit_current_route':explicit_route,
             'registered_payers':list(dict.fromkeys(row['payer'] for row in registered.values())),
             'groups':list(groups.values())}

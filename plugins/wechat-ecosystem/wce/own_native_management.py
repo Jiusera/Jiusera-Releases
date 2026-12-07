@@ -1572,9 +1572,9 @@ SCRIPT = r'''
    ()=>refresh({afterWrite:true}),reset=>xOverviewCredits.reload(reset),desktopXAuthorization,{
     desktopOverview:()=>ready&&!closed&&isXWorkspace()&&xPage==='overview'&&!$('xOverview').hidden,
     openBilling:()=>openView(xPlatform,{user:true,focus:true,page:'billing'}),
-    backToOverview:async(fromDeveloperRegistration=false)=>{
+    backToOverview:async()=>{
       await openView(xPlatform,{user:true,focus:true});
-      if(isXWorkspace()&&xPage==='overview')xOverviewCredits.focusSettings(fromDeveloperRegistration);
+      if(isXWorkspace()&&xPage==='overview')xOverviewCredits.focusSettings();
     }
    });
  xManagement=OAXManagement.mount((operation,args)=>tool('x.ui.action',{operation,arguments:args}),openXLink,async(cid,original)=>{await refresh({afterWrite:true});if(!closed&&original?.platform==='x'&&activePlatform==='x'&&original.epoch===platformEpoch&&original.intent===selectionIntent){const row=rows.find(r=>r.platform_id==='x'&&r.connection_id===cid);if(row&&platformConnection===cid)await select(key(row));}},{captureSelection:()=>({platform:activePlatform,epoch:platformEpoch,intent:selectionIntent}),selectedAccount:()=>current()?.platform_id==='x'?current().connection_id:null,sendChatRequest,canSendChatRequest:()=>!!hostCapabilities.message?.text,onStatusChange:updateXDeveloper});
@@ -1620,7 +1620,6 @@ SCRIPT = r'''
  document.querySelectorAll('[data-workspace-project]').forEach(button=>button.addEventListener('click',()=>$('contextSettingsTab').click()));
  let xToolsOrigin=null;
  const xOverviewCredits=OAXOverviewCredits({openBilling:xPayer.billing,bindDeveloper:xPayer.bindDeveloper,
-   openDeveloperConsole:()=>openXLink('https://console.x.com/'),
    read:async()=>content(await tool('x.ui.action',{operation:'PAYER_BALANCE_SNAPSHOT',arguments:{}})),
    refreshBalance:async(payer,args)=>{
      const reply=await tool('x.ui.action',{operation:'PAYER_BALANCE_REFRESH',arguments:{payer,...args}});

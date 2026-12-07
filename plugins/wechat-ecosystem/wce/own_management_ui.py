@@ -362,8 +362,18 @@ def native_page_body(logo, platform_settings, *, x_home_html="", capability_html
    <span id="xPayerRailApp" aria-label="本机登记 App">App 未知</span>
    <small class="x-payer-rail-state" id="xPayerRailState">正在核对本机记录</small>
   </div>
-  <button id="xPayerRailBind" type="button" aria-controls="xPayerSubpage" hidden>绑定</button>
+  <button id="xPayerRailBind" type="button" aria-controls="xPayerRailRegistration" aria-expanded="false" hidden>绑定</button>
  </section>
+ <form id="xPayerRailRegistration" aria-label="登记开发者账户" novalidate hidden>
+  <button id="xPayerRegistrationConsole" type="button">打开 X Developer Console</button>
+  <label>App 名称<input name="name" autocomplete="off" required maxlength="160"></label>
+  <label>公开 OAuth Client ID<input name="client_id" autocomplete="off" spellcheck="false" required maxlength="4096"></label>
+  <p class="help" id="xPayerRegistrationStatus" role="status"></p>
+  <div class="x-payer-rail-form-actions">
+   <button id="xPayerRegistrationSave" class="primary" type="submit" disabled>绑定</button>
+   <button id="xPayerRegistrationCancel" type="button">收起</button>
+  </div>
+ </form>
 </aside>
 <div id="wechatWorkspaceMain">
 <p id="platformAccountEmpty" class="notice" role="status" hidden></p>
