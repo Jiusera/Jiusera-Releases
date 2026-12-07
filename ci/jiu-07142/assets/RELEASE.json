@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "product": "OpenAhoy",
+  "version": "0.7.142",
+  "tag": "v0.7.142",
+  "repository": "Jiusera/Jiusera-Releases",
+  "platform": "macos-arm64",
+  "marketplace": "openahoy-distribution",
+  "plugin": "wechat-ecosystem",
+  "marketplace_source": "https://github.com/Jiusera/Jiusera-Releases.git",
+  "plugin_path": "./plugins/wechat-ecosystem",
+  "asset": "openahoy-0.7.142-macos-arm64.zip",
+  "asset_url": "https://github.com/Jiusera/Jiusera-Releases/releases/download/v0.7.142/openahoy-0.7.142-macos-arm64.zip",
+  "sha256": "4327e1eb4a65081e25913bbeda099339414f76ca1634c8bca557c39429c7bd0f",
+  "size": 26260862,
+  "package_manifest_sha256": "777f350ba442919c0c1e2194205dd5ea0f8fe7fb1fa78ec11d5d7b74846d787f",
+  "payload_count": 914,
+  "contains_user_accounts": false,
+  "codex_install_source": "Git marketplace; release ZIP is supplementary",
+  "repository_transition": {
+    "owner_id": 355684321,
+    "repository_id": 1456144456,
+    "preferred_repository": "Jiusera/Jiusera-Releases",
+    "stable_repository_id": 1456144456
+  }
+}
