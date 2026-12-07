@@ -261,7 +261,7 @@ def _refresh_path(platform,payer):
 
 
 def _refresh_state(platform,payer):
-    return read_optional(_refresh_path(platform,payer)) or {'enabled':False,'interval_minutes':15}
+    return read_optional(_refresh_path(platform,payer)) or {'enabled':False,'interval_minutes':30}
 
 
 def _refresh_view(platform,payer,sample):
@@ -298,7 +298,7 @@ def payer_refresh_settings(platform,payer,*,enabled=None,interval_minutes=None,c
             **_refresh_view(platform,payer,_payer_balance(platform,routes,payer))}
 
 
-def payer_balance_refresh(platform,payer,mode,request_id=None):
+def payer_balance_refresh(platform,payer,mode,request_id=None,target=None):
     path=_refresh_path(platform,payer)
     with locked(path.with_suffix('.lock')):
         routes=platform.phone_bindings.routes()
@@ -312,23 +312,33 @@ def payer_balance_refresh(platform,payer,mode,request_id=None):
             return {'state':state.get('last_result','RESULT_UNKNOWN'),'next_due_at':state['next_due_at']}
         if now<state.get('retry_at',0) or mode=='AUTO' and now<state['next_due_at']:
             return {'state':'WAITING','next_due_at':state['next_due_at']}
-        options=_refresh_accounts(platform,routes,payer)
-        connection=state.get('connection_id')
-        target=next((option for option in options if option['connection_id']==connection),None)
-        if target is None:
-            return {'state':'APP_REQUIRED'}
+        explicit_target=target is not None
+        if explicit_target:
+            require(mode=='MANUAL','X_COST_REQUEST_INVALID')
+            account=platform._connection(target['connection_id'],binding_revision=target['binding_revision'],local=True)
+            require(account['state'] in ('BOUND','REFRESHING') and 'client_id' in account,'X_REAUTHORIZATION_REQUIRED')
+            require_cost(platform,account,'balance_read')
+        else:
+            options=_refresh_accounts(platform,routes,payer)
+            connection=state.get('connection_id')
+            target=next((option for option in options if option['connection_id']==connection),None)
+            if target is None:
+                return {'state':'APP_REQUIRED'}
         request=request_id or token_hex(16)
         state.pop('next_due_at')
         state.update(last_request=request,last_attempt=now,last_result='RESULT_UNKNOWN',retry_at=0)
         atomic_write(path,state)
+        diagnostic={}
         try:
             result=check_balance(platform,target['connection_id'],target['binding_revision'],request)
             state['last_result']=result['state']
         except WCEError as error:
             state['last_result']='RATE_LIMITED' if error.code=='X_HTTP_429' else 'FAILED'
             state['retry_at']=getattr(error,'retry_at',0) or 0
+            if explicit_target:
+                diagnostic={'code':error.code}
         atomic_write(path,state)
-        return {'state':state['last_result'],'next_due_at':_refresh_view(platform,payer,sample)['next_due_at']}
+        return {'state':state['last_result'],'next_due_at':_refresh_view(platform,payer,sample)['next_due_at'],**diagnostic}
 
 
 def payer_balance_snapshot(platform, period=None):
@@ -380,8 +390,12 @@ def billing_directory(platform,period,*,payer=None,include_app_balances=True):
         if not historical and 'client_id' in active and include_app_balances:
             from .x_app_access import AppAccess
             group['balance']=read_optional(platform.root/('app-balance-'+AppAccess.scope(active)+'.json'))
-            if (not registered or configured and configured['payer']==current) and settings(platform,active)['options']['balance_read']:
-                group.setdefault('balance_target',{'connection_id':connection_id,'binding_revision':row['binding_revision']})
+            if (configured and configured['payer']==current and configured['client_id']==client
+                    and active['state'] in ('BOUND','REFRESHING')):
+                target={'connection_id':connection_id,'binding_revision':row['binding_revision']}
+                group.setdefault('balance_setup_target',target)
+                if settings(platform,active)['options']['balance_read']:
+                    group.setdefault('balance_target',target)
         group['accounts'].append(row)
         ownership[active['credential_scope']]=row
 

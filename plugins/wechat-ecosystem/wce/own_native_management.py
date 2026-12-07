@@ -90,7 +90,7 @@ SCRIPT = r'''
  mountOpenAhoyHints();
  const allowed=new Set(['wce.ui.profile.session','wce.ui.wechat.context','wce.ui.wechat.daily_delivery_policy','own.wechat.authorized_drafts','own.wechat.authorized_write','own.wechat.broadcast_review','own.wechat.content','own.drafts.inventory','own.drafts.current.read',
    'own.drafts.current.merge','own.drafts.current.status','wce.ui.openahoy.mcp.check','wce.ui.openahoy.network',
-   'wce.ui.douyin.action','wce.ui.douyin.video',
+   'wce.ui.douyin.action','wce.ui.douyin.video','x.connections.list',
    'own.publications.current.dispatch','own.publications.current.poll','own.publications.current.status',
    'wce.ui.wechat.component_binding','wce.ui.characters.dry_run',
    'own.sources.library','audio.project.presets','wce.ui.management.overview','wce.ui.management.disconnect','wce.ui.management.save_display_name','wce.ui.platform.action','x.ui.action','xhs.ui.action','own.x.production','x.attempt.status','x.media.upload','x.posts.create','x.posts.readback','wce.ui.projects.action','own.templates.read','wce.ui.templates.download','video.ark.connection.status','video.ark.models.list','video.tokenhex.connection.check','wce.ui.video.credential','wce.ui.video.vidmuse','wce.ui.video.workspace','video.director.read','video.director.edit','wce.ui.video.director.media','wce.ui.wechat.storage_recovery','wce.ui.wechat.analytics','wce.ui.writing.rules','wce.ui.studio']);
@@ -1572,6 +1572,25 @@ SCRIPT = r'''
    ()=>refresh({afterWrite:true}),reset=>xOverviewCredits.reload(reset),desktopXAuthorization,{
     desktopOverview:()=>ready&&!closed&&isXWorkspace()&&xPage==='overview'&&!$('xOverview').hidden,
     openBilling:()=>openView(xPlatform,{user:true,focus:true,page:'billing'}),
+    openBalanceCredential:async (target,stillCurrent)=>{
+      const matches=item=>item.platform_id===xPlatform&&item.connection_id===target.connection_id&&
+        item.binding_revision===target.binding_revision&&item.own_application==='CONNECTED';
+      let row=rows.find(matches);
+      if(!row){
+        const epoch=platformEpoch,revision=catalogueChanges;
+        const reply=content(await tool('x.connections.list',{}));
+        if(closed||platformEpoch!==epoch||!stillCurrent())return;
+        validateManagementSnapshot({platforms:directory,connections:reply.connections});
+        if(catalogueChanges===revision&&reply.connections.every(item=>item.platform_id===xPlatform)&&reply.connections.some(matches))
+          applyAccountRows([...rows.filter(item=>item.platform_id!==xPlatform),...reply.connections],lastPlatformReads,false,true);
+        row=rows.find(matches);
+      }
+      if(!stillCurrent())return;
+      if(!row)throw Error('X_BINDING_CHANGED');
+      await openXDeveloper(row);
+      if(xBearerTarget?.connection_id===target.connection_id&&xBearerTarget.binding_revision===target.binding_revision)
+        xBearerInput.focus({preventScroll:true});
+    },
     backToOverview:async()=>{
       await openView(xPlatform,{user:true,focus:true});
       if(isXWorkspace()&&xPage==='overview')xOverviewCredits.focusSettings();

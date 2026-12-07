@@ -150,6 +150,7 @@ body.oa-management.oa-native.oa-x-workspace:has(#xPayerPage:not([hidden])) #plat
 #xPayerPage .x-bill-ledger-data small{color:var(--muted);font-variant-numeric:tabular-nums}
 #xPayerPage #xBillUsage .x-bill-app{padding:6px 0 8px;border-radius:0;background:transparent;box-shadow:none}
 #xBillUsage .x-bill-app+.x-bill-app{border-top:1px solid var(--line)}
+#xBillUsage .x-bill-balance-state:empty{display:none}
 #xBillUsage .x-bill-detail-card{
  padding:12px 15px 4px;margin:14px 7px 10px;border-radius:16px;
  background:var(--oh-surface,var(--wb-panel));box-shadow:var(--oh-lift,var(--wb-depth))
@@ -329,7 +330,7 @@ ACCOUNT = '''
 _BILLING_ICONS = ('wallet', 'credit_card', 'gift', 'receipt', 'swap', 'plus', 'refresh',
                   'external', 'bell', 'gear', 'accounts', 'info')
 SCRIPT = 'const OAXBillIcons = '+json.dumps({name: icon(name) for name in _BILLING_ICONS})+';\n'+r'''
-function OAXPayer(call,current,openLink,refresh,balanceChanged,desktopAuthorize,{openBilling,backToOverview,desktopOverview}){
+function OAXPayer(call,current,openLink,refresh,balanceChanged,desktopAuthorize,{openBilling,backToOverview,desktopOverview,openBalanceCredential}){
  const $=id=>document.getElementById(id),dialog=$('xPayerDialog'),page=$('xPayerPage'),
        pageBody=$('xPayerPageContent'),pageStatus=$('xPayerPageStatus'),pageTitle=$('xPayerPageTitle'),retry=$('xPayerPageRetry');
  const modal={body:$('xPayerContent'),footer:$('xPayerFooter'),state:$('xPayerStatus'),title:$('xPayerTitle')};
@@ -359,6 +360,7 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,desktopAuthorize,
  const billTools=$('xPayerPageTools'),billMetrics=$('xPayerPageMetrics'),billNav=page.querySelector('[role=tablist]');
  const billTabs=[...billNav.querySelectorAll('[role=tab]')];
  let billingRequest=0,billRailKey='';
+ const balanceReads=new Set();
  function billTab(active,focus=false){
   for(const tab of billTabs){
    const on=tab===active;
@@ -1199,6 +1201,79 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,desktopAuthorize,
   }
  }
  $('xPayerPageLinks').append(iconButton('external','去 X 充值',()=>openLink('https://console.x.com/'),'primary'));
+ function enableAppBalance(target){
+  const control=button('开启余额读取',async event=>{
+   const source=event.currentTarget;source.disabled=true;
+   try{
+    await safe('COST_SAVE',{...target,change:'balance_read',enabled:true,confirm:true});
+    await reloadBilling(token);
+   }catch(error){failure(token,error);source.disabled=false;}
+  },'primary');
+  const token=show('开启 App 余额读取','balance-consent',[
+   make('p','允许用本 App 的凭据手动查询 X Credits。X 未单列端点费用。')
+  ],[control]);
+ }
+ function appBalanceControls(group,tools,isCurrent){
+  const status=make('small',undefined,'x-bill-balance-state');
+  status.setAttribute('role','status');
+  const target=group.balance_target;
+  if(!target){
+   if(group.balance_setup_target)
+    tools.append(iconButton('gear','开启余额读取',()=>enableAppBalance(group.balance_setup_target)));
+   else status.textContent='此 App 暂无可用于余额查询的运营号。请先完成同 App 授权。';
+   return status;
+  }
+  const fix=button('配置 App 凭据',async()=>{
+   if(!isCurrent())return;
+   try{await openBalanceCredential(target,isCurrent);}
+   catch(error){status.textContent='本号 App 已变化，请重新打开账单。';}
+  });
+  const consoleButton=button('打开 X Developer Console',async()=>{
+   if(!isCurrent())return;
+   try{await openLink(consoleURL);}
+   catch(error){if(isCurrent())status.textContent='X 拒绝查询，未能打开官方控制台。';}
+  });
+  fix.hidden=consoleButton.hidden=true;
+  tools.append(fix,consoleButton);
+  const control=iconButton('refresh','查本 App 余额',async()=>{
+   if(!isCurrent()||balanceReads.has(group.route_id))return;
+   balanceReads.add(group.route_id);
+   control.disabled=true;fix.hidden=consoleButton.hidden=true;
+   status.textContent='正在查询本 App 余额…';
+   try{
+    const result=await safe('PAYER_BALANCE_REFRESH',{
+     payer:group.payer,target,mode:'MANUAL',request_id:id(),confirm:true
+    });
+    if(result.state==='OBSERVED'){
+     balanceChanged();
+     if(isCurrent())await readBilling();
+     return;
+    }
+    if(!isCurrent())return;
+    const code=result.code||result.state;
+    fix.hidden=!['X_APP_BEARER_REQUIRED','X_HTTP_401','X_KEYCHAIN_ACCESS_REQUIRED'].includes(code);
+    consoleButton.hidden=code!=='X_HTTP_403';
+    status.textContent=({
+     X_APP_BEARER_REQUIRED:'尚未保存本 App 的 Bearer Token。',
+     X_HTTP_401:'X 未接受本 App 的 Bearer Token，请检查凭据。',
+     X_KEYCHAIN_ACCESS_REQUIRED:'暂时无法从钥匙串读取本 App 的凭据。',
+     X_HTTP_403:'X 拒绝本 App 查询余额，请在官方控制台检查权限。',
+     X_HTTP_429:'X 已限流，保留上次余额。',
+     RATE_LIMITED:'X 已限流，保留上次余额。',
+     WAITING:'仍在 X 限流等待期，保留上次余额。',
+     RESULT_UNKNOWN:'本次查询结果待核，保留上次余额。'
+    })[code]||'暂时无法查询本 App 余额，保留上次读数。';
+   }catch(error){
+    if(isCurrent())status.textContent=error.message==='X_COST_OPTION_DISABLED'?
+     '余额读取已关闭，请重新打开账单检查设置。':message(error);
+   }finally{
+    balanceReads.delete(group.route_id);control.disabled=false;
+   }
+  });
+  control.title='仅用本 App 的凭据查询一次 X Credits。X 未单列端点费用。';
+  tools.prepend(control);
+  return status;
+ }
  async function readBilling(keepPeriodFocus=false){
   const request=++billingRequest,periodValue=billingPeriod;
   const isCurrent=()=>request===billingRequest&&!page.hidden;
@@ -1253,16 +1328,12 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,desktopAuthorize,
     const node=make('section',undefined,'x-payer-block x-bill-app');
     const title=make('div',undefined,'x-payer-account x-bill-ledger-head'),tools=make('div',undefined,'x-payer-entries');
     if(active)tools.append(iconButton('bell','余额提醒',()=>reminder(group)));
-    if(active&&group.balance_target)tools.append(iconButton('refresh','查本 App 余额',()=>promptPaid('查 X Credits 余额',
-     '本次只请求 '+group.name+' 的余额。付款：'+(group.payer||'本 App')+'。端点价格未单列。',async()=>{
-      const activeDialog=revision;
-      await safe('COST_BALANCE_READ',{...group.balance_target,request_id:id(),confirm:true});
-      balanceChanged();await reloadBilling(activeDialog);
-     },billing)));
+    const balanceStatus=active?appBalanceControls(group,tools,isCurrent):null;
     const identity=make('div',undefined,'x-bill-app-name'),copy=make('span');
     const purpose=group.purpose||'业务未登记';
     copy.append(make('strong',group.name),make('small',active?purpose:(group.payer||'付款方未知')+' · '+purpose));
     identity.append(iconWell('accounts'),copy);title.append(identity,tools);node.append(title);
+    if(balanceStatus)node.append(balanceStatus);
     if(!group.accounts?.length)node.append(make('small','未绑定运营账号'));
     for(const row of group.accounts||[]){
      const id={connection_id:row.connection_id,binding_revision:row.binding_revision};
