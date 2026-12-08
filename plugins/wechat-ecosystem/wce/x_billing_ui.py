@@ -429,7 +429,7 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,{openBilling,back
    X_PAYER_SELECTION_CHANGED:'当前开发者账户已变化，请重开账单再选择。',
    X_PAYER_AUTHORIZATION_REQUIRED:'本号还未授权当前开发者账户的 App。请在该运营账号处重新绑定。',
    X_PAYER_BALANCE_APP_REQUIRED:'请先在开发者账单选择已开启余额读取的 App。',
-   X_PHONE_AUTHORIZATION_IN_PROGRESS:'工作区已有原扫码交易，请回到原账号查看。',X_AUTHORIZATION_ACCOUNT_MISMATCH:'扫码账号与原账号不同，原绑定未覆盖。',
+   X_PHONE_AUTHORIZATION_IN_PROGRESS:'工作区已有原扫码交易，请回到原账号查看。',X_AUTHORIZATION_ACCOUNT_MISMATCH:'授权账号与原账号不同，原绑定未覆盖。',
    X_SELECT_EXISTING_ACCOUNT:'该账号已有连接，请从原账号页发起续绑。',X_REAUTHORIZATION_REQUIRED:'本号授权已过期，请先完成原账号续绑。',
    X_ACTIVITY_NOT_ENABLED:'官网通知接收暂未开放。',X_FOLLOWER_GRANT_NOT_ENABLED:'本版暂未开放补授权限。',
    X_ACTIVITY_NOT_ENROLLED:'原 App 的官网签名收件尚未登记。可生成同号接入资料给管理员。',
@@ -977,7 +977,7 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,{openBilling,back
  }
 
  const policies={
-  legacy_identity:['桌面续绑身份核验','端点价格未单列。首次扫码的独立同意仍按单次处理。'],
+  legacy_identity:['桌面续绑身份核验','端点价格未单列。首次授权的独立同意仍按单次处理。'],
   profile_refresh:['资料与粉丝总数','同一份 /users/me。端点价格未单列。'],
   report_local:['本机七天运营报表','使用本机原回执与缓存，零新增 X 请求。'],
   report_exposure:['官方逐日曝光与观看','费用归原 App，分析端点价格待核。'],
@@ -1125,32 +1125,19 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,{openBilling,back
   }
  }
  $('xPayerPageLinks').append(iconButton('external','去 X 充值',()=>openLink('https://console.x.com/'),'primary'));
- function enableAppBalance(target){
-  const control=button('开启余额读取',async event=>{
-   const source=event.currentTarget;source.disabled=true;
-   try{
-    await safe('COST_SAVE',{...target,change:'balance_read',enabled:true,confirm:true});
-    await reloadBilling(token);
-   }catch(error){failure(token,error);source.disabled=false;}
-  },'primary');
-  const token=show('开启 App 余额读取','balance-consent',[
-   make('p','允许用本 App 的凭据手动查询 X Credits。X 未单列端点费用。')
-  ],[control]);
- }
  function appBalanceControls(group,tools,isCurrent){
+  const lines=make('div');
   const status=make('small',undefined,'x-bill-balance-state');
   status.setAttribute('role','status');
   const target=group.balance_target;
   if(!target){
-   if(group.balance_setup_target)
-    tools.append(iconButton('gear','开启余额读取',()=>enableAppBalance(group.balance_setup_target)));
-   else status.textContent='此 App 暂无可用于余额查询的运营号。请先完成同 App 授权。';
+   status.textContent='请先在开发者账户中确定唯一的当前 App。';
    return status;
   }
   const fix=button('配置 App 凭据',async()=>{
    if(!isCurrent())return;
    const panel=show('配置 App 凭据','balance-credential');
-   try{await openBalanceCredential({...target,payer_route:group.route_id},body,()=>isCurrent()&&panel===revision);}
+   try{await openBalanceCredential(target,body,()=>isCurrent()&&panel===revision);}
    catch(error){failure(panel,error);}
   });
   const consoleButton=button('打开 X Developer Console',async()=>{
@@ -1158,12 +1145,12 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,{openBilling,back
    try{await openLink(consoleURL);}
    catch(error){if(isCurrent())status.textContent='X 拒绝查询，未能打开官方控制台。';}
   });
-  fix.hidden=consoleButton.hidden=true;
+  consoleButton.hidden=true;
   tools.append(fix,consoleButton);
   const control=iconButton('refresh','查本 App 余额',async()=>{
    if(!isCurrent()||balanceReads.has(group.route_id))return;
    balanceReads.add(group.route_id);
-   control.disabled=true;fix.hidden=consoleButton.hidden=true;
+   control.disabled=true;consoleButton.hidden=true;
    status.textContent='正在查询本 App 余额…';
    try{
     const result=await safe('PAYER_BALANCE_REFRESH',{
@@ -1176,7 +1163,6 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,{openBilling,back
     }
     if(!isCurrent())return;
     const code=result.code||result.state;
-    fix.hidden=!['X_APP_BEARER_REQUIRED','X_HTTP_401','X_KEYCHAIN_ACCESS_REQUIRED'].includes(code);
     consoleButton.hidden=code!=='X_HTTP_403';
     status.textContent=({
      X_APP_BEARER_REQUIRED:'尚未保存本 App 的 Bearer Token。',
@@ -1186,18 +1172,21 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,{openBilling,back
      X_HTTP_429:'X 已限流，保留上次余额。',
      RATE_LIMITED:'X 已限流，保留上次余额。',
      WAITING:'仍在 X 限流等待期，保留上次余额。',
-     RESULT_UNKNOWN:'本次查询结果待核，保留上次余额。'
+     RESULT_UNKNOWN:'本次查询结果待核，保留上次余额。',
+     X_APP_BINDING_CHANGED:'当前 App 已变化，请返回开发者账单。'
     })[code]||'暂时无法查询本 App 余额，保留上次读数。';
    }catch(error){
-    if(isCurrent())status.textContent=error.message==='X_COST_OPTION_DISABLED'?
-     '余额读取已关闭，请重新打开账单检查设置。':message(error);
+    if(isCurrent())status.textContent=message(error);
    }finally{
     balanceReads.delete(group.route_id);control.disabled=false;
    }
   });
-  control.title='仅用本 App 的凭据查询一次 X Credits。X 未单列端点费用。';
+  const consent=make('small','点击查询即同意本 App 进行一次 X Credits 读取。X 未单列此接口费用。');
+  consent.id='xBillAppBalanceConsent';
+  control.setAttribute('aria-describedby',consent.id);
+  lines.append(consent,status);
   tools.prepend(control);
-  return status;
+  return lines;
  }
  async function readBilling(keepPeriodFocus=false){
   const request=++billingRequest,periodValue=billingPeriod;

@@ -458,21 +458,9 @@ class XPlatform:
                                         binding_revision=binding_revision,route_id=target[2],
                                         user_route=target[3]) | {'transport':'desktop'}
         require(not resume, 'X_DESKTOP_SESSION_UNAVAILABLE')
-        route_id, route = self._desktop_payer_app(explicit=True)
-        state = self._load()
-        original = (self._connection(connection_id,state,binding_revision=binding_revision,local=True)
-                    if connection_id is not None else None)
-        switching = bool(original and original.get('client_id',state['client_id'])!=route['client_id'])
-        pilot=phone.relay.pilot_app(route_id)
-        if (phone.relay.rollout_ready or pilot) and (not original or switching or set(original['scope'])<=set(SCOPES)):
-            try:
-                return phone.begin(route_id,request_id,True,connection_id,binding_revision,switching,
-                                   current_app_only=True,pilot=pilot) | {'transport':'phone'}
-            except WCEError as error:
-                if error.code!='X_PHONE_PILOT_NOT_READY':
-                    raise
+        route_id, _ = self._desktop_payer_app(explicit=True)
         return self.desktop_add(request_id,consent=True,connection_id=connection_id,
-                                binding_revision=binding_revision,route_id=route_id if original else None,
+                                binding_revision=binding_revision,route_id=route_id if connection_id is not None else None,
                                 user_route=route_id) | {'transport':'desktop'}
 
     def cancel_user_authorization(self, request_id):

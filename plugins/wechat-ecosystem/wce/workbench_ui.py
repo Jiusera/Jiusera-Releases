@@ -18,8 +18,6 @@ NOTCH_PATH = "M0 0H288Q278 0 278 10V24Q278 38 264 38H24Q10 38 10 24V10Q10 0 0 0Z
 
 def chrome(icon):
     account_actions = {
-        'x': (('x_home', '账号主页', 'person'), ('x_produce', '发帖', 'plus'),
-              ('x_settings', '账号配置', 'gear')),
         'xiaohongshu': (('xhs_login', '重新登录本号', 'person'),),
         'douyin': (('douyin_identity', '本号设置', 'settings'),),
     }

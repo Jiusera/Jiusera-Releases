@@ -190,28 +190,36 @@ def followers_read(platform,connection_id,binding_revision,request_id,max_result
         return result
 
 
-def check_balance(platform,connection_id,binding_revision,request_id):
+def check_balance(platform,connection_id=None,binding_revision=None,request_id=None,*,payer_route=None):
     from .x_app_access import AppAccess
-    account=platform._connection(connection_id,binding_revision=binding_revision,local=True)
-    require_cost(platform,account,'balance_read')
-    scope=AppAccess.scope(account)
+
+    def selected_app():
+        if payer_route is not None:
+            return platform.app_access.current_app(payer_route)
+        account=platform._connection(connection_id,binding_revision=binding_revision,local=True)
+        require_cost(platform,account,'balance_read')
+        return account
+
+    scope=AppAccess.scope(selected_app())
     cache=platform.root/('app-balance-'+scope+'.json')
     receipt=_receipt_path(platform,{'credential_scope':scope},'balance',request_id)
     with locked(cache.with_suffix('.lock')):
-        account=platform._connection(connection_id,binding_revision=binding_revision,local=True)
-        require_cost(platform,account,'balance_read')
-        old=read_optional(receipt)
-        if old is not None:
-            return old
-        token=platform.app_access.token(account)
-        pending={'state':'RESULT_UNKNOWN','sent_at':platform.clock()}
-        atomic_write(receipt,pending)
+        with locked(platform.root/'connection.lock'):
+            app=selected_app()
+            require(AppAccess.scope(app)==scope,'X_APP_BINDING_CHANGED')
+            old=read_optional(receipt)
+            if old is not None:
+                return old
+            token=platform.app_access.token(app)
+            pending={'state':'RESULT_UNKNOWN','sent_at':platform.clock()}
+            atomic_write(receipt,pending)
         with x_spending.request(platform.api,'app_balance'):
             value=platform.api.credits(token)
-        platform._connection(connection_id,binding_revision=binding_revision,local=True)
-        result={'state':'OBSERVED','observed_at':platform.clock(),**value}
-        atomic_write(cache,result)
-        atomic_write(receipt,result)
+        with locked(platform.root/'connection.lock'):
+            require(AppAccess.scope(selected_app())==scope,'X_APP_BINDING_CHANGED')
+            result={'state':'OBSERVED','observed_at':platform.clock(),**value}
+            atomic_write(cache,result)
+            atomic_write(receipt,result)
         return result
 
 
@@ -303,6 +311,12 @@ def payer_balance_refresh(platform,payer,mode,request_id=None,target=None):
     with locked(path.with_suffix('.lock')):
         routes=platform.phone_bindings.routes()
         require(platform.phone_bindings.current_payer(routes)==payer,'X_PAYER_SELECTION_CHANGED')
+        payer_route=(target or {}).get('payer_route')
+        if payer_route is not None:
+            require(mode=='MANUAL','X_COST_REQUEST_INVALID')
+            with locked(platform.root/'connection.lock'):
+                app=platform.app_access.current_app(payer_route)
+                require(app['payer']==payer,'X_PAYER_SELECTION_CHANGED')
         sample=_payer_balance(platform,routes,payer)
         state=_refresh_view(platform,payer,sample)
         now=platform.clock()
@@ -313,12 +327,12 @@ def payer_balance_refresh(platform,payer,mode,request_id=None,target=None):
         if now<state.get('retry_at',0) or mode=='AUTO' and now<state['next_due_at']:
             return {'state':'WAITING','next_due_at':state['next_due_at']}
         explicit_target=target is not None
-        if explicit_target:
+        if explicit_target and payer_route is None:
             require(mode=='MANUAL','X_COST_REQUEST_INVALID')
             account=platform._connection(target['connection_id'],binding_revision=target['binding_revision'],local=True)
             require(account['state'] in ('BOUND','REFRESHING') and 'client_id' in account,'X_REAUTHORIZATION_REQUIRED')
             require_cost(platform,account,'balance_read')
-        else:
+        elif not explicit_target:
             options=_refresh_accounts(platform,routes,payer)
             connection=state.get('connection_id')
             target=next((option for option in options if option['connection_id']==connection),None)
@@ -327,12 +341,20 @@ def payer_balance_refresh(platform,payer,mode,request_id=None,target=None):
         request=request_id or token_hex(16)
         state.pop('next_due_at')
         state.update(last_request=request,last_attempt=now,last_result='RESULT_UNKNOWN',retry_at=0)
-        atomic_write(path,state)
+        if payer_route is None:
+            atomic_write(path,state)
         diagnostic={}
         try:
-            result=check_balance(platform,target['connection_id'],target['binding_revision'],request)
+            if payer_route is not None:
+                result=check_balance(platform,request_id=request,payer_route=payer_route)
+            else:
+                result=check_balance(platform,target['connection_id'],target['binding_revision'],request)
             state['last_result']=result['state']
         except WCEError as error:
+            if payer_route is not None and error.code in (
+                    'X_APP_BEARER_REQUIRED','X_KEYCHAIN_ACCESS_REQUIRED','X_APP_BINDING_CHANGED',
+                    'X_DESKTOP_APP_REQUIRED','X_DESKTOP_APP_AMBIGUOUS','X_PAYER_SELECTION_REQUIRED'):
+                return {'state':'FAILED','next_due_at':now,'code':error.code}
             state['last_result']='RATE_LIMITED' if error.code=='X_HTTP_429' else 'FAILED'
             state['retry_at']=getattr(error,'retry_at',0) or 0
             if explicit_target:
@@ -387,15 +409,6 @@ def billing_directory(platform,period,*,payer=None,include_app_balances=True):
         row={'connection_id':connection_id,'binding_revision':platform._binding_revision(active),
              'handle':'@'+active['profile']['username'],'posts':0,'media':0,'estimate_usd':0.0,'unknown':0,
              'historical':historical}
-        if not historical and 'client_id' in active and include_app_balances:
-            from .x_app_access import AppAccess
-            group['balance']=read_optional(platform.root/('app-balance-'+AppAccess.scope(active)+'.json'))
-            if (configured and configured['payer']==current and configured['client_id']==client
-                    and active['state'] in ('BOUND','REFRESHING')):
-                target={'connection_id':connection_id,'binding_revision':row['binding_revision']}
-                group.setdefault('balance_setup_target',target)
-                if settings(platform,active)['options']['balance_read']:
-                    group.setdefault('balance_target',target)
         group['accounts'].append(row)
         ownership[active['credential_scope']]=row
 
@@ -406,7 +419,11 @@ def billing_directory(platform,period,*,payer=None,include_app_balances=True):
     for key,configured in registered.items():
         if payer is not None and configured['payer']!=payer:
             continue
-        groups.setdefault(key,platform.phone_bindings.route_view(key,configured)|{'accounts':[]})
+        group=groups.setdefault(key,platform.phone_bindings.route_view(key,configured)|{'accounts':[]})
+        if include_app_balances:
+            group['balance']=_balance_sample(platform,configured)
+            if current_routes==[key]:
+                group['balance_target']={'payer_route':key}
     if ownership:
         from .own_account_metadata import read_metadata
         for path in platform.root.iterdir():

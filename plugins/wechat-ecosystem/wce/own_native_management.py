@@ -2610,8 +2610,12 @@ SCRIPT = r'''
  function syncOpenAhoyAccountDock(){
    const id=currentDockPlatform();
    const account=!id||platformInfoRoute(id)?'':id===douyinPlatform?rows.find(row=>row.platform_id===id&&row.connection_id===douyinDockConnection)?.connection_id:id===wechatPlatform?scopedWechat()?.connection_id:current()?.connection_id;
-   for(const group of accountDock.children)group.hidden=group.dataset.platform!==id;
-   accountDock.hidden=!account||id===wechatPlatform;
+   let showTools=false;
+   for(const group of accountDock.children){
+     group.hidden=!account||group.dataset.platform!==id;
+     showTools||=!group.hidden;
+   }
+   accountDock.hidden=!showTools;
    wechatHome.dockVisible(id===wechatPlatform&&Boolean(account));
  }
  function syncOpenAhoyDock(){
@@ -2754,9 +2758,6 @@ SCRIPT = r'''
    showPlatformNetwork(id);
  };
  const accountDockActions={
-   x_home:()=>openXWorkspacePage('home',{focus:true}),
-   x_produce:openXPublish,
-   x_settings:()=>openXWorkspacePage('settings',{focus:true}),
    xhs_login:()=>{
      const button=$('xhsReconnect');
      if(!button.disabled&&!button.hidden)button.click();

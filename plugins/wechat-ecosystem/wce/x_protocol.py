@@ -152,11 +152,21 @@ SETUP = 'x.setup.draft.submit'
 SETUP_KEY = {'type': 'string', 'minLength': 48, 'maxLength': 48, 'pattern': '^[a-f0-9]{48}$'}
 SETUP_NAME = dict(APP_NAME, maxLength=32)
 APP_BEARER_TARGET = {'connection_id': CID, 'binding_revision': APP_SELECTION}
+PAYER_APP_TARGET = {'payer_route': APP_SELECTION}
 APP_BEARER_INTENT = {'type':'string','pattern':r'^[A-Fa-f0-9-]{36}$','maxLength':36}
 APP_BEARER_ENVELOPE = {'type':'string','pattern':r'^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+){4}$',
                        'maxLength':8192}
 PHONE_REQUEST = {'type':'string','pattern':r'^[a-f0-9]{32}$','minLength':32,'maxLength':32}
 CONFIRM_COST = {'type':'boolean','const':True}
+
+
+def app_bearer_schema(required):
+    return {'oneOf': [
+        schema(APP_BEARER_TARGET | required, PAYER_APP_TARGET),
+        schema(PAYER_APP_TARGET | required),
+    ]}
+
+
 UI_SPEC = {'oneOf': [schema({'operation': {'type': 'string', 'const': op},
                             'arguments': args}) for op, args in (
     ('READ', schema({}, {'authorization_handle':{'type':'string','pattern':'^x-auth-[a-f0-9]{48}$'}})), ('CONFIGURE', schema({'client_id': CLIENT})),
@@ -187,11 +197,10 @@ UI_SPEC = {'oneOf': [schema({'operation': {'type': 'string', 'const': op},
                                              'check_application':{'type':'boolean','const':True}})),
     ('CAPABILITY_READ', schema({'binding_revision': APP_SELECTION, 'read': OPERATIONS_READ})),
     ('CAPABILITY_POSTS', schema(APP_BEARER_TARGET)),
-    ('APP_BEARER_STATUS', schema(APP_BEARER_TARGET, {'payer_route':APP_SELECTION})),
-    ('APP_BEARER_BEGIN', schema(APP_BEARER_TARGET, {'payer_route':APP_SELECTION})),
-    ('APP_BEARER_CANCEL', schema(APP_BEARER_TARGET | {'intent':APP_BEARER_INTENT}, {'payer_route':APP_SELECTION})),
-    ('APP_BEARER_SAVE', schema(APP_BEARER_TARGET | {'intent':APP_BEARER_INTENT,
-                                                   'envelope':APP_BEARER_ENVELOPE}, {'payer_route':APP_SELECTION})),
+    ('APP_BEARER_STATUS', app_bearer_schema({})),
+    ('APP_BEARER_BEGIN', app_bearer_schema({})),
+    ('APP_BEARER_CANCEL', app_bearer_schema({'intent':APP_BEARER_INTENT})),
+    ('APP_BEARER_SAVE', app_bearer_schema({'intent':APP_BEARER_INTENT,'envelope':APP_BEARER_ENVELOPE})),
     ('BILLING', schema({'connection_id': CID, 'expected_application': APP_SELECTION},
                        {'binding_revision': APP_SELECTION})),
     ('PHONE_APPS',schema({}, {'connection_id':CID,'switch_application':CONFIRM_COST})),
@@ -214,7 +223,7 @@ UI_SPEC = {'oneOf': [schema({'operation': {'type': 'string', 'const': op},
         schema({'payer':APP_NAME,'mode':{'type':'string','const':'AUTO'}}),
         schema({'payer':APP_NAME,'mode':{'type':'string','const':'MANUAL'},
                 'request_id':PHONE_REQUEST,'confirm':CONFIRM_COST},
-               {'target':schema(APP_BEARER_TARGET)}),
+               {'target':{'oneOf':[schema(APP_BEARER_TARGET),schema(PAYER_APP_TARGET)]}}),
     ]}),
     ('COST_SETTINGS',schema(APP_BEARER_TARGET)),
     ('COST_PROFILE_SNAPSHOT',schema(APP_BEARER_TARGET)),
@@ -404,10 +413,10 @@ class XPlatformRouter:
                                       **({'binding_revision':a['binding_revision']} if 'binding_revision' in a else {}))
             if op.startswith('PHONE_'):
                 phone=self.x.phone_bindings
-                if op=='PHONE_APPS':return phone.assigned(**a)
+                if op=='PHONE_APPS':return {'apps':[], 'state':'RELAY_NOT_ENABLED'}
                 if op=='PHONE_APP_SAVE':
                     return phone.save_route(**{k:v for k,v in a.items() if k!='confirm'})
-                if op=='PHONE_START':return phone.begin(**a)
+                if op=='PHONE_START':raise WCEError('X_PHONE_RELAY_NOT_READY')
                 if op=='PHONE_STATUS':return phone.status(a['request_id']) if a else phone.recent()
                 return phone.cancel(a['request_id'])
             if op.startswith('ACTIVITY_'):

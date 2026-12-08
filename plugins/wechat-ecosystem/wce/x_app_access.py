@@ -1,4 +1,4 @@
-"""App-only X credentials for the selected account's own developer app."""
+"""App-only X credentials scoped to the registered developer app."""
 import re
 from threading import RLock
 
@@ -44,20 +44,33 @@ class AppAccess:
                 self.pending = None
                 crypto.close()
 
-    def panel(self, operation, connection_id, binding_revision, *, intent=None, envelope=None, payer_route=None):
+    def current_app(self, payer_route):
+        selected, app = self.platform._desktop_payer_app()
+        if selected != payer_route:
+            raise WCEError('X_APP_BINDING_CHANGED')
+        return app
+
+    def panel(self, operation, connection_id=None, binding_revision=None, *, intent=None, envelope=None, payer_route=None):
         with locked(self.platform.root / 'connection.lock'), self.lock:
-            account = self.platform._connection(connection_id)
-            if self.platform._binding_revision(account) != binding_revision:
-                raise WCEError('X_APP_BINDING_CHANGED')
-            scope = self.scope(account)
-            owner = (connection_id, binding_revision)
-            if payer_route is not None and operation != 'APP_BEARER_CANCEL':
-                selected, route = self.platform._desktop_payer_app()
-                if selected != payer_route or route['client_id'] != account['client_id']:
+            owner = (connection_id, binding_revision) if connection_id is not None else (payer_route,)
+            if operation == 'APP_BEARER_CANCEL':
+                pending = self.pending
+                if pending is None or pending[0] != owner or pending[2] != intent or pending[-1] != payer_route:
+                    raise WCEError('X_APP_BEARER_CHALLENGE_MISMATCH')
+                self.close()
+                return {'state': 'CANCELLED'}
+            if connection_id is None:
+                app = self.current_app(payer_route)
+            else:
+                app = self.platform._connection(connection_id)
+                if self.platform._binding_revision(app) != binding_revision:
                     raise WCEError('X_APP_BINDING_CHANGED')
+                if payer_route is not None and self.current_app(payer_route)['client_id'] != app['client_id']:
+                    raise WCEError('X_APP_BINDING_CHANGED')
+            scope = self.scope(app)
             if operation == 'APP_BEARER_STATUS':
                 try:
-                    self.token(account)
+                    self.token(app)
                 except WCEError as exc:
                     if exc.code != 'X_APP_BEARER_REQUIRED':
                         raise
@@ -77,9 +90,6 @@ class AppAccess:
             pending = self.pending
             if pending is None or pending[:3] != (owner, scope, intent) or pending[-1] != payer_route:
                 raise WCEError('X_APP_BEARER_CHALLENGE_MISMATCH')
-            if operation == 'APP_BEARER_CANCEL':
-                self.close()
-                return {'state': 'CANCELLED'}
             _, _, _, expires, crypto, purpose, _ = pending
             try:
                 if self.platform.clock() >= expires:

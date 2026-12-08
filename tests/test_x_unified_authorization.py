@@ -263,7 +263,7 @@ class UnifiedXAuthorization(TestCase):
         self.x.app_access.crypto_factory=Crypto
         first=self.register()
         second=self.register('fixture-client-b','Payer B',False)
-        target=self.a|{'payer_route':first}
+        target={'payer_route':first}
         self.assertEqual(self.ui('APP_BEARER_STATUS',**target)['state'],'NOT_CONFIGURED')
         challenge=self.ui('APP_BEARER_BEGIN',**target)
         save=target|{'intent':challenge['challenge']['intent'],'envelope':'a.b.c.d.e'}
@@ -278,20 +278,22 @@ class UnifiedXAuthorization(TestCase):
         self.assertEqual(len(app_keychain.values),1)
         self.assertEqual(self.case.opener.calls,[])
 
-    def test_relay_available_uses_current_app_and_cancels_or_binds_one_original(self):
+    def test_existing_phone_request_can_be_cancelled_or_completed_without_restarting(self):
         relay,qr=self.phone()
         target=self.b
         route=self.register()
-        start=self.start(target=target)
+        self.x.phone_bindings.begin(route,'a'*32,True,**target,switch_application=True,current_app_only=True)
+        start=self.start(target=target,resume=True)
         self.assertEqual(start['transport'],'phone')
         scan=self.wait('a',target,'AWAITING_AUTHORIZATION')
         self.assertTrue(scan['qr_image'].startswith('data:image/png;base64,'))
         self.assertEqual(qr,['/i/oauth2/authorize'])
         self.error('X_AUTHORIZATION_SESSION_MISMATCH',**self.args(target=self.a,resume=True))
+        self.error('X_PHONE_AUTHORIZATION_IN_PROGRESS',**self.args('c'))
         self.assertEqual(self.ui('USER_AUTHORIZE_CANCEL',request_id='a'*32)['state'],'CANCELLED')
         self.assertEqual(self.wait('a',target,'CANCELLED')['state'],'CANCELLED')
         self.assertEqual(self.case.opener.calls,[])
-        self.start('b',target)
+        self.x.phone_bindings.begin(route,'b'*32,True,**target,switch_application=True,current_app_only=True)
         self.wait('b',target,'AWAITING_AUTHORIZATION')
         self.refresh_token({'id':'456','name':'Fixture B','username':'fixture_b'})
         relay.approve.set()
@@ -305,9 +307,9 @@ class UnifiedXAuthorization(TestCase):
 
     def test_relay_wrong_identity_and_missing_unique_app(self):
         relay,_=self.phone()
-        self.register()
+        route=self.register()
         before=(self.x.root/'connection.json').read_bytes()
-        self.start(target=self.a)
+        self.x.phone_bindings.begin(route,'a'*32,True,**self.a,current_app_only=True)
         self.wait('a',self.a,'AWAITING_AUTHORIZATION')
         self.refresh_token({'id':'456','name':'Fixture B','username':'fixture_b'})
         relay.approve.set()
@@ -325,39 +327,26 @@ class UnifiedXAuthorization(TestCase):
                                             poll_seconds=.015)
         return relay
 
-    def test_pilot_uses_one_verified_official_start_and_does_not_enable_legacy_phone(self):
+    def test_ready_pilot_add_and_rebind_use_desktop_and_do_not_start_phone(self):
         relay=self.pilot()
         self.assertEqual(self.ui('PHONE_APPS')['state'],'RELAY_NOT_ENABLED')
         self.assertEqual(relay.calls,[])
-        first=self.start(target=self.a)
-        self.assertEqual((first['transport'],first['state']),('phone','AWAITING_AUTHORIZATION'))
-        self.assertIn('qr_image',first)
-        self.assertEqual(self.start(target=self.a,resume=True),first)
-        self.assertEqual(relay.calls.count('start'),1)
-        self.assertNotIn('claim',relay.calls)
-        self.assertEqual(self.ui('USER_AUTHORIZE_CANCEL',request_id='a'*32)['state'],'CANCELLED')
-        self.assertIsNone(self.x.flow)
+        for key,target in (('a',None),('b',self.a)):
+            desktop=self.start(key,target)
+            self.assertEqual((desktop['transport'],desktop['state']),('desktop','AWAITING_AUTHORIZATION'))
+            self.assertEqual(parse_qs(urlsplit(desktop['authorization_url']).query)['client_id'],['fixture-client-a'])
+            self.assertEqual(self.start(key,target,resume=True),desktop)
+            self.assertNotIn('qr_image',desktop)
+            self.assertFalse(self.x.phone_bindings.path(key*32).exists())
+            self.assertEqual(self.ui('USER_AUTHORIZE_CANCEL',request_id=key*32)['state'],'CANCELLED')
+        self.assertEqual(relay.calls,[])
         self.assertEqual(self.case.opener.calls,[])
 
-    def test_pilot_relay_rejection_falls_back_same_app_with_no_phone_receipt(self):
-        relay=self.pilot()
-        def unavailable(*args,**kwargs):
-            raise WCEError('X_PHONE_RELAY_NOT_READY')
-        relay.call=unavailable
-        desktop=self.start(target=self.a)
-        self.assertEqual(desktop['transport'],'desktop')
-        self.assertEqual(parse_qs(urlsplit(desktop['authorization_url']).query)['client_id'],['fixture-client-a'])
-        self.assertEqual(self.start(target=self.a,resume=True),desktop)
-        self.assertFalse(self.x.phone_bindings.path('a'*32).exists())
-        self.assertEqual(self.case.opener.calls,[])
-
-    def test_pilot_qr_failure_cancels_unshown_relay_and_falls_back(self):
-        def cannot_render(_):
-            raise WCEError('X_PHONE_QR_UNAVAILABLE')
-        relay=self.pilot(qr=cannot_render)
-        first=self.start(target=self.a)
-        self.assertEqual(first['transport'],'desktop')
-        self.assertEqual(relay.calls,['start','cancel'])
+    def test_legacy_phone_cannot_start_even_with_relay_ready(self):
+        relay,_=self.phone()
+        route=self.register()
+        self.error('X_PHONE_RELAY_NOT_READY','PHONE_START',route_id=route,**self.args())
+        self.assertEqual(relay.calls,[])
         self.assertFalse(self.x.phone_bindings.path('a'*32).exists())
 
     def test_other_explicit_app_never_calls_official_pilot(self):
