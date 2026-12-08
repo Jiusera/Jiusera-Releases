@@ -307,6 +307,7 @@ def payer_refresh_settings(platform,payer,*,enabled=None,interval_minutes=None,c
 
 
 def payer_balance_refresh(platform,payer,mode,request_id=None,target=None):
+    from .x_payer_removal import revision
     path=_refresh_path(platform,payer)
     with locked(path.with_suffix('.lock')):
         routes=platform.phone_bindings.routes()
@@ -317,6 +318,9 @@ def payer_balance_refresh(platform,payer,mode,request_id=None,target=None):
             with locked(platform.root/'connection.lock'):
                 app=platform.app_access.current_app(payer_route)
                 require(app['payer']==payer,'X_PAYER_SELECTION_CHANGED')
+                if 'removal_revision' in target:
+                    require(platform.phone_bindings.app_explicitly_selected(payer_route) and
+                            revision(platform,payer_route)==target['removal_revision'],'X_PAYER_SELECTION_CHANGED')
         sample=_payer_balance(platform,routes,payer)
         state=_refresh_view(platform,payer,sample)
         now=platform.clock()
@@ -365,6 +369,7 @@ def payer_balance_refresh(platform,payer,mode,request_id=None,target=None):
 
 def payer_balance_snapshot(platform, period=None):
     """Project only the selected payer's local balance and original ledger."""
+    from . import x_payer_removal
     routes=platform.phone_bindings.routes()
     payer=platform.phone_bindings.current_payer(routes)
     history={'source':'UNAVAILABLE','as_of':datetime.fromtimestamp(platform.clock(),timezone.utc).date().isoformat()}
@@ -374,8 +379,15 @@ def payer_balance_snapshot(platform, period=None):
     newest=_payer_balance(platform,routes,payer)
     refresh=_refresh_view(platform,payer,newest)
     if period is None:
+        targets=[key for key,row in routes.items() if row['payer']==payer]
+        manual_target=None
+        if len(targets)==1 and platform.phone_bindings.app_explicitly_selected(targets[0]):
+            key=targets[0]
+            removal=x_payer_removal.record(platform,key)
+            if not removal or removal['state']=='REMOVED':
+                manual_target={'payer_route':key,'removal_revision':removal['request_id'] if removal else x_payer_removal.NO_REMOVAL}
         return {'currency':'USD','state':'CURRENT','payer':payer,'balance':newest,
-                'official_today':None,'official_total':None,'refresh':refresh,'history':history}
+                'official_today':None,'official_total':None,'refresh':refresh,'history':history,'manual_target':manual_target}
     ledger=billing_directory(platform,period,payer=payer,include_app_balances=False)
     confirmed=[row['estimate_usd'] for group in ledger['groups'] for row in group['accounts'] if row['posts']]
     return {'currency':'USD','state':'CURRENT','payer':payer,'balance':newest,
@@ -386,6 +398,7 @@ def payer_balance_snapshot(platform, period=None):
 
 def billing_directory(platform,period,*,payer=None,include_app_balances=True):
     from .x_platform import fingerprint
+    from . import x_payer_removal
     state=platform._load()
     now=datetime.fromtimestamp(platform.clock(),timezone.utc)
     month=now.month if period=='CURRENT' else (now.month-2)%12+1
@@ -393,6 +406,7 @@ def billing_directory(platform,period,*,payer=None,include_app_balances=True):
     groups={}
     ownership={}
     registered=platform.phone_bindings.routes()
+    removals=x_payer_removal.records(platform) if include_app_balances else {}
     current=platform.phone_bindings.current_payer(registered)
     current_routes=[key for key,row in registered.items() if row['payer']==current]
     explicit_route=(current_routes[0] if len(current_routes)==1 and
@@ -403,7 +417,8 @@ def billing_directory(platform,period,*,payer=None,include_app_balances=True):
         configured=registered.get(key)
         if payer is not None and (configured or {}).get('payer')!=payer:
             return
-        group=groups.setdefault(key,{'route_id':key,'name':configured['name'] if configured else active.get('application_name') or '既有共享 App',
+        old=(removals.get(key) or {}).get('app')
+        group=groups.setdefault(key,{'route_id':key,'name':(configured or old or {}).get('name') or active.get('application_name') or '既有共享 App',
                                     'payer':configured['payer'] if configured else None,
                                     'purpose':configured['purpose'] if configured else None,'accounts':[]})
         row={'connection_id':connection_id,'binding_revision':platform._binding_revision(active),
@@ -423,7 +438,21 @@ def billing_directory(platform,period,*,payer=None,include_app_balances=True):
         if include_app_balances:
             group['balance']=_balance_sample(platform,configured)
             if current_routes==[key]:
-                group['balance_target']={'payer_route':key}
+                removal=removals.get(key)
+                if not removal or removal['state']=='REMOVED':
+                    group['balance_target']={'payer_route':key}
+                    group['removal_revision']=removal['request_id'] if removal else x_payer_removal.NO_REMOVAL
+                    if explicit_route==key:
+                        group['balance_target']['removal_revision']=group['removal_revision']
+    pending=[]
+    for key,removal in removals.items():
+        app=removal['app']
+        if removal['state']!='REMOVED':
+            pending.append({'state':'REMOVAL_PENDING','payer':app['payer'],'payer_route':key,
+                            'request_id':removal['request_id'],'removal_revision':removal['revision']})
+        if payer is None and key not in registered:
+            group=groups.setdefault(key,{'route_id':key,'name':app['name'],'payer':None,'accounts':[]})
+            group.update(historical_payer=app['payer'],purpose=app['purpose'],balance=_balance_sample(platform,app))
     if ownership:
         from .own_account_metadata import read_metadata
         for path in platform.root.iterdir():
@@ -450,5 +479,6 @@ def billing_directory(platform,period,*,payer=None,include_app_balances=True):
     return {'period_utc':f'{year:04d}-{month:02d}','observed_at':platform.clock(),
             'official_balance':None,'official_total':None,'current_payer':current,
             'explicit_current_route':explicit_route,
+            'pending_removals':pending,
             'registered_payers':list(dict.fromkeys(row['payer'] for row in registered.values())),
             'groups':list(groups.values())}

@@ -131,3 +131,9 @@ class XKeychain(NativeKeychain):
             if attributes:
                 self.cf.CFRelease(attributes)
             self.cf.CFRelease(pointer)
+
+    def delete(self, scope):
+        with self.query(scope,deleting=True) as query:
+            status = self.sec.SecItemDelete(query)
+            if status not in (0,-25300):
+                raise WCEError('X_KEYCHAIN_DELETE_UNCONFIRMED')

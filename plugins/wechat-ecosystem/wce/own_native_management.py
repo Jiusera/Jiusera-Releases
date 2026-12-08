@@ -1552,14 +1552,6 @@ SCRIPT = r'''
    ()=>refresh({afterWrite:true}),reset=>xOverviewCredits.reload(reset),{
     authorizationVisible:()=>ready&&!closed&&isXWorkspace(),
     openBilling:()=>openView(xPlatform,{user:true,focus:true,page:'billing'}),
-    openBalanceCredential:(target,container,stillCurrent)=>{
-      if(!stillCurrent()||!isXWorkspace()||xPage!=='billing')return;
-      if(!globalThis.isSecureContext||!crypto.subtle)throw Error('X_APP_BEARER_SECURE_CONTEXT_REQUIRED');
-      container.append($('xAppBearer'));
-      showXBearer(target);
-      $('xAppBearerInput').focus({preventScroll:true});
-    },
-    closeBalanceCredential:()=>resetXBearer(),
     backToOverview:async()=>{
       await openView(xPlatform,{user:true,focus:true});
       if(isXWorkspace()&&xPage==='overview')xOverviewCredits.focusSettings();
@@ -1607,7 +1599,7 @@ SCRIPT = r'''
   }});
  document.querySelectorAll('[data-workspace-project]').forEach(button=>button.addEventListener('click',()=>$('contextSettingsTab').click()));
  let xToolsOrigin=null;
- const xOverviewCredits=OAXOverviewCredits({openBilling:xPayer.billing,bindDeveloper:xPayer.bindDeveloper,
+ const xOverviewCredits=OAXOverviewCredits({openBilling:xPayer.billing,openCredential:xPayer.billingCredential,bindDeveloper:xPayer.bindDeveloper,
    read:async()=>content(await tool('x.ui.action',{operation:'PAYER_BALANCE_SNAPSHOT',arguments:{}})),
    refreshBalance:async(payer,args)=>{
      const reply=await tool('x.ui.action',{operation:'PAYER_BALANCE_REFRESH',arguments:{payer,...args}});
@@ -1926,55 +1918,9 @@ SCRIPT = r'''
  $('xHomeDraft').onclick=()=>openXWorkspacePage('drafts');
 
  $('xWorkspaceBilling').onclick=event=>{if(event.isTrusted)void xPayer.billing();};
- const xBearerForm=$('xAppBearer'),xBearerInput=$('xAppBearerInput'),xBearerSave=$('xAppBearerSave');
- const xBearerNote=message=>OAUI.set($('xAppBearerState'),message);
- let xBearerTarget=null,xBearerRun=0,xBearerBusy=false;
- function resetXBearer(){
-   xBearerRun++;xBearerTarget=null;xBearerBusy=false;
-   xBearerInput.value='';xBearerForm.hidden=true;xBearerSave.disabled=true;xBearerNote('');
- }
- function xBearerState(result){
-   xBearerNote(result.state==='CONFIGURED_UNVERIFIED'?
-     '已保存在本机。X 尚未验证这枚 Token，请使用本应用的 Token。':'尚未保存应用级 Token。');
- }
- function showXBearer(target){
-   resetXBearer();xBearerTarget=target;xBearerForm.hidden=false;xBearerSave.disabled=false;
-   xBearerNote('正在读取本机配置…');
-   const run=xBearerRun;
-   void xPanelRead('APP_BEARER_STATUS',target).then(result=>{
-     if(run===xBearerRun&&!xBearerBusy)xBearerState(result);
-   }).catch(()=>{if(run===xBearerRun&&!xBearerBusy)xBearerNote('无法读取本机钥匙串，请检查该应用的访问权限。');});
- }
- xBearerForm.addEventListener('submit',async event=>{
-   event.preventDefault();
-   if(!event.isTrusted||!xBearerTarget||xBearerBusy)return;
-   let value=xBearerInput.value.trim();
-   xBearerInput.value='';
-   if(!/^[A-Za-z0-9._~+%/=-]{1,4096}$/.test(value)){xBearerNote('请复制 X Developer Console 提供的 Bearer Token。');return;}
-   const target=xBearerTarget,run=++xBearerRun;
-   let intent='';
-   xBearerBusy=true;xBearerSave.disabled=true;xBearerNote('正在通过本机加密保存…');
-   try{
-     const {challenge,purpose}=await xPanelRead('APP_BEARER_BEGIN',target);
-     intent=challenge.intent;
-     if(run!==xBearerRun)return;
-     const envelope=await OASealCredential(challenge,purpose,value);
-     value='';
-     if(run!==xBearerRun)return;
-     const result=await xPanelRead('APP_BEARER_SAVE',{...target,intent,envelope});
-     if(run===xBearerRun)xBearerState(result);
-   }catch(error){
-     if(run===xBearerRun)xBearerNote(error.message==='X_APP_BINDING_CHANGED'?
-       '当前 App 已变化，请返回开发者账单。':'无法确认保存结果，请重新打开设置检查本机状态。');
-   }finally{
-     value='';
-     if(intent)void xPanelRead('APP_BEARER_CANCEL',{...target,intent}).catch(()=>{});
-     if(run===xBearerRun){xBearerBusy=false;xBearerSave.disabled=false;}
-   }
- });
  function closeXTools(){
    xBindingOpen=false;document.body.classList.remove('oa-x-binding-open');
-   resetXBearer();$('xBilling').hidden=true;
+   $('xBilling').hidden=true;
    xManagement.closeAuthorization();xOperations.reset();xCollections.reset();xToolsOrigin=null;document.body.classList.remove('oa-x-tools','oa-x-billing-view');
  }
  $('xProductionEdit').addEventListener('click',()=>openXWorkspacePage('settings'));

@@ -406,6 +406,7 @@ class XPlatform:
         return self.begin(cid, **saved['draft'])
 
     def _desktop_payer_app(self, *, explicit=False):
+        from .x_payer_removal import require_available
         phone = self.phone_bindings
         routes = phone.routes()
         require(routes, 'X_DESKTOP_APP_REQUIRED')
@@ -414,6 +415,7 @@ class XPlatform:
         assigned = [(key, row) for key, row in routes.items() if row['payer'] == payer]
         require(len(assigned) == 1, 'X_DESKTOP_APP_AMBIGUOUS')
         route_id, route = assigned[0]
+        require_available(self,route_id)
         require(route['client_id'] != CLIENT_ID, 'X_OWN_CLIENT_ID_REQUIRED')
         if explicit:
             require(phone.app_explicitly_selected(route_id), 'X_PAYER_SELECTION_REQUIRED')

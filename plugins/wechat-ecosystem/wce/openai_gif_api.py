@@ -1,12 +1,15 @@
 """One synchronous Images API request. The local job owns its lifetime."""
 from base64 import b64decode
 from binascii import Error as Base64Error
-from http.client import HTTPException
+from gzip import GzipFile
+from http.client import HTTPException, IncompleteRead
+from io import BytesIO
 import json
 import re
 from secrets import token_hex
 from urllib.error import HTTPError
 from urllib.request import ProxyHandler, Request, build_opener
+from zlib import error as CompressionError
 
 from .contracts import WCEError
 from .video_seedance import MAX_RESULT, NoRedirect
@@ -24,7 +27,9 @@ REJECTIONS = {
 }
 TRANSPORT_PHASES = frozenset({'BEFORE_RESPONSE_HEADERS', 'READ_RESPONSE_BODY'})
 DIAGNOSTIC_PHASES = TRANSPORT_PHASES | {
-    'CHECK_RESPONSE_SIZE', 'CHECK_RESPONSE_JSON', 'CHECK_RESPONSE_DATA',
+    'CHECK_RESPONSE_SIZE', 'CHECK_RESPONSE_LENGTH', 'CHECK_RESPONSE_EMPTY',
+    'CHECK_RESPONSE_CONTENT_TYPE', 'CHECK_RESPONSE_ENCODING', 'CHECK_RESPONSE_GZIP',
+    'CHECK_RESPONSE_JSON', 'CHECK_RESPONSE_DATA',
     'CHECK_RESPONSE_BASE64_FIELD', 'CHECK_RESPONSE_BASE64_ENCODING', 'CHECK_RESPONSE_RESULT_SIZE',
 }
 DIAGNOSTICS = frozenset(REJECTIONS.values()) | {'GIF_RESPONSE_INVALID', 'GIF_TRANSPORT_UNKNOWN',
@@ -79,6 +84,41 @@ def rejection_code(error):
     return code
 
 
+def response_json(response, status):
+    try:
+        raw = response.read(MAX_RESPONSE + 1)
+    except IncompleteRead:
+        raise EditFailure('GIF_TRANSPORT_UNKNOWN', status, phase='CHECK_RESPONSE_LENGTH') from None
+    except (OSError, HTTPException, EOFError):
+        raise EditFailure('GIF_TRANSPORT_UNKNOWN', status, phase='READ_RESPONSE_BODY') from None
+    if len(raw) > MAX_RESPONSE:
+        raise EditFailure('GIF_RESPONSE_INVALID', status, phase='CHECK_RESPONSE_SIZE')
+    if not response.headers.get('Transfer-Encoding'):
+        length = response.headers.get('Content-Length', '').strip()
+        if re.fullmatch(r'[0-9]{1,20}', length) and len(raw) != int(length):
+            raise EditFailure('GIF_TRANSPORT_UNKNOWN', status, phase='CHECK_RESPONSE_LENGTH')
+    encoding = response.headers.get('Content-Encoding', '').strip().lower()
+    if encoding == 'gzip':
+        try:
+            with GzipFile(fileobj=BytesIO(raw)) as compressed:
+                raw = compressed.read(MAX_RESPONSE + 1)
+        except (OSError, EOFError, CompressionError):
+            raise EditFailure('GIF_RESPONSE_INVALID', status, phase='CHECK_RESPONSE_GZIP') from None
+        if len(raw) > MAX_RESPONSE:
+            raise EditFailure('GIF_RESPONSE_INVALID', status, phase='CHECK_RESPONSE_SIZE')
+    elif encoding not in ('', 'identity'):
+        raise EditFailure('GIF_RESPONSE_INVALID', status, phase='CHECK_RESPONSE_ENCODING')
+    if not raw or raw.isspace():
+        raise EditFailure('GIF_RESPONSE_INVALID', status, phase='CHECK_RESPONSE_EMPTY')
+    try:
+        return json.loads(raw)
+    except (ValueError, RecursionError):
+        content_type = response.headers.get('Content-Type', '').partition(';')[0].strip().lower()
+        phase = ('CHECK_RESPONSE_CONTENT_TYPE' if content_type in ('text/html', 'application/xhtml+xml',
+                                                                  'text/event-stream') else 'CHECK_RESPONSE_JSON')
+        raise EditFailure('GIF_RESPONSE_INVALID', status, phase=phase) from None
+
+
 class OpenAIImages:
     def __init__(self, opener=None):
         # Use the configured HTTPS CONNECT route for the fixed origin. The
@@ -101,16 +141,7 @@ class OpenAIImages:
         with response:
             reflect_request_id(response.headers, notice)
             status = getattr(response, 'status', None)
-            try:
-                raw = response.read(MAX_RESPONSE + 1)
-            except (OSError, HTTPException, EOFError):
-                raise EditFailure('GIF_TRANSPORT_UNKNOWN', phase='READ_RESPONSE_BODY') from None
-        if len(raw) > MAX_RESPONSE:
-            raise EditFailure('GIF_RESPONSE_INVALID', status, phase='CHECK_RESPONSE_SIZE')
-        try:
-            decoded = json.loads(raw)
-        except (ValueError, RecursionError):
-            raise EditFailure('GIF_RESPONSE_INVALID', status, phase='CHECK_RESPONSE_JSON') from None
+            decoded = response_json(response, status)
         data = decoded.get('data') if type(decoded) is dict else None
         if type(data) is not list or len(data) != 1 or type(data[0]) is not dict:
             raise EditFailure('GIF_RESPONSE_INVALID', status, phase='CHECK_RESPONSE_DATA')

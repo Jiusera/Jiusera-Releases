@@ -29,7 +29,9 @@ class AppAccess:
         return fingerprint(['x-application-bearer', account['client_id']])
 
     def token(self, account):
+        from .x_payer_removal import require_available
         scope = self.scope(account)
+        require_available(self.platform,fingerprint(['x-phone-app',account['client_id']]))
         store = self.keychain_factory()
         with store.without_user_interaction():
             value = store.load(scope)
@@ -37,10 +39,19 @@ class AppAccess:
             raise WCEError('X_APP_BEARER_REQUIRED')
         return value
 
+    def remove(self, app):
+        scope = self.scope(app)
+        with self.lock:
+            store = self.keychain_factory()
+            with store.without_user_interaction():
+                store.delete(scope)
+            if self.pending is not None and self.pending[1] == scope:
+                self.close()
+
     def close(self):
         with self.lock:
             if self.pending is not None:
-                _, _, _, _, crypto, _, _ = self.pending
+                _, _, _, _, crypto, _, _, _ = self.pending
                 self.pending = None
                 crypto.close()
 
@@ -51,6 +62,7 @@ class AppAccess:
         return app
 
     def panel(self, operation, connection_id=None, binding_revision=None, *, intent=None, envelope=None, payer_route=None):
+        from .x_payer_removal import require_available, revision
         with locked(self.platform.root / 'connection.lock'), self.lock:
             owner = (connection_id, binding_revision) if connection_id is not None else (payer_route,)
             if operation == 'APP_BEARER_CANCEL':
@@ -68,6 +80,9 @@ class AppAccess:
                 if payer_route is not None and self.current_app(payer_route)['client_id'] != app['client_id']:
                     raise WCEError('X_APP_BINDING_CHANGED')
             scope = self.scope(app)
+            route = fingerprint(['x-phone-app',app['client_id']])
+            require_available(self.platform,route)
+            generation = revision(self.platform,route)
             if operation == 'APP_BEARER_STATUS':
                 try:
                     self.token(app)
@@ -85,13 +100,15 @@ class AppAccess:
                 except Exception:
                     crypto.close()
                     raise
-                self.pending = (owner, scope, challenge['intent'], self.platform.clock() + 90, crypto, purpose, payer_route)
+                self.pending = (owner, scope, challenge['intent'], self.platform.clock() + 90, crypto, purpose, generation, payer_route)
                 return {'state': 'READY', 'purpose': purpose, 'challenge': challenge}
             pending = self.pending
             if pending is None or pending[:3] != (owner, scope, intent) or pending[-1] != payer_route:
                 raise WCEError('X_APP_BEARER_CHALLENGE_MISMATCH')
-            _, _, _, expires, crypto, purpose, _ = pending
+            _, _, _, expires, crypto, purpose, original_generation, _ = pending
             try:
+                if original_generation != generation:
+                    raise WCEError('X_APP_BINDING_CHANGED')
                 if self.platform.clock() >= expires:
                     raise WCEError('X_APP_BEARER_CHALLENGE_EXPIRED')
                 actual_purpose, secret = crypto.decrypt({'intent': intent}, envelope)

@@ -1,6 +1,8 @@
 """Isolated normal MCP coverage of original OpenAI Images GIF receipts."""
 from base64 import b64encode
+from gzip import compress as gzip_compress
 from hashlib import sha256
+from http.client import IncompleteRead
 from io import BytesIO
 import json
 from pathlib import Path
@@ -40,12 +42,22 @@ def png():
 
 class Response(BytesIO):
     status = 200
-    headers = {'x-request-id': REQUEST_ID}
+
+    def __init__(self, raw, headers=None):
+        super().__init__(raw if type(raw) is bytes else b'')
+        self.raw = raw
+        self.headers = {'x-request-id': REQUEST_ID} | (headers or {})
+
+    def read(self, size=-1):
+        if isinstance(self.raw, Exception):
+            raise self.raw
+        return super().read(size)
 
 
 class OneImageRequest:
-    def __init__(self, raw):
+    def __init__(self, raw, headers=None):
         self.raw = raw
+        self.headers = headers
         self.allow_reply = Event()
         self.sent = Event()
         self.calls = []
@@ -62,7 +74,7 @@ class OneImageRequest:
             raise TimeoutError('fixture did not unblock')
         if isinstance(self.raw, HTTPError):
             raise self.raw
-        return Response(self.raw)
+        return Response(self.raw, self.headers)
 
 
 class GifRecoveryTests(TestCase):
@@ -178,3 +190,69 @@ class GifRecoveryTests(TestCase):
         self.assertNotIn('provider_request_id', claimed)
         self.assertEqual(self.call(SUBMIT, **self.inputs), claimed)
         self.assertEqual(transport.calls, [('POST', ENDPOINT)])
+
+    def test_same_http_200_gzip_response_saves_original_gif_without_a_second_post(self):
+        readable = json.dumps({'data':[{'b64_json':b64encode(FIXTURE).decode()}]}).encode()
+        zipped = gzip_compress(readable)
+        transport = OneImageRequest(zipped, {'Content-Type':'application/json', 'Content-Encoding':'gzip',
+                                             'Content-Length':str(len(zipped))})
+        self.open_server(transport)
+        self.start(transport)
+        result = self.wait_status('ASSET_READY')
+        self.assertEqual(result['provider_request_id'],REQUEST_ID)
+        self.assertEqual(result['asset']['sha256'],sha256(FIXTURE).hexdigest())
+        self.assertEqual(Path(result['path']).read_bytes(),FIXTURE)
+        self.open_server(transport)
+        self.assertEqual(self.call(STATUS),result)
+        self.assertEqual(self.call(SUBMIT,**self.inputs),result)
+        self.assertEqual(transport.calls,[('POST',ENDPOINT)])
+
+    def test_incomplete_and_unsupported_http_200_responses_keep_distinct_original_receipts(self):
+        valid = json.dumps({'data':[{'b64_json':b64encode(FIXTURE).decode()}]}).encode()
+        cases = (
+            (valid, {'Content-Length':str(len(valid)+17)}, 'GIF_TRANSPORT_UNKNOWN','CHECK_RESPONSE_LENGTH'),
+            (IncompleteRead(b'fixture-secret',32), {'Transfer-Encoding':'chunked'}, 'GIF_TRANSPORT_UNKNOWN','CHECK_RESPONSE_LENGTH'),
+            (TimeoutError('fixture-secret'), {}, 'GIF_TRANSPORT_UNKNOWN','READ_RESPONSE_BODY'),
+            (b'   ', {}, 'GIF_RESPONSE_INVALID','CHECK_RESPONSE_EMPTY'),
+            (b'<html>fixture-secret</html>', {'Content-Type':'text/html; charset=utf-8'},
+             'GIF_RESPONSE_INVALID','CHECK_RESPONSE_CONTENT_TYPE'),
+            (b'data: '+valid, {'Content-Type':'text/event-stream'}, 'GIF_RESPONSE_INVALID','CHECK_RESPONSE_CONTENT_TYPE'),
+            (gzip_compress(valid)[:-5], {'Content-Encoding':'gzip'}, 'GIF_RESPONSE_INVALID','CHECK_RESPONSE_GZIP'),
+            (valid, {'Content-Encoding':'br'}, 'GIF_RESPONSE_INVALID','CHECK_RESPONSE_ENCODING'),
+            (b'{"data":', {'Content-Type':'application/json'}, 'GIF_RESPONSE_INVALID','CHECK_RESPONSE_JSON'),
+        )
+        originals = {}
+        for index,(raw,headers,code,phase) in enumerate(cases):
+            with self.subTest(phase=phase,index=index):
+                self.intent['generation_attempt_id']=f'gif-original-{index}'
+                transport=OneImageRequest(raw,headers)
+                self.open_server(transport)
+                self.start(transport)
+                current=self.wait_status('SUBMIT_UNKNOWN')
+                self.assertEqual(current['diagnostic'],{'code':code,'http_status':200,'operation_phase':phase})
+                self.assertEqual(current['recovery'],{'action':'KEEP_ORIGINAL_CONTACT_SUPPORT','billing':'UNKNOWN'})
+                self.assertNotIn('asset',current)
+                self.assertNotIn('fixture-secret',json.dumps(current))
+                self.open_server(transport)
+                self.assertEqual(self.call(SUBMIT,**self.inputs),current)
+                self.assertEqual(transport.calls,[('POST',ENDPOINT)])
+                path,artifact,_=self.jobs.paths(self.intent['generation_attempt_id'])
+                self.assertFalse(artifact.exists())
+                originals[path]=path.read_bytes()
+        self.assertTrue(all(path.read_bytes()==before for path,before in originals.items()))
+        logs=''.join(entry.read_text() for entry in (self.root/'diagnostics').rglob('*.jsonl'))
+        self.assertIn('CHECK_RESPONSE_LENGTH',logs)
+        self.assertIn('CHECK_RESPONSE_CONTENT_TYPE',logs)
+        self.assertNotIn('fixture-secret',logs)
+        self.assertNotIn(REQUEST_ID,logs)
+
+    def test_gzip_response_size_guard_stops_expanded_data_before_json_parsing(self):
+        zipped=gzip_compress(b'{"data":['+b' '*2000+b']}')
+        transport=OneImageRequest(zipped,{'Content-Encoding':'gzip'})
+        self.open_server(transport)
+        with patch('wce.openai_gif_api.MAX_RESPONSE',256):
+            self.start(transport)
+            current=self.wait_status('SUBMIT_UNKNOWN')
+        self.assertEqual(current['diagnostic'],{'code':'GIF_RESPONSE_INVALID','http_status':200,
+                                               'operation_phase':'CHECK_RESPONSE_SIZE'})
+        self.assertEqual(transport.calls,[('POST',ENDPOINT)])

@@ -279,14 +279,6 @@ body[data-color-scheme=dark] #xPayerTrend{--trend-spend:#61d3be;--trend-recharge
 <h2>X 平台能力</h2><ul class="oa-x-features"><li><strong>账号与帖子</strong><span>授权、资料、原文上下文</span></li><li><strong>主动发现</strong><span>人物、主题、交友、指定回复</span></li><li><strong>文字、图片、GIF 与视频</strong><span>官方上传、异步处理、发帖与独立读回；实际格式和权益由 X 核验</span></li><li><strong>按原帖回复</strong><span>官方条件允许时执行、关系读回</span></li></ul>
 <p>以上为已实现接口；实际可用性以本号授权、宿主工具和 X 返回为准。</p><p>“项目与 Skills”可设置主题、创作方法与回复风格；保存不自动开启互动。X 官方不允许自动点赞；AI 自动回复须事先获得 X 书面批准。</p></section>
 <section id="xSettings" class="panel" data-platform-id="x" hidden>
-<form id="xAppBearer" class="oa-x-binding-step" autocomplete="off" hidden>
-<h4>应用级凭据</h4>
-<p class="help">请使用当前开发者 App 的 Bearer Token。凭据保存到本机钥匙串。</p>
-<label for="xAppBearerInput">Bearer Token</label>
-<input id="xAppBearerInput" type="password" autocomplete="new-password" spellcheck="false" maxlength="4096" required>
-<div class="actions"><button id="xAppBearerSave" type="submit">保存到本机钥匙串</button></div>
-<p id="xAppBearerState" class="help" role="status"></p>
-</form>
 <button id="xPayerRebind" type="button" title="完成授权后可能产生一次身份读取费用">重新绑定</button>
 <section id="xPublicationSpending" class="oa-x-publication-spending" hidden aria-label="X 发帖费用">
 <label><input id="xPublicationSpendingToggle" type="checkbox" role="switch" aria-describedby="xPublicationSpendingHint">允许发帖产生费用</label>
@@ -695,12 +687,12 @@ window.OAXManagement = {
 SCRIPT += PUBLISH_SCRIPT
 
 SCRIPT += r'''
-function OAXOverviewCredits({scope,read,refreshBalance,openBilling,bindDeveloper}){
+function OAXOverviewCredits({scope,read,refreshBalance,openBilling,openCredential,bindDeveloper}){
  const dock=document.querySelector('.wb-dock');
  const workspace=document.querySelector('.oa-content');
  const overview=document.getElementById('xOverview'),rail=document.getElementById('platformAccountRail');
  let panel,identity,bindButton,amounts,refreshButton,refreshStatus,settingsButton,snapshot=null,revision=null,request=0,timer=0,disposed=false;
- let confirmedUnbound=false,returnFocus=null;
+ let confirmedUnbound=false,returnFocus=null,missingCredentials=null;
  const refreshing=new Set();
  function alignTrend(){
    if(!panel?.isConnected)return;
@@ -739,14 +731,19 @@ function OAXOverviewCredits({scope,read,refreshBalance,openBilling,bindDeveloper
    refreshButton.setAttribute('aria-disabled',String(busy));
  }
  async function runManualRefresh(){
-   const payer=snapshot?.payer,marker=request;
+   const payer=snapshot?.payer,target=snapshot?.manual_target,marker=request;
    if(!payer||!scope().overview||refreshing.has(payer))return;
+   missingCredentials=null;
+   if(!target){
+     OAUI.set(refreshStatus,'请在开发者账户设置中确认唯一的当前 App。');
+     return;
+   }
    const current=()=>!disposed&&scope().overview&&request===marker&&snapshot?.payer===payer;
    clearTimeout(timer);refreshing.add(payer);paintRefresh();
    OAUI.set(refreshStatus,'正在刷新余额…');
    try{
      const request_id=crypto.randomUUID().replaceAll('-','');
-     const reply=await refreshBalance(payer,{mode:'MANUAL',request_id,confirm:true});
+     const reply=await refreshBalance(payer,{mode:'MANUAL',target,request_id,confirm:true});
      if(!current())return;
      if(reply.state==='OBSERVED'){
        const updated=await read();
@@ -757,8 +754,13 @@ function OAXOverviewCredits({scope,read,refreshBalance,openBilling,bindDeveloper
      }
      if(snapshot.refresh&&Number.isFinite(reply.next_due_at))snapshot.refresh.next_due_at=reply.next_due_at;
      if(!reply.next_due_at)snapshot.refreshBlocked=true;
+     if(reply.code==='X_APP_BEARER_REQUIRED'){
+       missingCredentials={payer,route:target.payer_route,revision:target.removal_revision};
+       OAUI.set(refreshStatus,'请配置当前 App 的 Bearer Token。');
+       return;
+     }
      const label={
-       APP_REQUIRED:'请在开发者账户设置中选择已开通余额读取的 App。',
+       APP_REQUIRED:'请在开发者账户设置中确认唯一的当前 App。',
        RATE_LIMITED:'X 限流，保留上次金额和采样时间。',
        WAITING:'X 仍在限流等待期，保留上次金额和采样时间。',
        RESULT_UNKNOWN:'本次刷新结果未确认，保留上次金额和采样时间。'
@@ -798,7 +800,10 @@ function OAXOverviewCredits({scope,read,refreshBalance,openBilling,bindDeveloper
      OAUI.attr(settingsButton,'aria-label','开发者账户设置');
      OAUI.attr(settingsButton,'title','开发者账户设置');
      settingsButton.onclick=event=>{
-       if(event.isTrusted&&snapshot?.payer&&scope().overview)void openBilling();
+       if(!event.isTrusted||!snapshot?.payer||!scope().overview)return;
+       if(missingCredentials?.payer===snapshot.payer&&missingCredentials.route===snapshot.manual_target?.payer_route)
+         void openCredential(missingCredentials);
+       else void openBilling();
      };
      dockSize.observe(panel);
    }
@@ -853,7 +858,7 @@ function OAXOverviewCredits({scope,read,refreshBalance,openBilling,bindDeveloper
    if(disposed)return;
    const active=scope();
    if(!active.overview){
-     returnFocus=null;clearTimeout(timer);
+     returnFocus=null;missingCredentials=null;clearTimeout(timer);
      if(revision!==null){request++;revision=null;snapshot=null;confirmedUnbound=false;}
      if(refreshStatus)OAUI.raw(refreshStatus,'');
      panel?.remove();workspace.style.removeProperty('--x-balance-clearance');return;
@@ -873,7 +878,7 @@ function OAXOverviewCredits({scope,read,refreshBalance,openBilling,bindDeveloper
    });
  }
  function reload(reset=false){
-   revision=null;request++;clearTimeout(timer);confirmedUnbound=false;
+   revision=null;request++;clearTimeout(timer);confirmedUnbound=false;missingCredentials=null;
    if(reset){snapshot=null;if(panel?.isConnected)paint();}
    sync();
  }

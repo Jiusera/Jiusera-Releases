@@ -40,7 +40,7 @@ body.oa-management.oa-native.oa-x-workspace:has(#xPayerPage:not([hidden])) #plat
 #xPayerAccountRail:has(#xPayerRailBind:not([hidden])):has(+ #xPayerRailRegistration:not([hidden])){
  min-block-size:0
 }
-#xPayerRailRegistration:not([hidden]){
+:is(#xPayerRailRegistration,#xPayerRailRemoval):not([hidden]){
  display:grid;align-content:start;gap:8px;margin:8px var(--account-inset,0) 0;padding:12px;
  box-sizing:border-box;min-block-size:0;flex:0 1 auto;
  overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;border-radius:14px;
@@ -48,10 +48,11 @@ body.oa-management.oa-native.oa-x-workspace:has(#xPayerPage:not([hidden])) #plat
  color:var(--oh-text,var(--ink));font-size:12px
 }
 #xPayerRailRegistration label{display:grid;gap:3px;min-width:0;margin:0}
+#xPayerRailRegistration label[hidden]{display:none}
 #xPayerRailRegistration input{box-sizing:border-box;width:100%;min-width:0;margin:0}
-#xPayerRailRegistration button{min-height:32px;padding:4px 7px;font-size:12px;white-space:normal}
-#xPayerRegistrationStatus{margin:0;overflow-wrap:anywhere}
-#xPayerRegistrationStatus:empty{display:none}
+:is(#xPayerRailRegistration,#xPayerRailRemoval) button,#xPayerRailRemove{min-height:32px;padding:4px 7px;font-size:12px;white-space:normal}
+:is(#xPayerRegistrationStatus,#xPayerRailRemoval p){margin:0;overflow-wrap:anywhere}
+:is(#xPayerRegistrationStatus,#xPayerRemovalStatus):empty{display:none}
 .x-payer-rail-form-actions{display:flex;gap:5px;flex-wrap:wrap}
 @media(max-width:699px){
  #xPayerAccountRail{min-block-size:0;padding:0;gap:0}
@@ -75,7 +76,7 @@ body.oa-management.oa-native.oa-x-workspace:has(#xPayerPage:not([hidden])) #plat
  #xPayerAccountRail:has(#xPayerRailBind:not([hidden])):has(+ #xPayerRailRegistration:not([hidden])) #xPayerRailDetails > :not(.x-payer-rail-symbol){
   display:none;
  }
- #xPayerRailRegistration:not([hidden]){inline-size:min(270px,calc(100vw - 30px))}
+ :is(#xPayerRailRegistration,#xPayerRailRemoval):not([hidden]){inline-size:min(270px,calc(100vw - 30px))}
 }
 #xPayerPage{
  display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:10px;min-width:0;min-height:0;
@@ -329,7 +330,7 @@ ACCOUNT = '''
 _BILLING_ICONS = ('wallet', 'credit_card', 'gift', 'receipt', 'swap', 'plus', 'refresh',
                   'external', 'bell', 'gear', 'accounts', 'info')
 SCRIPT = 'const OAXBillIcons = '+json.dumps({name: icon(name) for name in _BILLING_ICONS})+';\n'+r'''
-function OAXPayer(call,current,openLink,refresh,balanceChanged,{openBilling,backToOverview,authorizationVisible,openBalanceCredential,closeBalanceCredential}){
+function OAXPayer(call,current,openLink,refresh,balanceChanged,{openBilling,backToOverview,authorizationVisible}){
  const $=id=>document.getElementById(id),dialog=$('xPayerDialog'),page=$('xPayerPage'),
        pageBody=$('xPayerPageContent'),pageStatus=$('xPayerPageStatus'),pageTitle=$('xPayerPageTitle'),retry=$('xPayerPageRetry');
  const modal={body:$('xPayerContent'),footer:$('xPayerFooter'),state:$('xPayerStatus'),title:$('xPayerTitle')};
@@ -340,8 +341,15 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,{openBilling,back
  const registration=$('xPayerRailRegistration'),registrationSave=$('xPayerRegistrationSave'),
    registrationCancel=$('xPayerRegistrationCancel'),
    registrationConsole=$('xPayerRegistrationConsole'),registrationStatus=$('xPayerRegistrationStatus');
+ const registrationName=registration.elements.namedItem('name'),registrationClient=registration.elements.namedItem('client_id'),
+   registrationBearer=$('xPayerRegistrationBearer'),registrationBearerField=$('xPayerRegistrationBearerField');
+ const removal=$('xPayerRailRemoval'),removeButton=$('xPayerRailRemove'),removeConfirm=$('xPayerRemovalConfirm'),
+   removeCancel=$('xPayerRemovalCancel'),removeStatus=$('xPayerRemovalStatus');
  const consoleURL='https://console.x.com/';
- let railSetup=null,railBusy=false,registrationCollapsed=false,verifiedRegistration=null,consoleOpening=false,consoleFeedback='';
+ let railSetup=null,railBusy=false,registrationCollapsed=false,consoleOpening=false,consoleFeedback='';
+ let railOperation=null;
+ let removalTarget=null,removalAttempt=null,removalBusy=false;
+ let requestedCredential=null;
  let {body,footer,state}=modal,flowOrigin=null;
  function shown(){return dialog.open||!page.hidden&&!subpage.hidden;}
  railToggle.onclick=event=>{
@@ -482,7 +490,6 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,{openBilling,back
    }
   }else if(dialog.open)dialog.close();
   else return;
-  if(phase==='balance-credential')closeBalanceCredential();
   revision++;phase='';clearTimeout(timer);
  }
  $('xPayerClose').onclick=close;
@@ -1054,6 +1061,10 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,{openBilling,back
   close();
   if(page.hidden)return openBilling();
  }
+ function billingCredential(target){
+  requestedCredential=target;
+  return billing();
+ }
  function reloadBilling(token){
   if(token!==revision||!shown())return;
   close();
@@ -1084,18 +1095,23 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,{openBilling,back
  }
  function paintBillRail(data,snapshot){
   const payer=data.current_payer;
-  const apps=(data.groups||[]).filter(group=>payer&&group.payer===payer).map(group=>group.name);
+  const payerApps=(data.groups||[]).filter(group=>payer&&group.payer===payer);
+  const apps=payerApps.map(group=>group.name);
+  const app=payerApps.find(group=>group.route_id&&group.balance_target?.payer_route===group.route_id);
   const empty=snapshot.state==='NOT_CONFIGURED',choose=snapshot.state==='SELECT_REQUIRED';
   const pending=Boolean(railSetup?.attempted&&!railSetup.addApp);
-  const verified=verifiedRegistration?.payer===payer&&verifiedRegistration?.route===data.explicit_current_route;
+  const observedAt=!pending&&Number.isFinite(app?.balance?.observed_at)?app.balance.observed_at:null;
+  const status=pending?'请核对本机登记':empty?'':choose?'等待确认当前账户':
+   observedAt!==null?'余额已读取':app?'App 已登记':payerApps.length?'等待确认当前 App':'等待确认当前账户';
   const name=pending?'登记待核':payer||(empty?'尚未绑定':choose?'尚未选择当前开发者账户':'暂无法核实');
-  const key=JSON.stringify([name,apps,empty,choose,pending,verified]);
+  const key=JSON.stringify([name,apps,empty,choose,pending,status,observedAt]);
   if(key===billRailKey)return;
   billRailKey=key;
   if(railName.textContent!==name)railName.textContent=name;
   railApp.textContent=apps.length?'App · '+apps.join('、'):empty?'尚未登记 App':'App 未知';
-  railState.textContent=verified?'已绑定到本机 · 官方身份待核':
-   pending?'请核对本机登记':payer?'官方身份未核实':empty?'':'等待确认当前账户';
+  railState.textContent=status;
+  if(observedAt!==null)railState.title='上次读取 '+stamp(observedAt);
+  else railState.removeAttribute('title');
   railName.title=name;railApp.title=railApp.textContent;
   railBind.hidden=!empty&&!choose&&!pending;
   railBind.textContent=pending?'登记待核':choose?'选择':'绑定';
@@ -1113,15 +1129,18 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,{openBilling,back
   if(visible){
    accountRail.removeAttribute('data-expanded');railToggle.setAttribute('aria-expanded','false');
    billRailKey='';railBind.hidden=true;railToggle.hidden=false;railName.textContent='正在读取…';
-   railApp.textContent='App 未知';railState.textContent='正在核对本机记录';
+   railApp.textContent='App 未知';railState.textContent='正在核对本机记录';railState.removeAttribute('title');
    registrationCollapsed=false;
    billTab(billTabs[0]);
    void readBilling();
   }
   else{
    billingRequest++;
+   abandonRailSubmission();
+   requestedCredential=null;
    close();
    registration.hidden=true;railBind.setAttribute('aria-expanded','false');
+   removal.hidden=true;
   }
  }
  $('xPayerPageLinks').append(iconButton('external','去 X 充值',()=>openLink('https://console.x.com/'),'primary'));
@@ -1134,11 +1153,9 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,{openBilling,back
    status.textContent='请先在开发者账户中确定唯一的当前 App。';
    return status;
   }
-  const fix=button('配置 App 凭据',async()=>{
+  const fix=button('配置 App 凭据',event=>{
    if(!isCurrent())return;
-   const panel=show('配置 App 凭据','balance-credential');
-   try{await openBalanceCredential(target,body,()=>isCurrent()&&panel===revision);}
-   catch(error){failure(panel,error);}
+   openRailCredential({payer:group.payer,route:target.payer_route},event.currentTarget);
   });
   const consoleButton=button('打开 X Developer Console',async()=>{
    if(!isCurrent())return;
@@ -1149,6 +1166,10 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,{openBilling,back
   tools.append(fix,consoleButton);
   const control=iconButton('refresh','查本 App 余额',async()=>{
    if(!isCurrent()||balanceReads.has(group.route_id))return;
+   if(!target.removal_revision){
+    status.textContent='请在开发者账户设置中确认唯一的当前 App。';
+    return;
+   }
    balanceReads.add(group.route_id);
    control.disabled=true;consoleButton.hidden=true;
    status.textContent='正在查询本 App 余额…';
@@ -1209,7 +1230,12 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,{openBilling,back
    const snapshot=await safe('PAYER_BALANCE_SNAPSHOT',{period:periodValue});
    if(!isCurrent())return;
    if((data.current_payer||null)!==(snapshot.payer||null))throw Error('X_PAYER_SELECTION_CHANGED');
+   const credentialAppChanged=!registration.hidden&&railSetup?.credential&&!isCurrentCredential(data,railSetup.credential);
+   if(credentialAppChanged){
+    abandonRailSubmission();collapseRegistration();railSetup=null;
+   }
    paintBillRail(data,snapshot);
+   paintRemoval(data);
    const actions=make('div',undefined,'x-payer-page-tools-actions');
    const quick=(name,text,label,run)=>{
     const control=iconButton(name,text,run);
@@ -1234,7 +1260,7 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,{openBilling,back
     if(key==='total'){
      const checked=Number.isFinite(balance?.observed_at);
      const time=checked?new Intl.DateTimeFormat('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}).format(balance.observed_at*1000):null;
-     box.append(make('small',checked?'X Credits · '+time:'X Credits · 无快照','x-payer-metric-source'));
+     box.append(make('small',checked?'X Credits · 上次读取 '+time:'X Credits · 无快照','x-payer-metric-source'));
     }
     metrics.push(box);
    }
@@ -1245,7 +1271,7 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,{openBilling,back
     const balanceStatus=active?appBalanceControls(group,tools,isCurrent):null;
     const identity=make('div',undefined,'x-bill-app-name'),copy=make('span');
     const purpose=group.purpose||'业务未登记';
-    copy.append(make('strong',group.name),make('small',active?purpose:(group.payer||'付款方未知')+' · '+purpose));
+    copy.append(make('strong',group.name),make('small',active?purpose:(group.payer||group.historical_payer||'付款方未知')+' · '+purpose));
     identity.append(iconWell('accounts'),copy);title.append(identity,tools);node.append(title);
     if(balanceStatus)node.append(balanceStatus);
     if(!group.accounts?.length)node.append(make('small','未绑定运营账号'));
@@ -1308,9 +1334,16 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,{openBilling,back
     make('p','实际费用归各号操作所用 App，以 X Console 为准。'),rateTable());
    $('xBillHistory').replaceChildren(make('h2','历史 App 与原账本'),
     ...(history.length?history:[make('p','暂无历史 App 或原账本记录。')]));
-   pageStatus.textContent='';
+   pageStatus.textContent=credentialAppChanged?'当前 App 已变化，请回到原账户核对凭据。':'';
    billTools.hidden=billMetrics.hidden=billNav.hidden=false;
    billTab(billTabs.find(tab=>tab.getAttribute('aria-selected')==='true')||billTabs[0]);
+   if(requestedCredential){
+    const target=requestedCredential;
+    requestedCredential=null;
+    if(isCurrentCredential(data,target)&&data.groups.some(group=>
+      group.route_id===target.route&&group.removal_revision===target.revision))
+     openRailCredential(target,pageTitle);
+   }
    if(restorePeriodFocus)period.focus({preventScroll:true});
   }catch(error){
    if(!isCurrent())return;
@@ -1336,6 +1369,10 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,{openBilling,back
    }),...(page.hidden?[button('在 X 查看自动充值 ↗',()=>openLink('https://console.x.com/'))]:[])]);
  }
  async function activateDeveloper(payer,expected,token,routeId){
+  if(removalBusy||!removal.hidden)return;
+  abandonRailSubmission();
+  collapseRegistration();
+  railSetup=null;
   await safe('PAYER_ACTIVATE',{payer,confirm:true,...(expected?{expected_payer:expected}:{}),
    ...(routeId?{expected_route_id:routeId}:{})});
   balanceChanged(true);await reloadBilling(token);
@@ -1396,21 +1433,27 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,{openBilling,back
      ...(currentApp?[confirmCurrent]:[]),...(hasOptions?[save]:[])]);
   if(trigger)flowOrigin=trigger;
  }
- const registrationValues=()=>Object.fromEntries([...new FormData(registration)].map(([key,value])=>[key,value.trim()]));
+ const registrationValues=()=>({name:registrationName.value.trim(),client_id:registrationClient.value.trim()});
+ const validBearer=value=>/^[A-Za-z0-9._~+%/=-]{1,4096}$/.test(value);
  function validRegistration(data){
   const name=Array.from(data.name);
   return name.length>0&&name.length<=80&&name.every(char=>char===' '||!/[\p{C}\p{Z}]/u.test(char))&&
    /^[A-Za-z0-9._~+/=-]{1,4096}$/.test(data.client_id);
  }
  function registrationButtons(){
-  registrationSave.disabled=railBusy||!validRegistration(registrationValues());
+  registrationSave.disabled=railBusy||!(railSetup?.credential?registrationBearer.value.trim():validRegistration(registrationValues()));
   registrationCancel.disabled=railBusy;
-  for(const input of registration.querySelectorAll('input'))input.readOnly=railBusy||Boolean(railSetup?.attempted);
+  registrationName.readOnly=registrationClient.readOnly=railBusy||Boolean(railSetup?.attempted);
+  registrationBearer.readOnly=railBusy;
+  registrationName.parentElement.hidden=registrationClient.parentElement.hidden=Boolean(railSetup?.credential);
+  registrationBearerField.hidden=Boolean(railSetup?.addApp);
+  registrationBearerField.firstChild.textContent=railSetup?.credential?'Bearer Token（仅查余额）':'Bearer Token（可选，仅查余额）';
+  registrationSave.textContent=railSetup?.credential?'保存凭据':railSetup?.addApp?'登记 App':'绑定';
  }
  function setup(expected,addApp=false,focus=true,trigger=null){
-  if(page.hidden||railBusy)return;
+  if(page.hidden||railBusy||removalBusy||!removal.hidden)return;
   const origin=trigger||(!subpage.hidden?flowOrigin:document.activeElement);
-  if(!railSetup||(railSetup.expected!==expected||railSetup.addApp!==addApp)&&!railSetup.attempted){
+  if(!railSetup||(railSetup.credential||railSetup.expected!==expected||railSetup.addApp!==addApp)&&!railSetup.attempted){
    registration.reset();
    railSetup={expected,addApp,origin,attempted:false};
    registrationStatus.textContent=consoleFeedback;
@@ -1419,11 +1462,11 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,{openBilling,back
   close();
   registrationCollapsed=false;registration.hidden=false;railBind.setAttribute('aria-expanded','true');
   registration.setAttribute('aria-label',railSetup.addApp?'登记本账户 App':'登记开发者账户');
-  registrationSave.textContent=railSetup.addApp?'登记 App':'绑定';
   registrationButtons();
   if(focus)registrationConsole.focus({preventScroll:true});
  }
  function collapseRegistration(restoreFocus=false){
+  registrationBearer.value='';
   registration.hidden=true;registrationCollapsed=true;railBind.setAttribute('aria-expanded','false');
   if(restoreFocus){
    const origin=railSetup?.origin;
@@ -1431,6 +1474,21 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,{openBilling,back
    else if(origin?.isConnected&&origin.getClientRects().length)origin.focus({preventScroll:true});
    else pageTitle.focus({preventScroll:true});
   }
+ }
+ function openRailCredential(target,origin){
+  if(page.hidden||railBusy||removalBusy||!removal.hidden||railSetup?.attempted)return;
+  close();
+  registration.reset();
+  railSetup={credential:target,origin};
+  registrationCollapsed=false;registration.hidden=false;railBind.setAttribute('aria-expanded','true');
+  registration.setAttribute('aria-label','配置当前 App 凭据');
+  registrationStatus.textContent='';
+  registrationButtons();
+  registrationBearer.focus({preventScroll:true});
+ }
+ function abandonRailSubmission(){
+  railOperation?.clearSecret();
+  railOperation=null;railBusy=false;registrationBearer.value='';
  }
  async function registrationDirectory(){
   const data=await safe('PAYER_DIRECTORY',{period:billingPeriod});
@@ -1443,84 +1501,216 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,{openBilling,back
  async function saveRegistration(){
   if(railBusy||!railSetup)return;
   const data=registrationValues(),attempt=railSetup;
-  if(!validRegistration(data))return;
-  railBusy=true;registrationButtons();
+  if(!attempt.credential&&!validRegistration(data))return;
+  let bearer=attempt.addApp?'':registrationBearer.value.trim();
+  registrationBearer.value='';
+  if((bearer||attempt.credential)&&!validBearer(bearer)){
+   registrationStatus.textContent='请输入当前 App 的有效 Bearer Token。';
+   registrationButtons();registrationBearer.focus({preventScroll:true});
+   return;
+  }
+  const operation={clearSecret:()=>{bearer='';}};
+  const stillHere=()=>railOperation===operation&&railSetup===attempt&&!page.hidden&&!registration.hidden;
+  railOperation=operation;railBusy=true;registrationButtons();
   registrationStatus.textContent='正在核对本机登记…';
+  let credentialTarget=null,intent='',sentCredential=false,appConfirmed=false;
   try{
-   const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(['x-phone-app',data.client_id])));
-   const route=Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join('');
    let observed=await registrationDirectory();
-   const existing=observed.groups.find(item=>item.route_id===route&&observed.registered_payers.includes(item.payer));
-   const target=attempt.target||existing||{
-    name:data.name,
-    payer:attempt.addApp?attempt.expected:Array.from(data.name).slice(0,61).join('').trimEnd()+' · '+route.slice(0,16),
-    purpose:'jiusera-app:'+route,
-   };
-   if(attempt.addApp&&target.payer!==attempt.expected)throw Error('X_PHONE_ROUTE_ALREADY_ASSIGNED');
-   const findRoute=directory=>{
-    const value=directory.groups.find(item=>item.route_id===route&&item.payer);
-    if(value&&(!directory.registered_payers.includes(value.payer)||
-              value.payer!==target.payer||value.name!==target.name||value.purpose!==target.purpose))
-     throw Error('X_PHONE_ROUTE_ALREADY_ASSIGNED');
-    return value;
-   };
-   const checkCurrent=directory=>{
-    if(directory.current_payer!==attempt.expected&&directory.current_payer!==target.payer)
-     throw Error('X_PAYER_SELECTION_CHANGED');
-    if(!attempt.addApp&&directory.groups.some(item=>item.payer===target.payer&&item.route_id!==route))
-     throw Error('X_DESKTOP_APP_AMBIGUOUS');
-   };
-   checkCurrent(observed);
-   if(!findRoute(observed)){
-    attempt.attempted=true;attempt.target=target;
-    let writeError=null;
-    try{await safe('PHONE_APP_SAVE',{client_id:data.client_id,name:target.name,payer:target.payer,purpose:target.purpose,
-     confirm:true,...(attempt.addApp?{}:{new_payer:true})});}catch(error){writeError=error;}
-    observed=await registrationDirectory();
-    if(!findRoute(observed)){
-     if(['X_PHONE_ROUTE_ALREADY_ASSIGNED','X_PHONE_PURPOSE_ALREADY_ASSIGNED','X_PHONE_ROUTE_INVALID',
-         'X_PAYER_LABEL_ALREADY_ASSIGNED'].includes(writeError?.message)){
-      attempt.attempted=false;attempt.target=null;
-     }
-     throw writeError||Error('X_RAIL_NOT_CONFIRMED');
-    }
+   if(!stillHere())return;
+   if(attempt.credential){
+    credentialTarget=attempt.credential;
+    if(!isCurrentCredential(observed,credentialTarget))throw Error('X_APP_BINDING_CHANGED');
+    appConfirmed=true;
+   }else{
+    const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(['x-phone-app',data.client_id])));
+    if(!stillHere())return;
+    const route=Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join('');
+    const existing=observed.groups.find(item=>item.route_id===route&&observed.registered_payers.includes(item.payer));
+    const previous=observed.groups.find(item=>item.route_id===route&&!item.payer&&item.historical_payer);
+    const original=previous&&{name:previous.name,payer:previous.historical_payer,purpose:previous.purpose};
+    const target=attempt.target||existing||original||{
+     name:data.name,
+     payer:attempt.addApp?attempt.expected:Array.from(data.name).slice(0,61).join('').trimEnd()+' · '+route.slice(0,16),
+     purpose:'jiusera-app:'+route,
+    };
+    if(attempt.addApp&&target.payer!==attempt.expected)throw Error('X_PHONE_ROUTE_ALREADY_ASSIGNED');
+    const findRoute=directory=>{
+     const value=directory.groups.find(item=>item.route_id===route&&item.payer);
+     if(value&&(!directory.registered_payers.includes(value.payer)||
+               value.payer!==target.payer||value.name!==target.name||value.purpose!==target.purpose))
+      throw Error('X_PHONE_ROUTE_ALREADY_ASSIGNED');
+     return value;
+    };
+    const checkCurrent=directory=>{
+     if(directory.current_payer!==attempt.expected&&directory.current_payer!==target.payer)
+      throw Error('X_PAYER_SELECTION_CHANGED');
+     if(!attempt.addApp&&directory.groups.some(item=>item.payer===target.payer&&item.route_id!==route))
+      throw Error('X_DESKTOP_APP_AMBIGUOUS');
+    };
     checkCurrent(observed);
+    if(!findRoute(observed)){
+     attempt.attempted=true;attempt.target=target;
+     let writeError=null;
+     try{await safe('PHONE_APP_SAVE',{client_id:data.client_id,name:target.name,payer:target.payer,purpose:target.purpose,
+      confirm:true,...(attempt.addApp?{}:{new_payer:true})});}catch(error){writeError=error;}
+     if(!stillHere())return;
+     observed=await registrationDirectory();
+     if(!stillHere())return;
+     if(!findRoute(observed)){
+      if(['X_PHONE_ROUTE_ALREADY_ASSIGNED','X_PHONE_PURPOSE_ALREADY_ASSIGNED','X_PHONE_ROUTE_INVALID',
+          'X_PAYER_LABEL_ALREADY_ASSIGNED'].includes(writeError?.message)){
+       attempt.attempted=false;attempt.target=null;
+      }
+      throw writeError||Error('X_RAIL_NOT_CONFIRMED');
+     }
+     checkCurrent(observed);
+    }
+    if(!attempt.addApp&&
+       (observed.current_payer!==target.payer||observed.explicit_current_route!==route)){
+     attempt.attempted=true;attempt.target=target;
+     let activationError=null;
+     try{
+      await safe('PAYER_ACTIVATE',{payer:target.payer,confirm:true,expected_route_id:route,
+       ...(observed.current_payer?{expected_payer:observed.current_payer}:{})});
+     }catch(error){activationError=error;}
+     if(!stillHere())return;
+     observed=await registrationDirectory();
+     if(!stillHere())return;
+     if(observed.current_payer!==target.payer||observed.explicit_current_route!==route)
+      throw activationError||Error('X_RAIL_NOT_CONFIRMED');
+    }
+    if(observed.current_payer!==target.payer||!findRoute(observed))throw Error('X_RAIL_NOT_CONFIRMED');
+    attempt.attempted=false;
+    appConfirmed=true;
+    if(bearer){
+     credentialTarget={payer:target.payer,route};
+     if(!isCurrentCredential(observed,credentialTarget))throw Error('X_APP_BINDING_CHANGED');
+    }
+    balanceChanged(true);
+    paintBillRail(observed,{state:'CURRENT'});
    }
-   if(!attempt.addApp&&
-      (observed.current_payer!==target.payer||observed.explicit_current_route!==route)){
-    attempt.attempted=true;attempt.target=target;
-    let activationError=null;
-    try{
-     await safe('PAYER_ACTIVATE',{payer:target.payer,confirm:true,expected_route_id:route,
-      ...(observed.current_payer?{expected_payer:observed.current_payer}:{})});
-    }catch(error){activationError=error;}
-    observed=await registrationDirectory();
-    if(observed.current_payer!==target.payer||observed.explicit_current_route!==route)
-     throw activationError||Error('X_RAIL_NOT_CONFIRMED');
+   if(credentialTarget){
+    if(!globalThis.isSecureContext||!crypto.subtle)throw Error('X_APP_BEARER_SECURE_CONTEXT_REQUIRED');
+    const target={payer_route:credentialTarget.route};
+    registrationStatus.textContent='正在加密保存 Bearer Token…';
+    const {challenge,purpose}=await safe('APP_BEARER_BEGIN',target);
+    intent=challenge.intent;
+    if(!stillHere())return;
+    const envelope=await OASealCredential(challenge,purpose,bearer);
+    bearer='';
+    if(!stillHere())return;
+    sentCredential=true;
+    const result=await safe('APP_BEARER_SAVE',{...target,intent,envelope});
+    if(!stillHere())return;
+    if(result.state!=='CONFIGURED_UNVERIFIED')throw Error('X_APP_BEARER_RESULT_UNKNOWN');
+    registrationStatus.textContent='App 已绑定，Bearer Token 已保存到本机。';
+    attempt.credential=credentialTarget;
+    registration.setAttribute('aria-label','配置当前 App 凭据');
+    await readBilling();
+    return;
    }
-   if(observed.current_payer!==target.payer||!findRoute(observed))throw Error('X_RAIL_NOT_CONFIRMED');
-   if(!attempt.addApp)verifiedRegistration={payer:target.payer,route};
    collapseRegistration();
    railSetup=null;registration.reset();
-   balanceChanged(true);
    if(!page.hidden){
-    paintBillRail(observed,{state:'CURRENT'});
     pageTitle.focus({preventScroll:true});
     await readBilling();
    }
   }catch(error){
+   if(!stillHere())return;
+   if(appConfirmed&&credentialTarget){
+    attempt.credential=credentialTarget;
+    attempt.attempted=false;
+    registration.setAttribute('aria-label','配置当前 App 凭据');
+    const rejected=['X_APP_BINDING_CHANGED','X_PAYER_SELECTION_CHANGED','X_APP_BEARER_INVALID',
+                    'X_APP_BEARER_CHALLENGE_MISMATCH','X_APP_BEARER_CHALLENGE_EXPIRED',
+                    'X_KEYCHAIN_WRITE_FAILED','INLINE_BINDING_ENVELOPE_REJECTED'].includes(error.message);
+    registrationStatus.textContent=sentCredential&&!rejected?
+     'App 已绑定，Bearer Token 未确认保存。':'App 已绑定，Bearer Token 未保存。';
+    await readBilling();
+    return;
+   }
    const guidance={
     X_PHONE_ROUTE_ALREADY_ASSIGNED:'这个 Client ID 已有不同登记，请核对原 App。',
     X_PHONE_PURPOSE_ALREADY_ASSIGNED:'这个业务用途已有 App，请沿用原登记。',
     X_PAYER_LABEL_ALREADY_ASSIGNED:'本机账户标签已被占用，请换一个 App 名称再试。',
     X_PAYER_SELECTION_CHANGED:'当前付款方或 App 已变化，请先核对原选择。',
     X_DESKTOP_APP_AMBIGUOUS:'该付款方已登记其他 App，请先核对唯一 App。',
+    X_APP_BINDING_CHANGED:'当前 App 已变化，请重新打开当前 App 的凭据设置。',
    }[error.message];
    registrationStatus.textContent=guidance||'登记结果尚未核实。资料已保留；再次点击会先查原记录。';
   }finally{
-   railBusy=false;registrationButtons();
+   bearer='';
+   if(intent)void safe('APP_BEARER_CANCEL',{payer_route:credentialTarget.route,intent}).catch(()=>{});
+   if(railOperation===operation){railOperation=null;railBusy=false;registrationButtons();}
   }
  }
+ function isCurrentCredential(directory,target){
+  return directory.current_payer===target.payer&&directory.groups.some(group=>group.payer===target.payer&&
+   group.route_id===target.route&&group.balance_target?.payer_route===target.route);
+ }
+ function paintRemoval(directory){
+  const app=directory.groups.find(group=>group.payer===directory.current_payer&&
+   group.balance_target?.payer_route===group.route_id&&group.removal_revision);
+  removalTarget=app?{payer:app.payer,payer_route:app.route_id,removal_revision:app.removal_revision,name:app.name}:null;
+  removeButton.hidden=!removalTarget;
+  const pending=directory.pending_removals||[];
+  if(pending.length===1&&!removalBusy&&removal.hidden){
+   const {state,...target}=pending[0];
+   showRemoval(target,'上次移除尚未确认。可以继续处理同一笔请求。');
+  }
+ }
+ function showRemoval(target,note=''){
+  if(page.hidden||railBusy||removalBusy)return;
+  close();collapseRegistration();
+  removalAttempt=target;removal.hidden=false;
+  $('xPayerRemovalApp').textContent=target.name||target.payer;
+  removeStatus.textContent=note;
+  removeConfirm.textContent=target.request_id?'继续移除':'确认移除';
+  removeConfirm.focus({preventScroll:true});
+ }
+ function hideRemoval(){
+  removalAttempt=null;removal.hidden=true;
+  if(!removeButton.hidden&&removeButton.getClientRects().length)removeButton.focus({preventScroll:true});
+  else if(!page.hidden)pageTitle.focus({preventScroll:true});
+ }
+ removeButton.onclick=event=>{if(event.isTrusted&&removalTarget)showRemoval(removalTarget);};
+ removeCancel.onclick=event=>{if(event.isTrusted&&!removalBusy)hideRemoval();};
+ removeConfirm.onclick=async event=>{
+  if(!event.isTrusted||!removalAttempt||removalBusy||page.hidden)return;
+  const original=removalAttempt;
+  const {payer,payer_route,removal_revision}=original;
+  original.request_id ||= id();
+  const {request_id}=original;
+  removalBusy=true;removeConfirm.disabled=removeCancel.disabled=true;
+  removeStatus.textContent='正在移除本机登记…';
+  try{
+   let result,error;
+   try{result=await safe('PAYER_REMOVE',{payer,payer_route,removal_revision,request_id,confirm:true});}
+   catch(e){
+    error=e;
+    try{result=await safe('PAYER_REMOVE_STATUS',{payer,payer_route,request_id});}catch{}
+   }
+   if(page.hidden||removalAttempt!==original)return;
+   if(result?.state==='REMOVED'){
+    removalTarget=null;removeButton.hidden=true;
+    hideRemoval();registrationCollapsed=false;railSetup=null;registration.reset();
+    removalBusy=false;
+    balanceChanged(true);await readBilling();
+   }else{
+    removeConfirm.textContent='继续移除';
+    removeStatus.textContent=({
+     X_KEYCHAIN_ACCESS_REQUIRED:'暂时无法访问本机钥匙串，登记仍保留。可以继续核对同一笔移除。',
+     X_KEYCHAIN_DELETE_UNCONFIRMED:'未确认删除应用凭据，登记仍保留。可以继续核对同一笔移除。',
+     X_AUTHORIZATION_IN_PROGRESS:'原 X 桌面授权仍在处理，请先完成或取消原授权。',
+     X_PHONE_AUTHORIZATION_IN_PROGRESS:'原手机授权仍在处理，请先完成或取消原授权。',
+     X_PAYER_SELECTION_CHANGED:'当前开发者 App 已变化，请关闭后重新核对。',
+     CONNECTION_BUSY:'账单或账号仍有操作在处理。可以稍后继续同一笔移除。',
+    })[error?.message]||'移除结果待核。继续时会核对同一笔请求。';
+   }
+  }finally{
+   removalBusy=false;removeConfirm.disabled=removeCancel.disabled=false;
+  }
+ };
  registration.addEventListener('input',registrationButtons);
  registration.addEventListener('submit',event=>{event.preventDefault();if(event.isTrusted)void saveRegistration();});
  registrationCancel.onclick=event=>{if(event.isTrusted&&!railBusy)collapseRegistration(true);};
@@ -1563,6 +1753,6 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,{openBilling,back
  bind('xPayerAllProfiles',allProfiles);
  bind('xPayerReport',()=>reportPanel(selected()));
  bind('xPayerActivity',()=>notificationPanel(selected()));
- return {auto,billing,authorizeAccount,showBilling,focusBilling:()=>pageTitle.focus({preventScroll:true}),bindDeveloper};
+ return {auto,billing,billingCredential,authorizeAccount,showBilling,focusBilling:()=>pageTitle.focus({preventScroll:true}),bindDeveloper};
 }
 '''

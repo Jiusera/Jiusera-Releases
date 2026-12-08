@@ -214,6 +214,9 @@ UI_SPEC = {'oneOf': [schema({'operation': {'type': 'string', 'const': op},
     ('PAYER_BALANCE_SNAPSHOT',schema({}, {'period':{'type':'string','enum':['CURRENT','PREVIOUS']}})),
     ('PAYER_ACTIVATE',schema({'payer':APP_NAME,'confirm':CONFIRM_COST},
                              {'expected_payer':APP_NAME,'expected_route_id':APP_SELECTION})),
+    ('PAYER_REMOVE_STATUS',schema(PAYER_APP_TARGET|{'payer':APP_NAME,'request_id':PHONE_REQUEST})),
+    ('PAYER_REMOVE',schema(PAYER_APP_TARGET|{'payer':APP_NAME,'request_id':PHONE_REQUEST,
+                                           'removal_revision':PHONE_REQUEST,'confirm':CONFIRM_COST})),
     ('PAYER_REFRESH_SETTINGS',{'oneOf':[
         schema({'payer':APP_NAME}),
         schema({'payer':APP_NAME,'enabled':{'type':'boolean'},
@@ -223,7 +226,7 @@ UI_SPEC = {'oneOf': [schema({'operation': {'type': 'string', 'const': op},
         schema({'payer':APP_NAME,'mode':{'type':'string','const':'AUTO'}}),
         schema({'payer':APP_NAME,'mode':{'type':'string','const':'MANUAL'},
                 'request_id':PHONE_REQUEST,'confirm':CONFIRM_COST},
-               {'target':{'oneOf':[schema(APP_BEARER_TARGET),schema(PAYER_APP_TARGET)]}}),
+               {'target':{'oneOf':[schema(APP_BEARER_TARGET),schema(PAYER_APP_TARGET,{'removal_revision':PHONE_REQUEST})]}}),
     ]}),
     ('COST_SETTINGS',schema(APP_BEARER_TARGET)),
     ('COST_PROFILE_SNAPSHOT',schema(APP_BEARER_TARGET)),
@@ -426,6 +429,10 @@ class XPlatformRouter:
                 return methods[op](self.x,**{key:value for key,value in a.items() if key!='confirm'})
             if op=='PAYER_ACTIVATE':
                 return self.x.phone_bindings.activate_payer(**{k:v for k,v in a.items() if k!='confirm'})
+            if op in ('PAYER_REMOVE','PAYER_REMOVE_STATUS'):
+                from . import x_payer_removal
+                remove_action=x_payer_removal.remove if op=='PAYER_REMOVE' else x_payer_removal.status
+                return remove_action(self.x,**{key:value for key,value in a.items() if key!='confirm'})
             if op in ('PAYER_DIRECTORY','PAYER_BALANCE_SNAPSHOT','PAYER_REFRESH_SETTINGS','PAYER_BALANCE_REFRESH') or op.startswith('COST_'):
                 from . import x_cost_policy as costs
                 args={k:v for k,v in a.items() if k!='confirm'}

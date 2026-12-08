@@ -149,6 +149,7 @@ class PhoneBindings:
         return next(iter(names)) if len(names)==1 else None
 
     def activate_payer(self, payer, expected_payer=None, expected_route_id=None):
+        from .x_payer_removal import require_available
         self.platform._prepare()
         with locked(self.directory/'phone-flow.lock'), locked(self.directory/'connection.lock'):
             routes=self.routes()
@@ -157,6 +158,9 @@ class PhoneBindings:
             if expected_route_id is not None:
                 require(assigned==[expected_route_id], 'X_PAYER_SELECTION_CHANGED')
             current=self.current_payer(routes)
+            for key,row in routes.items():
+                if row['payer'] in (payer,current):
+                    require_available(self.platform,key)
             if current!=payer:
                 require(current==expected_payer,'X_PAYER_SELECTION_CHANGED')
                 last=read_optional(self.directory/'phone-latest.json')
@@ -206,6 +210,7 @@ class PhoneBindings:
                 'state':'AVAILABLE' if routes else 'PAYER_AUTHORIZATION_REQUIRED'}
 
     def save_route(self, client_id, name, payer, purpose, new_payer=False):
+        from .x_payer_removal import require_available
         require(valid_client_id(client_id) and all(valid_application_name(x) for x in (name,payer,purpose)),
                 'X_PHONE_ROUTE_INVALID')
         key=fingerprint(['x-phone-app',client_id])
@@ -213,6 +218,10 @@ class PhoneBindings:
         self.platform._prepare()
         with locked(self.directory/'phone-flow.lock'):
             routes=self.routes()
+            require_available(self.platform,key)
+            for current_key,current_app in routes.items():
+                if current_app['payer'] == payer:
+                    require_available(self.platform,current_key)
             require(key not in routes or routes[key]==row,'X_PHONE_ROUTE_ALREADY_ASSIGNED')
             require(not any(k!=key and item['purpose'].casefold()==purpose.casefold()
                             for k,item in routes.items()),'X_PHONE_PURPOSE_ALREADY_ASSIGNED')

@@ -361,19 +361,32 @@ def native_page_body(logo, platform_settings, *, x_home_html="", capability_html
    <strong id="xPayerRailName">正在读取…</strong>
    <span id="xPayerRailApp" aria-label="本机登记 App">App 未知</span>
    <small class="x-payer-rail-state" id="xPayerRailState">正在核对本机记录</small>
+   <button id="xPayerRailRemove" type="button" aria-controls="xPayerRailRemoval" hidden>移除本机登记</button>
   </div>
   <button id="xPayerRailBind" type="button" aria-controls="xPayerRailRegistration" aria-expanded="false" hidden>绑定</button>
  </section>
- <form id="xPayerRailRegistration" aria-label="登记开发者账户" novalidate hidden>
+ <form id="xPayerRailRegistration" aria-label="登记开发者账户" autocomplete="off" novalidate hidden>
   <button id="xPayerRegistrationConsole" type="button">打开 X Developer Console</button>
   <label>App 名称<input name="name" autocomplete="off" required maxlength="160"></label>
   <label>公开 OAuth Client ID<input name="client_id" autocomplete="off" spellcheck="false" required maxlength="4096"></label>
+  <label id="xPayerRegistrationBearerField">Bearer Token（可选，仅查余额）
+   <input id="xPayerRegistrationBearer" type="password" autocomplete="new-password" spellcheck="false" maxlength="4096">
+  </label>
   <p class="help" id="xPayerRegistrationStatus" role="status"></p>
   <div class="x-payer-rail-form-actions">
    <button id="xPayerRegistrationSave" class="primary" type="submit" disabled>绑定</button>
    <button id="xPayerRegistrationCancel" type="button">收起</button>
   </div>
  </form>
+ <section id="xPayerRailRemoval" aria-label="移除本机开发者账户登记" hidden>
+  <strong id="xPayerRemovalApp"></strong>
+  <p>只移除这台 Mac 上的开发者账户登记和当前 App 的余额凭据，停止自动查余额。X 官方 App、运营号授权、排期、账本和原回执都会保留。</p>
+  <p class="help" id="xPayerRemovalStatus" role="status"></p>
+  <div class="x-payer-rail-form-actions">
+   <button id="xPayerRemovalConfirm" type="button">确认移除</button>
+   <button id="xPayerRemovalCancel" type="button">取消</button>
+  </div>
+ </section>
 </aside>
 <div id="wechatWorkspaceMain">
 <p id="platformAccountEmpty" class="notice" role="status" hidden></p>
