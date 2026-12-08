@@ -121,7 +121,11 @@ function OADouyinVideoDesk({ui,action,showcase,avatar,accountLabel,settings,open
  let list=null,busy=false;
  const showcaseUrls=[];
  const text=(tag,value,cls)=>{const n=document.createElement(tag);if(value)n.textContent=value;if(cls)n.className=cls;return n;};
- const make=(name,handler)=>{const n=text('button',name,'dy-action');n.type='button';n.onclick=handler;return n;};
+ const make=(name,handler,glyph)=>{
+   const n=text('button',name,'dy-action');n.type='button';n.onclick=handler;
+   if(glyph){const label=text('span',name);n.replaceChildren(openAhoyGlyph(glyph),label);}
+   return n;
+ };
  const tools=()=>text('div',null,'dy-controls');
  const headline=(title,actions)=>{
    const n=text('header',null,'dy-head');n.append(text('h2',title,'dy-title'));
@@ -256,7 +260,8 @@ function OADouyinVideoDesk({ui,action,showcase,avatar,accountLabel,settings,open
    const works=text('section',null,'dy-works'),bar=text('header',null,'dy-section-title'),actions=tools();
    const input=text('input',null,'dy-file-input');input.type='file';input.accept='video/mp4,video/quicktime,.mp4,.mov';
    const status=text('p',null,'dy-caption');status.setAttribute('role','status');
-   const add=make('选取本地视频',()=>input.click()),pick=make('从画布选成片',()=>void chooseFilm());
+   const add=make('选取本地视频',()=>input.click(),'video'),pick=make('从画布选成片',()=>void chooseFilm(),'image');
+   actions.classList.add('oa-peer-actions');
    input.onchange=()=>void importFile(input.files?.[0],status,add);
    actions.append(pick,add,input);bar.append(text('h3','待审与待发'),actions);works.append(bar,status);
    const grid=text('div',null,'dy-grid'),remoteTools=tools();works.append(grid,remoteTools);root.append(works);
@@ -304,7 +309,7 @@ function OADouyinVideoDesk({ui,action,showcase,avatar,accountLabel,settings,open
          if(stamp===generation){list.published=value;draw();}
        }catch(_){if(stamp===generation)copy.textContent='暂时无法读取下一页。';}
      }));
-     if(['NOT_AUTHORIZED','AUTHORIZATION_REQUIRED'].includes(page?.status))actionsRow.append(make('账号设置',()=>settings()));
+     if(['NOT_AUTHORIZED','AUTHORIZATION_REQUIRED'].includes(page?.status))actionsRow.append(make('账号设置',()=>settings(),'gear'));
    };
    draw();
    if(list)return;
@@ -355,8 +360,9 @@ function OADouyinVideoDesk({ui,action,showcase,avatar,accountLabel,settings,open
  async function showWork(row){
    clear();
    const stamp=generation,controls=tools(),original=originalLink(row.share_url);
-   controls.append(make('返回账号主页',()=>showAccount()));
-   if(original)controls.append(make('打开抖音原作',()=>void openLink(original)));
+   controls.classList.add('oa-peer-actions');
+   controls.append(make('返回账号主页',()=>showAccount(),'back'));
+   if(original)controls.append(make('打开抖音原作',()=>void openLink(original),'external'));
    if(row.draft_id)controls.append(make('查看本机原片',()=>void review(row.draft_id)));
    if(row.remote)controls.append(make('查看官网原片',()=>void review(row.remote.draft_ref,row.remote)));
    root.append(headline(row.title||'作品数据',controls),text('p',date(row.created_at),'dy-caption'));
@@ -470,7 +476,7 @@ function OADouyinVideoDesk({ui,action,showcase,avatar,accountLabel,settings,open
  async function chooseFilm(){
    clear();
    const stamp=generation,controls=tools(),picker=text('div',null,'dy-chooser'),status=text('p','选择画布项目','dy-caption');
-   controls.append(make('返回账号主页',()=>showAccount()));
+   controls.append(make('返回账号主页',()=>showAccount(),'back'));
    root.append(headline('从画布选成片',controls),status,picker);
    try{
      const value=await read('PROJECTS');
@@ -515,7 +521,7 @@ function OADouyinVideoDesk({ui,action,showcase,avatar,accountLabel,settings,open
    clear();
    const stamp=generation,controls=tools(),status=text('p','正在读取原视频…','dy-caption');
    status.setAttribute('role','status');
-   controls.append(make('返回账号主页',()=>showAccount()));
+   controls.append(make('返回账号主页',()=>showAccount(),'back'));
    root.append(headline('发布审片',controls),status);
    try{
      const reply=remote?await read('REMOTE_READ',{draft_ref:id}):await read('READ',{draft_id:id});
@@ -567,9 +573,9 @@ function OADouyinVideoDesk({ui,action,showcase,avatar,accountLabel,settings,open
        finally{save.disabled=false;}
      });
      const handoffStatus=text('div',null,'ob-douyin-code');
-     const direct=tools();
-     const prepare=make('准备抖音扫码',()=>void handoff(true));
-     const inspect=make('查回原投稿',()=>void handoff(false));
+     const direct=tools();direct.classList.add('oa-peer-actions');
+     const prepare=make('准备抖音扫码',()=>void handoff(true),'post');
+     const inspect=make('查回原投稿',()=>void handoff(false),'receipt');
      const uploader=text('p','扫码后在抖音 App 核对并确认。封面选帧仅供本机审看。','dy-caption');
      const readonly=()=>{for(const node of [caption,shortTitle,topics,visibility,download,cover,save])node.disabled=row.state!=='DRAFT';};
      async function handoff(start){

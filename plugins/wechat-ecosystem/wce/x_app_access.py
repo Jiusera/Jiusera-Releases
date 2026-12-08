@@ -1,5 +1,7 @@
 """App-only X credentials scoped to the registered developer app."""
+from hmac import compare_digest, digest
 import re
+from secrets import token_bytes
 from threading import RLock
 
 from .contracts import WCEError
@@ -21,6 +23,8 @@ class AppAccess:
         self.keychain_factory = keychain
         self.pending = None
         self.lock = RLock()
+        self.balance_evidence = None
+        self._balance_evidence_key = token_bytes(32)
 
     @staticmethod
     def scope(account):
@@ -42,11 +46,45 @@ class AppAccess:
     def remove(self, app):
         scope = self.scope(app)
         with self.lock:
+            self.clear_balance_evidence(scope)
             store = self.keychain_factory()
             with store.without_user_interaction():
                 store.delete(scope)
             if self.pending is not None and self.pending[1] == scope:
                 self.close()
+
+    def clear_balance_evidence(self, scope):
+        with self.lock:
+            if self.balance_evidence is not None and self.balance_evidence[0] == scope:
+                self.balance_evidence = None
+
+    def note_balance_result(self, scope, generation, state, *, token=None, observed_at=None):
+        # A process-local proof only. Never retain the token or persist the comparison tag.
+        witness = self._balance_witness(token) if token is not None else None
+        with self.lock:
+            self.balance_evidence = (scope, generation, state, witness, observed_at)
+
+    def balance_connection(self, app, generation, snapshot):
+        with self.lock:
+            evidence = self.balance_evidence
+        if evidence is None or evidence[:2] != (self.scope(app), generation):
+            return None
+        _, _, state, witness, observed_at = evidence
+        if state != 'OBSERVED':
+            return {'state':state}
+        if not snapshot or snapshot['observed_at'] != observed_at:
+            return None
+        try:
+            current = self._balance_witness(self.token(app))
+        except (WCEError, OSError, UnicodeError):
+            return None
+        with self.lock:
+            if self.balance_evidence is evidence and compare_digest(witness, current):
+                return {'state':'OBSERVED','observed_at':observed_at}
+        return None
+
+    def _balance_witness(self, token):
+        return digest(self._balance_evidence_key, token.reveal_for_adapter().encode('ascii'), 'sha256')
 
     def close(self):
         with self.lock:
@@ -115,6 +153,7 @@ class AppAccess:
                 if actual_purpose != purpose or not re.fullmatch(
                         r'[A-Za-z0-9._~+%/=-]{1,4096}', secret.reveal_for_adapter()):
                     raise WCEError('X_APP_BEARER_INVALID')
+                self.clear_balance_evidence(scope)
                 self.keychain_factory().put(scope, secret)
                 return {'state': 'CONFIGURED_UNVERIFIED'}
             finally:

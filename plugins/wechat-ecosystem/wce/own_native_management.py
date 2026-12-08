@@ -3675,6 +3675,7 @@ def resource():
     from .management_interactions import STYLE as interaction_style, SCRIPT as interaction_script
     from .workflow_guide_ui import STYLE as guide_style, SCRIPT as guide_script
     from .workbench_ui import STYLE as workbench_style, SCRIPT as workbench_script, relief_style, trend_resource
+    from .openahoy_action_ui import SCRIPT as oa_action_script, STYLE as oa_action_style
     from .openahoy_board_ui import STYLE as openahoy_board_style, SCRIPT as openahoy_board_script
     from .douyin_video_desk_ui import STYLE as douyin_style, SCRIPT as douyin_script, platform_art_script
     from .studio_ui import resource as studio_resource
@@ -3721,8 +3722,7 @@ def resource():
     from .x_billing_ui import SCRIPT as x_payer_script, STYLE as x_payer_style
     overview='<section id="xOverview" aria-label="X 平台总览" hidden>'
     x_home_html=x_home_html.replace(overview,overview+x_payer_overview,1)+x_payer_page
-    home_action='<button type="button" id="xHomeSettings">设置</button>'
-    x_home_html=x_home_html.replace(home_action,home_action+x_payer_account,1)
+    x_home_html=x_home_html.replace('<!-- x-account-actions -->',x_payer_account,1)
     from .xhs_management_ui import HTML as xhs_html, SCRIPT as xhs_script
     from .platform_branding import script as platform_branding_script
     from .result_surface_ui import STYLE as result_style, DIALOG_SCRIPT as result_script
@@ -3736,8 +3736,8 @@ def resource():
         + '<style>' + studio_resource('css') + font_style() + NATIVE_FINISH_STYLE + video_style + provider_style + audio_style + stats_style + gif_style + HOME_STYLE + frame_style + monitor_style + director_style + review_style + characters_style + canvas_style + interaction_style + wechat_workspace_style + wechat_overview_style + wechat_setup_style + wechat_setup_preview_style + wechat_articles_style + PLATFORM_ACCOUNT_NAV_STYLE + guide_style + workbench_style + profile_style + jiusera_header_style() + openahoy_board_style + douyin_style + assets_style + sources_style + trend_resource('css') + relief_style() + model_layout_style + card_motion_style + '</style>'
         + mark_chrome(native_page_body(LOGO, settings_html(templates=True) + x_html + xhs_html + project_html, x_home_html=x_home_html, capability_html=capability_html))
         + '<style>' + wechat_desk_style + wechat_content_style + wechat_operator_style + wechat_home_style + wechat_recovery_style + pressure_style + result_style + x_payer_style + '</style>' + x_payer_dialog
-        + '<style id="jiusera-select-style">' + capability_style + select_style + '</style>'
-        + '<script>' + pressure_script + WORKSPACE_THEME + locale_script() + platform_branding_script() + wechat_recovery_script + settings_script(compact=True) + credential_seal_script + wechat_articles_script + wechat_home_script + wechat_overview_script + wechat_operator_script + wechat_desk_script + video_script + frame_script + provider_script + vidmuse_script + audio_script + stats_script + monitor_script + canvas_script + review_script + director_script + character_turntable_script + characters_script + assets_script + ark_assets_script + sources_script + x_operations_script + x_collections_script + x_script + x_payer_script + xhs_script + schedule_script + operating_script + project_script + interaction_script + guide_script + trend_resource('js') + workbench_script + platform_art_script() + douyin_script + openahoy_board_script + writing_rules_script + card_motion_script + studio_resource('js') + model_layout_script + capability_script + profile_script + result_script + SCRIPT + '</script></body></html>')
+        + '<style id="jiusera-select-style">' + capability_style + select_style + oa_action_style + '</style>'
+        + '<script>' + pressure_script + WORKSPACE_THEME + locale_script() + platform_branding_script() + oa_action_script + wechat_recovery_script + settings_script(compact=True) + credential_seal_script + wechat_articles_script + wechat_home_script + wechat_overview_script + wechat_operator_script + wechat_desk_script + video_script + frame_script + provider_script + vidmuse_script + audio_script + stats_script + monitor_script + canvas_script + review_script + director_script + character_turntable_script + characters_script + assets_script + ark_assets_script + sources_script + x_operations_script + x_collections_script + x_script + x_payer_script + xhs_script + schedule_script + operating_script + project_script + interaction_script + guide_script + trend_resource('js') + workbench_script + platform_art_script() + douyin_script + openahoy_board_script + writing_rules_script + card_motion_script + studio_resource('js') + model_layout_script + capability_script + profile_script + result_script + SCRIPT + '</script></body></html>')
     return {'contents': [{'uri': RESOURCE, 'mimeType': MIME, 'text': html,
         '_meta': {'ui': {'csp': {'connectDomains': [], 'resourceDomains': ['https://pbs.twimg.com', 'https://wx.qlogo.cn', 'https://thirdwx.qlogo.cn', 'https://mmbiz.qpic.cn', 'https://mmbiz.qlogo.cn', 'https://cdn1.suno.ai',
                                                                  'https://cdn2.suno.ai', 'https://suno-data-uploads.s3.amazonaws.com', 'https://acemusic.ai'], 'frameDomains': []}},

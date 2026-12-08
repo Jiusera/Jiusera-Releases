@@ -616,29 +616,13 @@ function OAOpenAhoyBoard({ui,decorate,avatar,manage,reload,openLink,checkService
  const knownScope=['tweet.read','users.read','tweet.write','media.write','offline.access'];
  const writeScopes=['tweet.read','users.read','tweet.write'];
  const healthy=new Set(['BOUND','BOUND_IDLE','CONNECTED','BUSY']);
- const icons={
-   go:'M3 8h9m-4-4 4 4-4 4', chevron:'m6 4 4 4-4 4',
-   list:'M6 4h7M6 8h7m-7 4h7M3 4h.01M3 8h.01M3 12h.01',
-   link:'M6 10 10 6m-3-2 1-1a3 3 0 0 1 4 4l-1 1m-2 4-1 1a3 3 0 0 1-4-4l1-1',
-   external:'M8 3h5v5m0-5-6 6m4 0v4H3V5h4',
-   refresh:'M13 8a5 5 0 1 0-1.5 3.5M13 3v5H8',
-   check:'m3 8 3 3 7-7', close:'m4 4 8 8m0-8-8 8',
- };
  let data={directory:[],rows:[],reads:{}},loaded=false,loading=false;
  let douyinSelection='',douyinSettingsOpen=false;
  function el(tag,key,...args){
    const node=document.createElement(tag);if(key)ui.set(node,key,...args);return node;
  }
- function icon(name){
-   const ns='http://www.w3.org/2000/svg';
-   const svg=document.createElementNS(ns,'svg'),path=document.createElementNS(ns,'path');
-   svg.setAttribute('viewBox','0 0 16 16');svg.setAttribute('aria-hidden','true');
-   path.setAttribute('d',icons[name]);path.setAttribute('fill','none');path.setAttribute('stroke','currentColor');
-   path.setAttribute('stroke-width','1.5');path.setAttribute('stroke-linecap','round');path.setAttribute('stroke-linejoin','round');
-   svg.append(path);return svg;
- }
  function decorateButton(node,key,glyph){
-   node.classList.add('ob-button');node.replaceChildren(icon(glyph),el('span',key));
+   node.classList.add('ob-button');node.replaceChildren(openAhoyGlyph(glyph),el('span',key));
  }
  function button(key,glyph,action,short){
    const node=el('button');node.type='button';node.onclick=action;
@@ -758,7 +742,7 @@ function OAOpenAhoyBoard({ui,decorate,avatar,manage,reload,openLink,checkService
    }
    appendAccountEvidence(node,row,stale);
    if(!stale){
-     const actions=el('div');actions.className='ob-actions';
+     const actions=el('div');actions.className='ob-actions oa-peer-actions';
      const action=button('管理账号','go',()=>goToAccount(row), '管理');
      actions.append(action);
      if(row.binding_revision&&row.account_id&&(row.authorization?.state==='ACTION_REQUIRED'||
@@ -849,7 +833,7 @@ function OAOpenAhoyBoard({ui,decorate,avatar,manage,reload,openLink,checkService
    if(adapter?.douyin_login_supported&&loaded&&!stale){
      const action=button(row?'核验本号授权':'绑定抖音账号','link',
        event=>row?void callDouyin('BEGIN_PROFILE',{connection_id:row.connection_id}):beginDouyin(event));
-     const controls=el('div');controls.className='ob-actions';controls.append(action);
+     const controls=el('div');controls.className='ob-actions oa-peer-actions';controls.append(action);
      if(row){
        const connect=button('接通官网工作台','link',async()=>{
          try{
@@ -899,7 +883,7 @@ function OAOpenAhoyBoard({ui,decorate,avatar,manage,reload,openLink,checkService
    if(current.read?.read_at)capabilities.append(timeLine('本机清单读取：{0}',current.read.read_at));
    body.append(capabilities);
    for(const service of mcpServices[id]||[])body.append(serviceSection(service));
-   const actions=el('div');actions.className='ob-actions';
+   const actions=el('div');actions.className='ob-actions oa-peer-actions';
    if(current.adapter&&current.state!=='FAILED'){
      actions.append(button('前往账号管理','go',()=>{
        dialog.close();
@@ -921,7 +905,7 @@ function OAOpenAhoyBoard({ui,decorate,avatar,manage,reload,openLink,checkService
    const status=el('p','待通过官方授权');status.className='help';status.setAttribute('role','status');section.append(status);
    const endpointStatus=el('p');endpointStatus.className='help';endpointStatus.setAttribute('role','status');
    const probeTime=el('div');section.append(endpointStatus,probeTime);
-   const actions=el('div');actions.className='ob-actions';
+   const actions=el('div');actions.className='ob-actions oa-peer-actions';
    actions.append(button('官方接入指南','external',async()=>{
      try{await openLink(service.guide);}catch(_){ui.set(status,'当前宿主无法打开链接，请从平台官方入口访问。');}
    },'官方指南'));
@@ -1028,7 +1012,7 @@ function OAOpenAhoyBoard({ui,decorate,avatar,manage,reload,openLink,checkService
  railName.onclick=()=>chooseDouyin('');
  const railToggle=el('button');railToggle.className='oa-account-rail-toggle';railToggle.type='button';
  railToggle.setAttribute('aria-controls','douyinAccountList');railToggle.setAttribute('aria-expanded','false');
- railToggle.hidden=true;railToggle.setAttribute('aria-label','展开账号列表');railToggle.append(icon('chevron'));
+ railToggle.hidden=true;railToggle.setAttribute('aria-label','展开账号列表');railToggle.append(openAhoyGlyph('chevron'));
  railTools.append(railName,railToggle);
  const railPanel=el('div');railPanel.className='oa-account-rail-panel';
  douyinList.className='oa-account-rail-list';douyinList.id='douyinAccountList';
@@ -1049,7 +1033,7 @@ function OAOpenAhoyBoard({ui,decorate,avatar,manage,reload,openLink,checkService
  for(const [feature,state] of [['作品与统计','需要对应数据权限'],['内容投稿','用抖音 App 扫码，核对后确认发表']])
    capabilityList.append(el('dt',feature),el('dd',state));
  const docFeedback=el('p');docFeedback.setAttribute('role','status');docFeedback.hidden=true;
- const accessLinks=el('div');accessLinks.className='ob-actions';
+ const accessLinks=el('div');accessLinks.className='ob-actions oa-peer-actions';
  for(const [label,url] of [...links[douyin].slice(0,2),['抖音 MCP 官方指南',mcpServices[douyin][0].guide]])accessLinks.append(button(label,'external',async()=>{
    try{await openLink(url);docFeedback.hidden=true;}
    catch(_){ui.set(docFeedback,'当前宿主无法打开链接，请从平台官方入口访问。');docFeedback.hidden=false;}
@@ -1146,7 +1130,7 @@ function OAOpenAhoyBoard({ui,decorate,avatar,manage,reload,openLink,checkService
  const postFile=el('input');postFile.type='file';postFile.accept='video/mp4,.mp4';sourceLabel.append(postFile);
  const postTarget=el('p'),postStatus=el('p');postStatus.setAttribute('role','status');
  const postCode=el('div');postCode.className='ob-douyin-code';
- const postActions=el('div');postActions.className='ob-actions';
+ const postActions=el('div');postActions.className='ob-actions oa-peer-actions';
  const prepareCode=button('生成投稿二维码','go',()=>void requestCode(true));
  const restoreCode=button('查回原扫码','refresh',()=>void requestCode(false));
  postActions.append(prepareCode,restoreCode);

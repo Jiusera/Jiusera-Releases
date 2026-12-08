@@ -97,20 +97,9 @@ function OACompleteResult(dialog,{title,detail='',dismiss=()=>dialog.close(),act
 }
 """
 
-PANEL_SCRIPT = COUNTDOWN + r"""
-const hint=document.getElementById('hint'),manual=document.getElementById('closeResult');
-function finish(){
- try{window.close();}catch(_){}
- setTimeout(()=>{
-   if(!window.closed){
-     hint.textContent='浏览器未能自动关闭，请手动关闭此页并返回 Jiusera。';
-     manual.hidden=false;
-   }
- },350);
-}
-manual.onclick=finish;
-try{window.opener=null;}catch(_){}
-OAResultCountdown(seconds=>{hint.textContent=seconds+' 秒后自动关闭';},finish);
+PANEL_SCRIPT = """
+try{window.close();}catch(_){}
+if(!window.closed){try{window.opener=null;}catch(_){}}
 """
 
 
@@ -121,9 +110,7 @@ def result_page(nonce, *, title, saved, failure):
 
     css = NATIVE_FINISH_STYLE + font_style() + jiusera_header_style() + STYLE
     status = ('<span class="oa-result-mark" aria-hidden="true">✓</span>'
-              '<h1>账号已核对并保存</h1><p id="hint" class="oa-result-time">5 秒后自动关闭</p>'
-              '<div class="oa-result-actions"><button id="closeResult" class="oa-result-primary" hidden>'
-              '关闭此页</button></div>') if saved else '<h1>授权未完成</h1><p>' + escape(failure) + '</p>'
+              '<h1>账号已核对并保存</h1><p>请返回 Jiusera。此页若仍打开，可以直接关闭。</p>') if saved else '<h1>授权未完成</h1><p>' + escape(failure) + '</p>'
     script = f'<script nonce="{nonce}">{PANEL_SCRIPT}</script>' if saved else ''
     return (f'<!doctype html><html lang="zh-CN"><meta charset="utf-8">'
             f'<meta name="viewport" content="width=device-width,initial-scale=1"><title>{escape(title)}</title>'

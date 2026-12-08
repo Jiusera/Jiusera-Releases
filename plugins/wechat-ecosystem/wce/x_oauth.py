@@ -182,6 +182,8 @@ class OAuthFlow:
                     tokens = self.api.exchange(self.client_id, values['code'][0], verifier)
                 exchange = False
                 result = self.finish(self.client_id, tokens, self.commit_guard)
+                if not self._committed:
+                    raise WCEError('X_AUTHORIZATION_RESULT_UNKNOWN')
                 state = 'BOUND'
         except AuthorizationAccountMismatch as error:
             result = {'error':error.code, **error.handles}

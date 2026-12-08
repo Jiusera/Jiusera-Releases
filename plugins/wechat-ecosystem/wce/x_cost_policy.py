@@ -192,6 +192,7 @@ def followers_read(platform,connection_id,binding_revision,request_id,max_result
 
 def check_balance(platform,connection_id=None,binding_revision=None,request_id=None,*,payer_route=None):
     from .x_app_access import AppAccess
+    from .x_payer_removal import revision
 
     def selected_app():
         if payer_route is not None:
@@ -204,22 +205,34 @@ def check_balance(platform,connection_id=None,binding_revision=None,request_id=N
     cache=platform.root/('app-balance-'+scope+'.json')
     receipt=_receipt_path(platform,{'credential_scope':scope},'balance',request_id)
     with locked(cache.with_suffix('.lock')):
-        with locked(platform.root/'connection.lock'):
-            app=selected_app()
-            require(AppAccess.scope(app)==scope,'X_APP_BINDING_CHANGED')
-            old=read_optional(receipt)
-            if old is not None:
-                return old
-            token=platform.app_access.token(app)
-            pending={'state':'RESULT_UNKNOWN','sent_at':platform.clock()}
-            atomic_write(receipt,pending)
-        with x_spending.request(platform.api,'app_balance'):
-            value=platform.api.credits(token)
-        with locked(platform.root/'connection.lock'):
-            require(AppAccess.scope(selected_app())==scope,'X_APP_BINDING_CHANGED')
-            result={'state':'OBSERVED','observed_at':platform.clock(),**value}
-            atomic_write(cache,result)
-            atomic_write(receipt,result)
+        generation=None
+        try:
+            with locked(platform.root/'connection.lock'):
+                app=selected_app()
+                require(AppAccess.scope(app)==scope,'X_APP_BINDING_CHANGED')
+                old=read_optional(receipt)
+                if old is not None:
+                    return old
+                if payer_route is not None:
+                    generation=revision(platform,payer_route)
+                    platform.app_access.note_balance_result(scope,generation,'CHECKING')
+                token=platform.app_access.token(app)
+                pending={'state':'RESULT_UNKNOWN','sent_at':platform.clock()}
+                atomic_write(receipt,pending)
+            with x_spending.request(platform.api,'app_balance'):
+                value=platform.api.credits(token)
+            with locked(platform.root/'connection.lock'):
+                require(AppAccess.scope(selected_app())==scope,'X_APP_BINDING_CHANGED')
+                result={'state':'OBSERVED','observed_at':platform.clock(),**value}
+                atomic_write(cache,result)
+                atomic_write(receipt,result)
+                if generation is not None:
+                    platform.app_access.note_balance_result(scope,generation,'OBSERVED',
+                        token=token,observed_at=result['observed_at'])
+        except Exception:
+            if generation is not None:
+                platform.app_access.note_balance_result(scope,generation,'FAILED')
+            raise
         return result
 
 
@@ -444,6 +457,9 @@ def billing_directory(platform,period,*,payer=None,include_app_balances=True):
                     group['removal_revision']=removal['request_id'] if removal else x_payer_removal.NO_REMOVAL
                     if explicit_route==key:
                         group['balance_target']['removal_revision']=group['removal_revision']
+                        connection=platform.app_access.balance_connection(configured,group['removal_revision'],group['balance'])
+                        if connection:
+                            group['balance_connection']=connection
     pending=[]
     for key,removal in removals.items():
         app=removal['app']

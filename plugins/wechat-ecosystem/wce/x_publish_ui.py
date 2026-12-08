@@ -1,4 +1,6 @@
 """Explicit native publishing through the same host-gated X tools."""
+from .openahoy_action_ui import icon as action_icon
+
 HTML = '''
 <style>
 #xNativePublish{margin-block:10px;overflow-wrap:anywhere}
@@ -22,17 +24,17 @@ HTML = '''
  <label><input id="xNativeAI" type="checkbox">随帖披露 AI 生成的媒体</label>
  <p class="help" id="xNativePrice"></p>
  <label><input id="xNativeConfirm" type="checkbox">已核对当前账号、原稿和素材，确认此原请求尚未提交给 X。</label>
- <div class="actions">
-  <button id="xNativeCheck" type="button">查询原请求</button>
-  <button id="xNativePoll" type="button" hidden>查看原媒体回执</button>
-  <button id="xNativeUpload" type="button">准备原素材</button>
-  <button id="xNativeSend" type="button" class="primary">发这条 X 帖</button>
-  <button id="xNativeReadback" type="button">核对原帖链接</button>
+ <div class="actions oa-peer-actions">
+  <button id="xNativeCheck" type="button">'''+action_icon('info')+'''查询原请求</button>
+  <button id="xNativePoll" type="button" hidden>'''+action_icon('receipt')+'''查看原媒体回执</button>
+  <button id="xNativeUpload" type="button">'''+action_icon('image')+'''准备原素材</button>
+  <button id="xNativeSend" type="button" class="primary">'''+action_icon('post')+'''发这条 X 帖</button>
+  <button id="xNativeReadback" type="button">'''+action_icon('link')+'''核对原帖链接</button>
  </div>
  <p class="help" id="xNativeKnownPostHelp" hidden>使用原发布账号只读核对一次。X 可能收取读取费用。</p>
  <p id="xNativePublishStatus" class="notice" role="status"></p>
  <button id="xNativeRecoveryAuthorize" type="button" hidden
-  title="完成授权后可能产生一次身份读取费用">恢复原单授权</button>
+  title="完成授权后可能产生一次身份读取费用">'''+action_icon('swap')+'''恢复原单授权</button>
  <a id="xNativePostLink" href="#" hidden>打开已核对的原帖</a>
 </details>'''
 

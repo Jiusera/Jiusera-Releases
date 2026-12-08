@@ -1,35 +1,67 @@
 """X binding and billing within the registered OpenAhoy management resource."""
-import json
-
-from .own_management_ui import icon
+from .openahoy_action_ui import icon
 
 STYLE = '''
-body.oa-management.oa-native.oa-x-workspace:has(#xPayerPage:not([hidden])) .oa-content{overflow:hidden}
-body.oa-management.oa-native.oa-x-workspace:has(#xPayerPage:not([hidden])) #nativeWorkspace:not([hidden]){block-size:100%}
+body.oa-management.oa-native.oa-x-workspace:has(#xPayerPage:not([hidden])) .oa-content{
+ overflow:hidden;scrollbar-gutter:auto;padding-inline:var(--oa-rail-edge)
+}
+body.oa-management.oa-native.oa-x-workspace:has(#xPayerPage:not([hidden])) #nativeWorkspace:not([hidden]){
+ --x-bill-gutter:max(calc(var(--oa-rail-width) + var(--oa-account-gap)),var(--wb-tool-gutter));
+ block-size:100%;grid-template-columns:var(--x-bill-gutter) minmax(0,1fr) var(--x-bill-gutter);column-gap:0
+}
 body.oa-management.oa-native.oa-x-workspace:has(#xPayerPage:not([hidden])) #nativeWorkspace>#wechatWorkspaceMain{
- grid-template-rows:minmax(0,1fr);align-items:stretch
+ grid-template-rows:minmax(0,1fr);align-items:stretch;width:min(100%,1448px)
 }
 .oa-native:has(#xPayerPage:not([hidden])) #nativeWorkspace>.oa-account-header,
 .oa-native:has(#xPayerPage:not([hidden])) #nativeWorkspace>.oa-footer,
 .oa-native:has(#xPayerPage:not([hidden])) #wechatWorkspaceMain>:not(#xPayerPage){display:none}
 body.oa-management.oa-native.oa-x-workspace:has(#xPayerPage:not([hidden])) #platformAccountRail :is(#accountPanel,#platformAccountRailToggle){display:none}
 .oa-native:has(#xPayerPage:not([hidden])) #platformAccountRail{
- display:flex;flex-direction:column;max-block-size:calc(100dvh - var(--wb-dock,64px) - 66px)
+ display:flex;flex-direction:column;inline-size:var(--oa-rail-width);max-block-size:calc(100dvh - var(--wb-dock,64px) - 66px)
 }
 .oa-native:has(#xPayerPage:not([hidden])) #platformAccountRail>:is(.oa-account-rail-tools,#xPayerAccountRail){flex:none}
 #xPayerAccountRail{
- position:relative;display:grid;align-content:center;gap:10px;min-width:0;min-block-size:156px;
- margin:var(--account-inset);padding:15px;border-radius:18px;color:var(--oh-text,var(--ink));
+ position:relative;display:grid;align-content:center;gap:9px;min-width:0;min-block-size:66px;
+ margin:var(--account-inset);padding:11px;border-radius:16px;color:var(--oh-text,var(--ink));
  background:var(--oh-surface,var(--wb-panel));box-shadow:var(--oh-control);
 }
-#xPayerRailDetails{display:grid;gap:7px;min-width:0}
-#xPayerRailDetails strong{font-size:16px;line-height:1.35;overflow-wrap:anywhere}
-#xPayerRailDetails small{color:var(--muted)}
-.x-payer-rail-symbol{display:flex;align-items:center;gap:8px}
-#xPayerRailApp{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
-.x-payer-rail-state{display:flex;align-items:center;gap:5px;font-size:11px;line-height:1.3}
-.x-payer-rail-state::before{content:"";width:5px;height:5px;border-radius:50%;background:currentColor;flex:none}
-#xPayerRailState:empty{display:none}
+#xPayerRailDetails{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:8px;min-width:0}
+.x-payer-rail-identity{display:grid;align-content:center;min-width:0}
+#xPayerRailName{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;line-height:1.4}
+.x-payer-rail-indicator{position:relative;justify-self:start;display:grid;align-items:center;min-height:22px}
+#xPayerRailState{
+ position:relative;display:grid;place-items:center;inline-size:38px;block-size:22px;margin-inline-start:-6px;
+ border-radius:10px;outline-offset:0
+}
+#xPayerRailState::before{
+ content:"";box-sizing:border-box;inline-size:26px;block-size:9px;border-radius:999px;
+ border:1px solid light-dark(#7c879955,#7d8fa65e);
+ background:linear-gradient(light-dark(#d8dee7,#687482),light-dark(#b5bfcd,#414b59));
+ box-shadow:inset 0 1px 0 #ffffff6b,0 1px 2px #1b2c4326
+}
+#xPayerRailState[data-state="connected"]::before{
+ border-color:light-dark(#297c564f,#7ce1aa6a);
+ background:linear-gradient(light-dark(#7cd5a7,#78e9b5),light-dark(#36a975,#3cba86));
+ box-shadow:inset 0 1px 0 #ffffff80,0 1px 3px light-dark(#268b5240,#6cdfa75e)
+}
+.x-payer-rail-hint,.x-payer-rail-popover{
+ position:absolute;z-index:4;border-radius:10px;padding:7px 9px;
+ background:var(--oh-surface,var(--wb-panel));box-shadow:var(--oh-floating,var(--wb-depth));
+ color:var(--oh-text,var(--ink));font-size:12px;line-height:1.4
+}
+.x-payer-rail-hint{
+ display:none;inset:100% auto auto 0;width:max-content;max-width:min(230px,calc(100vw - 52px));pointer-events:none
+}
+#xPayerRailState:is(:hover,:focus-visible)+.x-payer-rail-hint{display:block}
+#xPayerRailActions{position:relative}
+#xPayerRailActions summary{
+ display:grid;place-items:center;inline-size:28px;block-size:30px;border-radius:9px;list-style:none;
+ cursor:pointer;font-size:19px;line-height:1;color:var(--oh-text,var(--ink))
+}
+#xPayerRailActions summary::-webkit-details-marker{display:none}
+#xPayerRailActions summary:hover,#xPayerRailActions[open] summary{background:var(--oh-inset,var(--surface))}
+:is(#xPayerRailState,#xPayerRailActions summary):focus-visible{outline:2px solid var(--oa-focus)}
+.x-payer-rail-popover{inset:calc(100% + 4px) 0 auto auto;width:max-content}
 :is(#xPayerAccountRail,#xPayerPage) .x-bill-glyph{
  display:grid;place-items:center;width:30px;height:30px;border-radius:10px;flex:none;
  background:color-mix(in srgb,var(--x-bill-tint,var(--oh-selected,var(--accent))) 11%,transparent);
@@ -62,6 +94,16 @@ body.oa-management.oa-native.oa-x-workspace:has(#xPayerPage:not([hidden])) #plat
   background:var(--oh-surface,var(--wb-panel));box-shadow:var(--oh-floating,var(--wb-depth))
  }
  #xPayerAccountRail[data-expanded]:has(#xPayerRailToggle:not([hidden])) #xPayerRailDetails{display:grid}
+ /* A rail form is wider than the compact rail. Give it its own row while it is open. */
+ body.oa-management.oa-native.oa-x-workspace:has(#xPayerPage:not([hidden])) #nativeWorkspace:not([hidden]):has(:is(#xPayerRailRegistration,#xPayerRailRemoval):not([hidden])){
+  grid-template-rows:auto minmax(0,1fr)
+ }
+ body.oa-management.oa-native.oa-x-workspace:has(#xPayerPage:not([hidden])) #nativeWorkspace:has(:is(#xPayerRailRegistration,#xPayerRailRemoval):not([hidden]))>#wechatWorkspaceMain{
+  grid-row:2
+ }
+ .oa-native:has(#xPayerAccountRail[data-expanded] #xPayerRailToggle:not([hidden])):not(:has(:is(#xPayerRailRegistration,#xPayerRailRemoval):not([hidden]))) #xPayerPageTools{
+  padding-block-start:64px
+ }
  #xPayerAccountRail:has(#xPayerRailToggle[hidden]) #xPayerRailDetails{display:none}
  #xPayerAccountRail .x-payer-rail-toggle:not([hidden]),#xPayerRailBind:not([hidden]){
   display:grid;place-items:center;min-height:40px;width:100%;padding:3px;
@@ -72,17 +114,14 @@ body.oa-management.oa-native.oa-x-workspace:has(#xPayerPage:not([hidden])) #plat
  #xPayerAccountRail:has(#xPayerRailBind:not([hidden])):has(+ #xPayerRailRegistration:not([hidden])) #xPayerRailDetails{
   position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;
  }
- #xPayerAccountRail:has(#xPayerRailBind:not([hidden])):has(+ #xPayerRailRegistration:not([hidden])) .x-payer-rail-symbol small,
  #xPayerAccountRail:has(#xPayerRailBind:not([hidden])):has(+ #xPayerRailRegistration:not([hidden])) #xPayerRailDetails > :not(.x-payer-rail-symbol){
   display:none;
  }
  :is(#xPayerRailRegistration,#xPayerRailRemoval):not([hidden]){inline-size:min(270px,calc(100vw - 30px))}
 }
 #xPayerPage{
- display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:10px;min-width:0;min-height:0;
- width:min(100%,1040px);padding:5px 0 0;margin-inline:auto;
- --x-bill-credit:light-dark(#31579a,#b6caff);
- --x-bill-grant:light-dark(#805321,#ebc483)
+ display:grid;grid-template-rows:auto minmax(0,1fr);gap:10px;min-width:0;min-height:0;
+ width:min(100%,1440px);padding:5px 0 0;margin-inline:auto
 }
 #xPayerPage :is(header,footer,nav,.x-payer-page-tools,.x-payer-page-tools-actions){
  display:flex;align-items:center;flex-wrap:wrap;gap:6px 9px;min-width:0
@@ -97,7 +136,11 @@ body.oa-management.oa-native.oa-x-workspace:has(#xPayerPage:not([hidden])) #plat
  justify-content:space-between;padding:1px 0;column-gap:12px
 }
 #xPayerPage .x-payer-page-period{display:flex;align-items:center;gap:7px;white-space:nowrap;margin:0}
-#xPayerPage .x-payer-page-period select{margin:0}
+#xPayerPage .x-payer-period-switch{display:inline-flex;align-items:center;gap:4px}
+#xPayerPage .x-payer-period-switch button{min-height:32px;padding:4px 9px;white-space:nowrap}
+#xPayerPage .x-payer-period-switch button[aria-pressed="true"]{
+ color:var(--oh-selected,var(--accent));box-shadow:var(--oh-press,var(--wb-inset))
+}
 #xPayerPage .x-payer-page-tools-actions{margin-inline-start:auto}
 #xPayerPage :is(button,select,.x-payer-block){max-width:100%;min-width:0}
 #xPayerPage button{min-height:34px;padding:4px 9px;font-size:13px;line-height:1.3}
@@ -115,26 +158,36 @@ body.oa-management.oa-native.oa-x-workspace:has(#xPayerPage:not([hidden])) #plat
 #xPayerSubpageActions{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 #xPayerSubpageStatus:empty,#xPayerSubpageActions:empty{display:none}
 #xPayerPage .x-payer-metric{
- display:grid;align-content:start;gap:9px;min-width:0;padding:15px;border-radius:18px;
+ display:grid;position:relative;align-content:start;gap:4px;min-width:0;padding:12px 14px;border-radius:15px;
  background:var(--oh-surface,var(--wb-panel));box-shadow:var(--oh-control)
 }
 #xPayerPage .x-payer-metric-label{display:flex;align-items:center;gap:8px;min-width:0;font-size:13px;font-weight:600}
-#xPayerPage .x-payer-metric-credit{--x-bill-tint:var(--x-bill-credit)}
-#xPayerPage .x-payer-metric-grant{--x-bill-tint:var(--x-bill-grant)}
-#xPayerPage .x-payer-metric-spend{--x-bill-tint:var(--muted)}
-#xPayerPage .x-payer-metric-total{
- background:linear-gradient(128deg,color-mix(in srgb,var(--oh-selected,var(--accent)) 13%,var(--oh-surface,var(--wb-panel))),var(--oh-surface,var(--wb-panel)) 90%)
+#xPayerPage :is(.x-payer-metric-label,.x-bill-app-name) .x-bill-glyph{
+ width:24px;height:24px;background:none;color:var(--oh-text,var(--ink))
 }
 #xPayerPage .x-payer-metric strong{display:block;font-size:23px;line-height:1.12;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
-#xPayerPage .x-payer-metric-total strong{font-size:clamp(32px,3.2vw,47px);line-height:1;letter-spacing:-.035em}
+#xPayerPage .x-payer-metric-total strong{font-size:clamp(30px,2.65vw,41px);line-height:1;letter-spacing:-.035em}
+#xPayerPage .x-payer-metric-total{
+ --x-bill-balance-green:light-dark(#08734a,#66dc9b);--x-bill-balance-red:#ff0000
+}
+#xPayerPage .x-payer-metric-total[data-balance-tone=green]{--x-bill-balance-tone:var(--x-bill-balance-green)}
+#xPayerPage .x-payer-metric-total[data-balance-tone=red]{--x-bill-balance-tone:var(--x-bill-balance-red)}
+#xPayerPage .x-payer-metric-total[data-balance-tone=transition]{
+ --x-bill-balance-tone:color-mix(in oklch shorter hue,var(--x-bill-balance-red),var(--x-bill-balance-green) var(--x-bill-balance-progress))
+}
+#xPayerPage .x-payer-metric-total[data-balance-tone] :is(.x-payer-metric-label,.oa-fill,strong){
+ color:var(--x-bill-balance-tone)
+}
+#xPayerPage .x-payer-metric-total:is([data-balance-tone=red],[data-balance-tone=transition]) .x-payer-metric-label{
+ -webkit-text-stroke:.2px light-dark(#422322,#ffac9d)
+}
 #xPayerPage .x-payer-metric strong[data-unknown]{color:var(--muted);font-size:18px;font-weight:550}
-#xPayerPage .x-payer-metric-source{color:var(--muted);font-size:11px}
 #xPayerPage nav{gap:6px}
 #xPayerPage nav [role=tab]{background:transparent;box-shadow:none;border-color:transparent;border-radius:10px}
 #xPayerPage nav [aria-selected=true]{color:var(--oh-selected,var(--ink));background:color-mix(in srgb,var(--oh-selected,var(--accent)) 10%,transparent);font-weight:650}
-#xPayerPage .x-payer-page-viewport{display:grid;grid-template-rows:auto minmax(0,1fr);min-block-size:0;min-inline-size:0}
+#xPayerPage .x-payer-page-viewport{position:relative;display:grid;grid-template-rows:auto minmax(0,1fr);min-block-size:0;min-inline-size:0}
 #xPayerPage [role=tabpanel]{
- grid-row:2;min-block-size:0;min-inline-size:0;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;padding:3px;
+ grid-row:2;min-block-size:0;min-inline-size:0;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable both-edges;padding:3px;
 }
 #xPayerPage [role=tabpanel]>*+*{margin-block-start:10px}
 #xPayerPage .x-payer-account-ledger{min-width:0;display:grid;gap:8px}
@@ -144,75 +197,99 @@ body.oa-management.oa-native.oa-x-workspace:has(#xPayerPage:not([hidden])) #plat
 }
 #xPayerPage .x-bill-ledger-head,#xPayerPage .x-bill-ledger-row{gap:7px 12px}
 #xPayerPage .x-bill-app-name{display:flex;align-items:center;gap:8px;min-width:0}
-#xPayerPage .x-bill-app-name>span:last-child{min-width:0}
-#xPayerPage .x-bill-app-name small{color:var(--muted);display:block}
+#xPayerPage .x-bill-app-name strong{min-width:0;overflow-wrap:anywhere}
 #xPayerPage .x-bill-ledger-row{padding-top:7px;border-top:1px solid var(--line)}
 #xPayerPage .x-bill-ledger-data{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 9px;min-width:0}
 #xPayerPage .x-bill-ledger-data small{color:var(--muted);font-variant-numeric:tabular-nums}
 #xPayerPage #xBillUsage .x-bill-app{padding:6px 0 8px;border-radius:0;background:transparent;box-shadow:none}
 #xBillUsage .x-bill-app+.x-bill-app{border-top:1px solid var(--line)}
 #xBillUsage .x-bill-balance-state:empty{display:none}
-#xBillUsage .x-bill-detail-card{
- padding:12px 15px 4px;margin:14px 7px 10px;border-radius:16px;
- background:var(--oh-surface,var(--wb-panel));box-shadow:var(--oh-lift,var(--wb-depth))
+#xBillUsage:not([hidden]){display:grid;grid-template-rows:minmax(var(--x-bill-trend-min,224px),1fr) auto;gap:10px}
+#xBillUsage:has(#xBillApps[hidden]){grid-template-rows:minmax(var(--x-bill-trend-min,224px),1fr)}
+#xPayerPage #xBillUsage > * + *{margin-block-start:0}
+#xBillTrend{
+ --trend-spend:#97600e;--trend-spend-end:#ba4c29;--trend-recharge:#1d8275;--trend-recharge-end:#147b9d;
+ display:grid;grid-template-rows:auto auto minmax(0,1fr);min-inline-size:0;min-block-size:0;
+ padding:clamp(10px,1.45cqw,18px);border-radius:16px;
+ background:var(--oh-surface,var(--wb-panel));box-shadow:var(--oh-control)
 }
-#xBillUsage .x-bill-detail-card h3{margin:0 0 3px;font-size:15px}
-#xBillUsage .x-bill-disclosure{margin:0}
-#xBillUsage .x-bill-disclosure+.x-bill-disclosure{border-top:1px solid var(--line)}
-#xPayerPage #xBillUsage .x-bill-disclosure summary{
- display:flex;align-items:center;gap:8px;min-height:34px;width:100%;max-width:none;
- list-style:none;color:var(--oh-text,var(--ink));border:0;background:transparent;box-shadow:none
+body[data-color-scheme=dark] #xBillTrend{
+ --trend-spend:#ffbb63;--trend-spend-end:#ff8f72;--trend-recharge:#61d3be;--trend-recharge-end:#6fbde5
 }
-#xBillUsage .x-bill-disclosure summary::-webkit-details-marker{display:none}
-#xBillUsage .x-bill-disclosure summary svg{color:var(--oh-selected,var(--ink))}
-#xBillUsage .x-bill-disclosure summary::after{
- content:"";width:6px;height:6px;margin-inline:auto 4px;
- border:solid currentColor;border-width:0 1px 1px 0;transform:rotate(45deg);color:var(--muted)
+#xBillTrend .x-payer-trend-legend span[data-series=spend]::before{background:linear-gradient(90deg,var(--trend-spend),var(--trend-spend-end))}
+#xBillTrend .x-payer-trend-legend span[data-series=recharge]::before{background:linear-gradient(90deg,var(--trend-recharge),var(--trend-recharge-end))}
+#xBillTrend header{gap:8px 18px}
+#xPayerPage #xBillTrendTitle{font-size:clamp(17px,1.8cqw,23px);letter-spacing:-.02em}
+#xBillTrend [data-trend-period]{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+@container(max-width:350px){
+ #xBillUsage{--x-bill-trend-min:300px}
+ #xBillTrend [data-trend-period]{font-size:11px}
 }
-#xBillUsage .x-bill-disclosure[open] summary::after{transform:rotate(225deg)}
-#xBillUsage .x-bill-detail-data{display:grid;gap:6px;padding:5px 0 11px;min-width:0}
-#xBillUsage .x-bill-detail-data :is(h4,p,dl,dd){margin:0}
-#xBillUsage .x-bill-detail-data h4{font-size:13px;font-weight:650}
-#xBillUsage .x-bill-detail-data .x-bill-detail-note{color:var(--muted);font-size:12px}
-#xBillUsage .x-bill-official{display:grid;align-content:start;gap:6px;min-width:0}
-#xBillUsage .x-bill-detail-source{display:grid;grid-template-columns:auto minmax(0,1fr);gap:3px 12px}
-#xBillUsage .x-bill-detail-source dt{color:var(--muted)}
-#xBillUsage .x-bill-detail-data :is(dd,td){overflow-wrap:anywhere}
-#xBillUsage .x-bill-estimates{display:grid;gap:6px;padding-top:9px;border-top:1px solid var(--line)}
-#xBillUsage .x-bill-estimate-head{display:flex;justify-content:space-between;align-items:baseline;gap:5px 12px;flex-wrap:wrap}
-#xBillUsage .x-bill-detail-table{width:100%;border-collapse:collapse;text-align:start;font-variant-numeric:tabular-nums}
-#xBillUsage .x-bill-detail-table :is(th,td){padding:4px 4px 4px 0;text-align:start}
-#xBillUsage .x-bill-detail-table tbody tr{border-top:1px solid var(--line)}
-#xBillUsage .x-bill-detail-table th{font-size:12px;color:var(--muted);font-weight:500}
-#xBillUsage .x-bill-detail-table :is(th,td):last-child{text-align:end}
-@container(min-width:650px){
- #xBillUsage .x-bill-detail-columns{grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:14px}
- #xBillUsage .x-bill-estimates{padding:0 0 0 14px;border-top:0;border-inline-start:1px solid var(--line)}
+#xBillTrend .x-bill-trend-actions{display:flex;gap:7px;min-inline-size:0;flex-wrap:wrap}
+#xBillTrend .x-payer-trend-legend{gap:5px 14px;margin:9px 0 5px}
+#xBillTrend .x-payer-trend-legend small:not(:empty){padding:1px 6px;border-radius:6px;background:var(--oh-inset,var(--soft))}
+#xBillTrend .x-payer-trend-plot{min-block-size:0;min-inline-size:0}
+#xBillTrend canvas{position:absolute;inset:0;block-size:100%;inline-size:100%;touch-action:pan-y}
+#xBillTrend [data-trend-empty]:not([hidden]){
+ position:absolute;inset:0;display:grid;place-content:center;padding:9px;text-align:center;
+ color:var(--muted);font-size:13px;pointer-events:none
 }
+#xPayerPage .x-payer-metric-grant .x-bill-detail-trigger{
+ position:absolute;inset:7px 7px auto auto;inline-size:30px;min-block-size:28px;padding:0
+}
+#xPayerPage .x-payer-metric-grant:has(.x-bill-detail-trigger) .x-payer-metric-label{
+ padding-inline-end:29px
+}
+#xPayerPage :is(.x-bill-detail-trigger,#xBillSources){color:var(--muted)}
+#xPayerPage #xBillSources{inline-size:34px;padding:0}
+#xPayerDialog[data-bill-info]{width:min(540px,calc(100vw - 24px))}
+#xPayerDialog[data-bill-info]::backdrop{background:#1317243d}
+#xPayerDialog[data-bill-info] .x-bill-detail-data{display:grid;align-content:start;gap:12px;min-width:0}
+#xPayerDialog[data-bill-info] .x-bill-detail-data :is(h4,p,dl,dd){margin:0}
+#xPayerDialog[data-bill-info] .x-bill-detail-data h4{font-size:14px;font-weight:650}
+#xPayerDialog[data-bill-info] .x-bill-detail-note{color:var(--muted);font-size:12px}
+#xPayerDialog[data-bill-info] .x-bill-official{display:grid;align-content:start;gap:6px;min-width:0}
+#xPayerDialog[data-bill-info] .x-bill-detail-source{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px}
+#xPayerDialog[data-bill-info] .x-bill-detail-source dt{color:var(--muted)}
+#xPayerDialog[data-bill-info] .x-bill-detail-data :is(dd,td){overflow-wrap:anywhere}
+#xPayerDialog[data-bill-info] .x-bill-estimates{display:grid;gap:6px;padding-top:9px;border-top:1px solid var(--line)}
+#xPayerDialog[data-bill-info] .x-bill-estimate-head{display:flex;justify-content:space-between;align-items:baseline;gap:5px 12px;flex-wrap:wrap}
+#xPayerDialog[data-bill-info] .x-bill-detail-table{width:100%;border-collapse:collapse;text-align:start;font-variant-numeric:tabular-nums}
+#xPayerDialog[data-bill-info] .x-bill-detail-table :is(th,td){padding:5px 5px 5px 0;text-align:start}
+#xPayerDialog[data-bill-info] .x-bill-detail-table tbody tr{border-top:1px solid var(--line)}
+#xPayerDialog[data-bill-info] .x-bill-detail-table th{font-size:12px;color:var(--muted);font-weight:500}
+#xPayerDialog[data-bill-info] .x-bill-detail-table :is(th,td):last-child{text-align:end}
 #xPayerPage [role=tabpanel]>p,.x-payer-page-status p{color:var(--muted)}
 #xPayerPage .x-payer-page-status{grid-row:1;display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:3px}
+#xPayerPageContent[data-retain-period] .x-payer-page-status{
+ position:absolute;z-index:2;inset:auto 8px 8px auto;max-inline-size:calc(100% - 16px);
+ padding:6px 8px;border-radius:9px;background:var(--oh-surface,var(--wb-panel));box-shadow:var(--oh-floating,var(--wb-depth))
+}
 #xPayerPage .x-payer-page-status:has(p:empty):has(button[hidden]){display:none}
-#xPayerPage footer{border-top:1px solid var(--line);padding-block:7px 2px}
-#xPayerPage footer button.primary{min-height:36px;padding-inline:13px;border-color:transparent;border-radius:11px;
+#xPayerPage #xBillRecharge{min-height:36px;padding-inline:13px;border-color:transparent;border-radius:11px;
  color:var(--oh-selected,var(--ink));background:color-mix(in srgb,var(--oh-selected,var(--accent)) 11%,var(--oh-surface,var(--wb-panel)))}
 @media(max-width:780px){
  #xPayerPage .x-payer-page-tools-actions{margin-inline-start:0}
  #xPayerPage h1{font-size:22px}
  #xPayerPage .x-payer-metrics{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
  #xPayerPage .x-payer-metric-total{grid-column:1/-1;grid-template-columns:minmax(0,1fr) minmax(0,auto);align-items:center}
- #xPayerPage .x-payer-metric-total strong{grid-column:2;grid-row:1/3;text-align:end}
+ #xPayerPage .x-payer-metric-total strong{grid-column:2;text-align:end}
  #xPayerPage .x-payer-metric{padding:10px;gap:6px}
  #xPayerPage .x-payer-metric-label{gap:5px}
 }
+@media(max-height:640px){
+ body.oa-management.oa-native.oa-x-workspace:has(#xPayerPage:not([hidden])) #nativeWorkspace>#wechatWorkspaceMain{overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable both-edges}
+ #xPayerPage{min-block-size:600px}
+}
 @media(max-width:480px){
- #xPayerPage{gap:7px}
+ body.oa-native.oa-x-workspace #xPayerPage{gap:7px;padding-inline:0}
  #xPayerPageContent{gap:7px}
  #xPayerPage .x-payer-page-tools{gap:5px}
- #xPayerPage .x-payer-page-period select{width:auto}
  #xPayerPage :is(.x-payer-page-tools-actions,nav,footer){gap:5px}
  #xPayerPage button{padding-inline:6px}
  #xPayerPage .x-payer-metric{padding:7px;gap:5px}
  #xPayerPage .x-payer-metric:not(.x-payer-metric-total) .x-payer-metric-label{display:grid;font-size:12px}
+ #xPayerPage .x-payer-metric-grant:has(.x-bill-detail-trigger) .x-payer-metric-label{padding-inline-end:0}
  #xPayerPage .x-payer-metric:not(.x-payer-metric-total) strong{font-size:17px}
  #xPayerPage .x-payer-metric-total strong{font-size:27px}
  #xPayerPage .x-bill-glyph{width:24px;height:24px;border-radius:8px}
@@ -286,7 +363,21 @@ PAGE = '''
     <p id="xPayerPageStatus" class="help" role="status"></p>
     <button id="xPayerPageRetry" type="button" hidden>重试</button>
    </div>
-   <section id="xBillUsage" role="tabpanel" aria-labelledby="xBillUsageTab" tabindex="0" hidden></section>
+   <section id="xBillUsage" role="tabpanel" aria-labelledby="xBillUsageTab" tabindex="0" hidden>
+    <section id="xBillTrend" aria-labelledby="xBillTrendTitle">
+     <header>
+      <div><h2 id="xBillTrendTitle">充值与花费</h2><span data-trend-period></span></div>
+      <div id="xBillTrendActions" class="x-bill-trend-actions"></div>
+     </header>
+     <div class="x-payer-trend-legend"><span data-series="recharge">充值</span><span data-series="spend">花费</span><small data-trend-source></small></div>
+     <div class="x-payer-trend-plot">
+      <canvas tabindex="-1" aria-label="充值与花费走势，按左右方向键查看每日金额"></canvas>
+      <output data-trend-point aria-live="polite" hidden></output>
+      <p data-trend-empty>暂无可核实的官方支出与充值记录。</p>
+     </div>
+    </section>
+    <div id="xBillApps" class="x-payer-account-ledger" hidden></div>
+   </section>
    <section id="xBillPrices" role="tabpanel" aria-labelledby="xBillPricesTab" tabindex="0" hidden></section>
    <section id="xBillHistory" role="tabpanel" aria-labelledby="xBillHistoryTab" tabindex="0" hidden></section>
   </div>
@@ -297,10 +388,9 @@ PAGE = '''
    <h2 id="xPayerSubpageTitle" tabindex="-1"></h2>
   </header>
   <div id="xPayerSubpageContent"></div>
-  <div id="xPayerSubpageActions"></div>
+  <div id="xPayerSubpageActions" class="oa-peer-actions"></div>
   <p id="xPayerSubpageStatus" class="help" role="status"></p>
  </section>
- <footer id="xPayerPageLinks"></footer>
 </section>'''
 
 OVERVIEW = '''
@@ -322,21 +412,20 @@ OVERVIEW = '''
 <span id="xDesktopAddStatus" class="x-desktop-assistive" role="status"></span>'''
 
 ACCOUNT = '''
-<button id="xPayerProfile" type="button">本号资料</button>
-<button id="xPayerReport" type="button">七天运营报表</button>
-<button id="xPayerActivity" type="button">账号通知</button>
-<button id="xPayerFollowers" type="button">粉丝名单</button>'''
+<button id="xPayerProfile" type="button">'''+icon('person')+'''本号资料</button>
+<button id="xPayerReport" type="button">'''+icon('analytics')+'''七天运营报表</button>
+<button id="xPayerActivity" type="button">'''+icon('bell')+'''账号通知</button>
+<button id="xPayerFollowers" type="button">'''+icon('list')+'''粉丝名单</button>'''
 
-_BILLING_ICONS = ('wallet', 'credit_card', 'gift', 'receipt', 'swap', 'plus', 'refresh',
-                  'external', 'bell', 'gear', 'accounts', 'info')
-SCRIPT = 'const OAXBillIcons = '+json.dumps({name: icon(name) for name in _BILLING_ICONS})+';\n'+r'''
+SCRIPT = r'''
 function OAXPayer(call,current,openLink,refresh,balanceChanged,{openBilling,backToOverview,authorizationVisible}){
  const $=id=>document.getElementById(id),dialog=$('xPayerDialog'),page=$('xPayerPage'),
        pageBody=$('xPayerPageContent'),pageStatus=$('xPayerPageStatus'),pageTitle=$('xPayerPageTitle'),retry=$('xPayerPageRetry');
  const modal={body:$('xPayerContent'),footer:$('xPayerFooter'),state:$('xPayerStatus'),title:$('xPayerTitle')};
  const subpage=$('xPayerSubpage'),inline={body:$('xPayerSubpageContent'),footer:$('xPayerSubpageActions'),
    state:$('xPayerSubpageStatus'),title:$('xPayerSubpageTitle')};
- const accountRail=$('xPayerAccountRail'),railName=$('xPayerRailName'),railApp=$('xPayerRailApp'),railState=$('xPayerRailState'),
+ const accountRail=$('xPayerAccountRail'),railName=$('xPayerRailName'),railState=$('xPayerRailState'),
+   railHint=$('xPayerRailStateHint'),railActions=$('xPayerRailActions'),railMore=railActions.querySelector('summary'),
    railToggle=$('xPayerRailToggle'),railBind=$('xPayerRailBind');
  const registration=$('xPayerRailRegistration'),registrationSave=$('xPayerRegistrationSave'),
    registrationCancel=$('xPayerRegistrationCancel'),
@@ -358,7 +447,12 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,{openBilling,back
   railToggle.setAttribute('aria-expanded',String(expanded));
  };
  accountRail.addEventListener('keydown',event=>{
-  if(event.key!=='Escape'||!accountRail.hasAttribute('data-expanded'))return;
+  if(event.key!=='Escape')return;
+  if(railActions.open){
+   event.preventDefault();railActions.open=false;railMore.focus();return;
+  }
+  if(!accountRail.hasAttribute('data-expanded'))return;
+  event.preventDefault();
   accountRail.removeAttribute('data-expanded');
   railToggle.setAttribute('aria-expanded','false');
   railToggle.focus();
@@ -366,7 +460,8 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,{openBilling,back
  $('xPayerSubpageBack').onclick=event=>{if(event.isTrusted)close();};
  const billTools=$('xPayerPageTools'),billMetrics=$('xPayerPageMetrics'),billNav=page.querySelector('[role=tablist]');
  const billTabs=[...billNav.querySelectorAll('[role=tab]')];
- let billingRequest=0,billRailKey='';
+ let billingRequest=0,billRailKey='',detailScope=null,detailTrigger='';
+ const chart=OAXPayerHistory($('xBillTrend'),{calendarMonth:true});
  const balanceReads=new Set();
  function billTab(active,focus=false){
   for(const tab of billTabs){
@@ -388,25 +483,16 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,{openBilling,back
   billTab(billTabs[next],true);
  };
  $('xPayerPageBack').onclick=event=>{if(event.isTrusted)void backToOverview();};
- retry.onclick=event=>{if(event.isTrusted)void readBilling();};
+ retry.onclick=event=>{if(event.isTrusted)void readBilling(Boolean(renderedBillingPeriod));};
  const make=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
  const button=(text,act,cls)=>{const b=make('button',text,cls);b.type='button';b.onclick=e=>{if(e.isTrusted)void act(e);};return b;};
- const glyph=name=>{
-  const template=document.createElement('template');
-  template.innerHTML=OAXBillIcons[name];
-  return template.content.firstElementChild;
- };
  const iconButton=(name,text,act,cls)=>{
   const control=button(text,act,cls);
-  control.prepend(glyph(name));
+  control.prepend(openAhoyGlyph(name));
   return control;
  };
  const iconWell=name=>{
-  const well=make('span',undefined,'x-bill-glyph');well.append(glyph(name));return well;
- };
- const disclosure=(name,text)=>{
-  const block=make('details',undefined,'x-bill-disclosure');
-  const summary=make('summary',text);summary.prepend(glyph(name));block.append(summary);return block;
+  const well=make('span',undefined,'x-bill-glyph');well.append(openAhoyGlyph(name));return well;
  };
  const detailTable=(name,columns,rows)=>{
   const table=make('table',undefined,'x-bill-detail-table');
@@ -429,6 +515,21 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,{openBilling,back
  const money=n=>typeof n==='number'?new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:3}).format(n):'未知';
  const stamp=n=>typeof n==='number'?new Date(n*1000).toLocaleString():'未知';
  let revision=0,phase='',timer=0,billingPeriod='CURRENT',monitor='',profilePolicy=null,autoBusy=false;
+ let renderedBillingPeriod=null;
+ const billToolActions=make('div',undefined,'x-payer-page-tools-actions oa-peer-actions');
+ const periodField=make('div',undefined,'x-payer-page-period');
+ const periodSwitch=make('div',undefined,'x-payer-period-switch');
+ periodSwitch.setAttribute('role','group');periodSwitch.setAttribute('aria-label','账期（UTC）');
+ const periodButtons=[['CURRENT','本月'],['PREVIOUS','上月']].map(([value,label])=>{
+  const control=button(label,()=>{
+   if(billingPeriod===value&&retry.hidden)return;
+   billingPeriod=value;void readBilling(true);
+  });
+  control.setAttribute('aria-pressed','false');periodSwitch.append(control);
+  return {value,control};
+ });
+ periodField.append(make('span','账期（UTC）'),periodSwitch);
+ billTools.replaceChildren(periodField,billToolActions);
  const profileScopeKey='jiusera.x-profile-scope.v1';
  const stored=(key,fallback)=>{try{return JSON.parse(localStorage.getItem(key))??fallback;}catch{return fallback;}};
  const remember=(key,value)=>{try{localStorage.setItem(key,JSON.stringify(value));}catch{}};
@@ -464,10 +565,10 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,{openBilling,back
   if(answer?.isError||!answer?.structuredContent)throw Error(answer?.structuredContent?.error||'X_PANEL_UNAVAILABLE');
   return answer.structuredContent;
  };
- function show(title,mode,content=[],buttons=[]){
+ function show(title,mode,content=[],buttons=[],keepPage=false){
   clearTimeout(timer);
   const key=++revision;phase=mode;
-  const inPage=!page.hidden,target=inPage?inline:modal;
+  const inPage=!page.hidden&&!keepPage,target=inPage?inline:modal;
   if(inPage&&subpage.hidden){
    flowOrigin=document.activeElement;
    pageBody.hidden=true;subpage.hidden=false;
@@ -476,7 +577,11 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,{openBilling,back
   target.title.textContent=title;state.textContent='';
   body.replaceChildren(...content);footer.replaceChildren(...buttons);
   if(inPage){body.scrollTop=0;target.title.focus({preventScroll:true});}
-  else if(!dialog.open)dialog.showModal();
+  else{
+   dialog.toggleAttribute('data-bill-info',keepPage);
+   if(!dialog.open)dialog.showModal();
+   if(keepPage){target.title.tabIndex=-1;target.title.focus({preventScroll:true});}
+  }
   return key;
  }
  function failure(token,error){if(token===revision&&shown())state.textContent=message(error);}
@@ -488,8 +593,12 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,{openBilling,back
     if(trigger?.isConnected&&trigger.getClientRects().length)trigger.focus({preventScroll:true});
     else pageTitle.focus({preventScroll:true});
    }
-  }else if(dialog.open)dialog.close();
-  else return;
+  }else if(dialog.open){
+   dialog.close();
+   dialog.removeAttribute('data-bill-info');
+   if(detailTrigger&&!page.hidden)($(detailTrigger)||pageTitle).focus({preventScroll:true});
+   detailTrigger='';
+  }else return;
   revision++;phase='';clearTimeout(timer);
  }
  $('xPayerClose').onclick=close;
@@ -513,7 +622,9 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,{openBilling,back
    X_CALLBACK_PORT_BUSY:'桌面授权回调端口正忙。请在原授权页完成或取消后再试。',
    X_PHONE_AUTHORIZATION_IN_PROGRESS:'本机还有扫码授权未完成，请返回原扫码页。',
    X_AUTHORIZATION_ACCOUNT_MISMATCH:'X 返回的账号与所选运营号不同。原授权已保留。',
-   X_SELECT_EXISTING_ACCOUNT:'X 返回的是已绑定账号。请从该账号处重新绑定。'
+   X_SELECT_EXISTING_ACCOUNT:'X 返回的是已绑定账号。请从该账号处重新绑定。',
+   X_AUTHORIZATION_DENIED:'你已在 X 官方页面拒绝授权。',
+   X_AUTHORIZATION_RESULT_UNKNOWN:'本次授权没有确认保存。请核对原授权结果。'
  };
  const setupRequired=new Set(['X_DESKTOP_APP_REQUIRED','X_PAYER_SELECTION_REQUIRED',
    'X_DESKTOP_APP_AMBIGUOUS','X_OWN_CLIENT_ID_REQUIRED','X_PAYER_SELECTION_CHANGED']);
@@ -562,6 +673,21 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,{openBilling,back
    lastAuthValue=result;
    const pending=authorization,live=authLive.has(result.state);
    const mobile=result.transport==='phone',inPanel=onAuthSurface();
+   if(result.state==='BOUND'){
+     const restoreFocus=inPanel||desktopPanel.contains(document.activeElement);
+     desktopPanel.hidden=true;railFeedback();
+     desktopStatus.textContent=statusMessage(result);
+     saveAuthorization(null);authCancelQueued=false;
+     if(inPanel)close();
+     if(restoreFocus&&authorizationVisible()&&(!pending?.target||same(pending.target,selected()))){
+       const trigger=authFocus?.getClientRects().length?authFocus:pending?.target?
+         document.querySelector('#accounts .account-select[aria-current="true"]'):desktopAddButton;
+       trigger?.focus({preventScroll:true});
+     }
+     authFocus=null;
+     void refresh();
+     return;
+   }
    const cancellable=live&&!['EXCHANGING','SESSION_ON_ORIGINAL_PROCESS'].includes(result.state);
    const text=statusMessage(result),controls=[];
    if(cancellable)controls.push(button('取消授权',queueAuthCancel));
@@ -582,19 +708,15 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,{openBilling,back
      authPanel(mobile?'扫码授权 X 账号':'X 账号授权',content,[back(),...controls]);
    }else if(!showPanel&&(foreground||!pending?.target)){
      if(live){desktopStatus.textContent=text;if(result.openFailed)railFeedback(text,controls);}
-     else railFeedback(['BOUND','CANCELLED'].includes(result.state)?'':text,controls);
+     else railFeedback(result.state==='CANCELLED'?'':text,controls);
    }
    if(live)return;
    saveAuthorization(null);
    authCancelQueued=false;
    desktopStatus.textContent=text;
-   if(result.state==='BOUND'){
-     void refresh();
-     if(dialog.open&&onAuthSurface()){
-       OACompleteResult(dialog,{title:'X 账号已绑定',dismiss:close});
-     }else if(onAuthSurface())close();
-   }else if(result.state==='CANCELLED'&&onAuthSurface())close();
+   if(result.state==='CANCELLED'&&onAuthSurface())close();
    if(result.state==='CANCELLED'&&authFocus?.isConnected)authFocus.focus({preventScroll:true});
+   authFocus=null;
  }
  async function openAuthorizationPage(result,pending){
    if(!pending||authOpening||authCancelQueued||authorization!==pending||!authorizationVisible()||
@@ -625,6 +747,13 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,{openBilling,back
        safe('USER_AUTHORIZE_CANCEL',{request_id}):
        safe('USER_AUTHORIZE',{request_id,consent:true,...(target||{}),...(fresh?{}:{resume:true})}));
      if(authorization!==pending)return;
+     if(result.state==='BOUND'){
+       const receipt=result.transport==='phone'?result.receipt:result.result;
+       if(!/^x-[0-9]{1,19}$/.test(receipt?.connection_id||'')||
+          (target&&receipt.connection_id!==target.connection_id)||
+          (result.request_id!=null&&result.request_id!==request_id))
+         throw Error('X_AUTHORIZATION_RECEIPT_UNKNOWN');
+     }
      const painted=lastAuthValue?.openFailed&&result.state==='AWAITING_AUTHORIZATION'
        ?{...result,openFailed:true,error:'X_HOST_OPEN_LINK_FAILED'}:result;
      updateAuth(painted,foreground&&authorizationVisible()&&(!target||same(target,selected())));
@@ -1093,26 +1222,38 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,{openBilling,back
   void openRegistrationConsole();
   await openBilling();
  }
+ let railAppKey=null;
+ const appKey=group=>group?.balance_target?.removal_revision?group.route_id+':'+group.balance_target.removal_revision:null;
+ function railSignal(signal,hint){
+  railState.dataset.state=signal;
+  railState.setAttribute('aria-label',hint);
+  railHint.textContent=hint;
+ }
  function paintBillRail(data,snapshot){
   const payer=data.current_payer;
   const payerApps=(data.groups||[]).filter(group=>payer&&group.payer===payer);
-  const apps=payerApps.map(group=>group.name);
-  const app=payerApps.find(group=>group.route_id&&group.balance_target?.payer_route===group.route_id);
+  const app=payerApps.length===1?payerApps[0]:null;
   const empty=snapshot.state==='NOT_CONFIGURED',choose=snapshot.state==='SELECT_REQUIRED';
   const pending=Boolean(railSetup?.attempted&&!railSetup.addApp);
-  const observedAt=!pending&&Number.isFinite(app?.balance?.observed_at)?app.balance.observed_at:null;
-  const status=pending?'请核对本机登记':empty?'':choose?'等待确认当前账户':
-   observedAt!==null?'余额已读取':app?'App 已登记':payerApps.length?'等待确认当前 App':'等待确认当前账户';
-  const name=pending?'登记待核':payer||(empty?'尚未绑定':choose?'尚未选择当前开发者账户':'暂无法核实');
-  const key=JSON.stringify([name,apps,empty,choose,pending,status,observedAt]);
+  const current=!empty&&!choose&&!pending?appKey(app):null;
+  const link=current?app.balance_connection:null;
+  const connected=link?.state==='OBSERVED'&&Number.isFinite(link.observed_at);
+  const signal=connected?'connected':link?.state==='FAILED'?'failed':link?.state==='CHECKING'?'checking':'inactive';
+  const status=pending?'请核对本机登记':empty?'尚未绑定开发者 App':choose?'等待确认当前账户':
+   connected?'本次工作台会话已验证当前 App 凭据 · '+stamp(link.observed_at):
+   link?.state==='FAILED'?'本次查询未成功，当前 App 凭据未核实':
+   link?.state==='CHECKING'?'正在查询当前 App 余额':
+   app?.balance?'仅有上次读取的余额 · '+stamp(app.balance.observed_at)+'。当前凭据未核实':
+   app?'App 已登记，等待首次验证':payerApps.length?'等待确认唯一的当前 App':'等待确认当前账户';
+  const name=pending?'登记待核':empty?'尚未绑定':choose?'尚未选择':app?.name||(payerApps.length?'待确认 App':'暂无法核实');
+  if(current!==railAppKey)railActions.open=false;
+  railAppKey=current;
+  const key=JSON.stringify([name,current,empty,choose,pending,status,signal]);
   if(key===billRailKey)return;
   billRailKey=key;
   if(railName.textContent!==name)railName.textContent=name;
-  railApp.textContent=apps.length?'App · '+apps.join('、'):empty?'尚未登记 App':'App 未知';
-  railState.textContent=status;
-  if(observedAt!==null)railState.title='上次读取 '+stamp(observedAt);
-  else railState.removeAttribute('title');
-  railName.title=name;railApp.title=railApp.textContent;
+  railSignal(signal,status);
+  railName.title=name;
   railBind.hidden=!empty&&!choose&&!pending;
   railBind.textContent=pending?'登记待核':choose?'选择':'绑定';
   railBind.setAttribute('aria-label',pending?'核对开发者账户登记':choose?'选择开发者账户':'绑定开发者账户');
@@ -1128,14 +1269,19 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,{openBilling,back
   page.hidden=accountRail.hidden=!visible;
   if(visible){
    accountRail.removeAttribute('data-expanded');railToggle.setAttribute('aria-expanded','false');
-   billRailKey='';railBind.hidden=true;railToggle.hidden=false;railName.textContent='正在读取…';
-   railApp.textContent='App 未知';railState.textContent='正在核对本机记录';railState.removeAttribute('title');
+   billRailKey='';railAppKey=null;railBind.hidden=true;railToggle.hidden=false;railName.textContent='正在读取…';
+   railName.removeAttribute('title');railActions.hidden=true;railActions.open=false;
+   railSignal('inactive','正在核对本机记录');
+   renderedBillingPeriod=null;
    registrationCollapsed=false;
    billTab(billTabs[0]);
    void readBilling();
   }
   else{
    billingRequest++;
+   detailScope=null;
+   chart.update();
+   railAppKey=null;railActions.open=false;
    abandonRailSubmission();
    requestedCredential=null;
    close();
@@ -1143,7 +1289,22 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,{openBilling,back
    removal.hidden=true;
   }
  }
- $('xPayerPageLinks').append(iconButton('external','去 X 充值',()=>openLink('https://console.x.com/'),'primary'));
+ const recharge=iconButton('external','去 X 充值',()=>openLink(consoleURL),'primary');
+ recharge.id='xBillRecharge';
+ function showBillDetail(title,content,trigger){
+  detailTrigger=trigger.id;
+  show(title,'bill-detail',[content],[],true);
+ }
+ const originButton=iconButton('info','',event=>{
+  if(originData)showBillDetail('数据来源与口径',originData,event.currentTarget);
+ });
+ originButton.id='xBillSources';
+ originButton.title='数据来源与口径';
+ originButton.setAttribute('aria-label',originButton.title);
+ originButton.setAttribute('aria-controls','xPayerDialog');
+ originButton.setAttribute('aria-haspopup','dialog');
+ let originData=null;
+ $('xBillTrendActions').append(originButton,recharge);
  function appBalanceControls(group,tools,isCurrent){
   const lines=make('div');
   const status=make('small',undefined,'x-bill-balance-state');
@@ -1153,11 +1314,11 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,{openBilling,back
    status.textContent='请先在开发者账户中确定唯一的当前 App。';
    return status;
   }
-  const fix=button('配置 App 凭据',event=>{
+  const fix=iconButton('gear','配置 App 凭据',event=>{
    if(!isCurrent())return;
    openRailCredential({payer:group.payer,route:target.payer_route},event.currentTarget);
   });
-  const consoleButton=button('打开 X Developer Console',async()=>{
+  const consoleButton=iconButton('external','打开 X Developer Console',async()=>{
    if(!isCurrent())return;
    try{await openLink(consoleURL);}
    catch(error){if(isCurrent())status.textContent='X 拒绝查询，未能打开官方控制台。';}
@@ -1171,17 +1332,24 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,{openBilling,back
     return;
    }
    balanceReads.add(group.route_id);
+   const visibleApp=()=>!page.hidden&&railAppKey===appKey(group);
+   const showConnection=(state,hint)=>{
+    if(!visibleApp())return;
+    billRailKey='';railSignal(state,hint);
+   };
    control.disabled=true;consoleButton.hidden=true;
    status.textContent='正在查询本 App 余额…';
+   showConnection('checking','正在查询当前 App 余额');
    try{
     const result=await safe('PAYER_BALANCE_REFRESH',{
      payer:group.payer,target,mode:'MANUAL',request_id:id(),confirm:true
     });
     if(result.state==='OBSERVED'){
      balanceChanged();
-     if(isCurrent())await readBilling();
+     if(visibleApp())await readBilling();
      return;
     }
+    showConnection('failed','本次查询未成功，当前 App 凭据未核实');
     if(!isCurrent())return;
     const code=result.code||result.state;
     consoleButton.hidden=code!=='X_HTTP_403';
@@ -1197,33 +1365,28 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,{openBilling,back
      X_APP_BINDING_CHANGED:'当前 App 已变化，请返回开发者账单。'
     })[code]||'暂时无法查询本 App 余额，保留上次读数。';
    }catch(error){
+    showConnection('failed','本次查询未成功，当前 App 凭据未核实');
     if(isCurrent())status.textContent=message(error);
    }finally{
     balanceReads.delete(group.route_id);control.disabled=false;
    }
   });
-  const consent=make('small','点击查询即同意本 App 进行一次 X Credits 读取。X 未单列此接口费用。');
-  consent.id='xBillAppBalanceConsent';
-  control.setAttribute('aria-describedby',consent.id);
-  lines.append(consent,status);
+  control.title='查询一次 X Credits 余额。X 未单独公布本接口价格。';
+  lines.append(status);
   tools.prepend(control);
   return lines;
  }
- async function readBilling(keepPeriodFocus=false){
+ async function readBilling(keepShown=false){
   const request=++billingRequest,periodValue=billingPeriod;
   const isCurrent=()=>request===billingRequest&&!page.hidden;
   pageBody.setAttribute('aria-busy','true');
-  pageStatus.textContent='正在读本机原回执…';retry.hidden=true;
-  if(!keepPeriodFocus){
+  const retainPeriod=keepShown&&Boolean(renderedBillingPeriod);
+  pageBody.toggleAttribute('data-retain-period',retainPeriod);
+  pageStatus.textContent=retainPeriod?'':'正在读本机原回执…';retry.hidden=true;
+  if(!keepShown){
    billTools.hidden=billMetrics.hidden=billNav.hidden=true;
    billTabs.forEach(tab=>{$(tab.getAttribute('aria-controls')).hidden=true;});
   }
-  const period=make('select');
-  for(const [value,label] of [['CURRENT','本月'],['PREVIOUS','上月']]){
-   const item=make('option',label);item.value=value;period.append(item);
-  }
-  period.value=periodValue;
-  period.onchange=()=>{billingPeriod=period.value;void readBilling(true);};
   try{
    const data=await safe('PAYER_DIRECTORY',{period:periodValue});
    if(!isCurrent())return;
@@ -1236,18 +1399,25 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,{openBilling,back
    }
    paintBillRail(data,snapshot);
    paintRemoval(data);
-   const actions=make('div',undefined,'x-payer-page-tools-actions');
+   const selectedApp=(data.groups||[]).find(group=>
+    data.current_payer&&group.payer===data.current_payer&&group.route_id===data.explicit_current_route);
+   const nextScope=JSON.stringify([data.current_payer,appKey(selectedApp),data.period_utc]);
+   if(phase==='bill-detail'&&detailScope!==nextScope)close();
+   detailScope=nextScope;
+   const historyScope=snapshot.history;
+   const chartHistory=snapshot.state==='CURRENT'&&snapshot.period_utc===data.period_utc&&appKey(selectedApp)&&
+    historyScope?.payer_route===selectedApp.route_id?historyScope:null;
+   chart.update(chartHistory,data.period_utc,retainPeriod&&renderedBillingPeriod!==periodValue);
    const quick=(name,text,label,run)=>{
     const control=iconButton(name,text,run);
     control.title=label;control.setAttribute('aria-label',label);
     return control;
    };
-   actions.append(quick('swap',data.current_payer?'换绑':'选择账户',data.current_payer?'换绑开发者账户':'选择开发者账户',
-    event=>chooseDeveloper(data,event.currentTarget)));
-   if(data.current_payer)actions.append(quick('plus','登记 App','登记本账户 App',
+   const actions=[quick('swap',data.current_payer?'换绑':'选择账户',data.current_payer?'换绑开发者账户':'选择开发者账户',
+    event=>chooseDeveloper(data,event.currentTarget))];
+   if(data.current_payer)actions.push(quick('plus','登记 App','登记本账户 App',
     event=>setup(data.current_payer,true,true,event.currentTarget)),
-    quick('refresh','刷新设置','余额刷新设置',()=>balanceSettings(data.current_payer)));
-   const periodField=labelled('账期（UTC）',period);periodField.className='x-payer-page-period';
+    quick('gear','刷新设置','余额刷新设置',()=>balanceSettings(data.current_payer)));
    const metrics=[],balance=snapshot.balance;
    for(const [key,name,label,value] of [['total','wallet','总余额',balance?.total_balance],
      ['credit','credit_card','预付余额',balance?.prepaid_balance],
@@ -1256,32 +1426,42 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,{openBilling,back
     const box=make('div',undefined,'x-payer-metric x-payer-metric-'+key);
     const caption=make('span',label,'x-payer-metric-label'),number=make('strong',money(value));
     caption.prepend(iconWell(name));number.toggleAttribute('data-unknown',!Number.isFinite(value));
+    if(key==='total'&&Number.isFinite(value)){
+     box.dataset.balanceTone=value>=10?'green':value<=1?'red':'transition';
+     if(box.dataset.balanceTone==='transition')box.style.setProperty('--x-bill-balance-progress',(value-1)/9*100+'%');
+    }
     box.append(caption,number);
-    if(key==='total'){
-     const checked=Number.isFinite(balance?.observed_at);
-     const time=checked?new Intl.DateTimeFormat('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}).format(balance.observed_at*1000):null;
-     box.append(make('small',checked?'X Credits · 上次读取 '+time:'X Credits · 无快照','x-payer-metric-source'));
+    if(key==='grant'&&Array.isArray(balance?.free_grants)&&balance.free_grants.length){
+     const grants=iconButton('info','',event=>{
+      const rows=balance.free_grants.map(grant=>{
+       const date=typeof grant.expires_at==='string'?new Date(grant.expires_at):null;
+       return [date&&Number.isFinite(date.getTime())?date.toLocaleString():'未知',money(grant.amount)];
+      });
+      showBillDetail('赠额到期明细',detailTable('赠额到期明细',['到期时间','金额（USD）'],rows),event.currentTarget);
+     },'x-bill-detail-trigger');
+     grants.id='xBillGrantDetails';grants.title='赠额到期明细';
+     grants.setAttribute('aria-label',grants.title);
+     grants.setAttribute('aria-controls','xPayerDialog');grants.setAttribute('aria-haspopup','dialog');box.append(grants);
     }
     metrics.push(box);
    }
    const makeGroup=(group,active)=>{
     const node=make('section',undefined,'x-payer-block x-bill-app');
-    const title=make('div',undefined,'x-payer-account x-bill-ledger-head'),tools=make('div',undefined,'x-payer-entries');
+    const title=make('div',undefined,'x-payer-account x-bill-ledger-head'),tools=make('div',undefined,'x-payer-entries oa-peer-actions');
     if(active)tools.append(iconButton('bell','余额提醒',()=>reminder(group)));
     const balanceStatus=active?appBalanceControls(group,tools,isCurrent):null;
-    const identity=make('div',undefined,'x-bill-app-name'),copy=make('span');
-    const purpose=group.purpose||'业务未登记';
-    copy.append(make('strong',group.name),make('small',active?purpose:(group.payer||group.historical_payer||'付款方未知')+' · '+purpose));
-    identity.append(iconWell('accounts'),copy);title.append(identity,tools);node.append(title);
+    const identity=make('div',undefined,'x-bill-app-name');
+    identity.append(iconWell('accounts'),make('strong',group.name));title.append(identity,tools);node.append(title);
     if(balanceStatus)node.append(balanceStatus);
-    if(!group.accounts?.length)node.append(make('small','未绑定运营账号'));
     for(const row of group.accounts||[]){
      const id={connection_id:row.connection_id,binding_revision:row.binding_revision};
      const line=make('div',undefined,'x-payer-account x-bill-ledger-row');
      const figures=make('div',undefined,'x-bill-ledger-data');
-     figures.append(make('strong',row.handle),make('small','已确认 '+row.posts+' 帖'),
-      make('small','媒体 '+row.media),make('small','待核 '+row.unknown));
-     if(!active)figures.append(make('small','本机估算 '+money(row.estimate_usd)));
+     figures.append(make('strong',row.handle));
+     if(row.posts>0)figures.append(make('small','已确认 '+row.posts+' 帖'));
+     if(row.media>0)figures.append(make('small','媒体 '+row.media));
+     if(row.unknown>0)figures.append(make('small','待核 '+row.unknown));
+     if(!active&&row.posts>0)figures.append(make('small','本机估算 '+money(row.estimate_usd)));
      line.append(figures);
      if(active&&!row.historical)line.append(iconButton('gear','费用开关',()=>policy(id,billing)));
      node.append(line);
@@ -1293,43 +1473,29 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,{openBilling,back
     const current=Boolean(data.current_payer&&group.payer===data.current_payer);
     (current?active:history).push(makeGroup(group,current));
    }
-   const apps=make('div',undefined,'x-payer-account-ledger');
-   apps.append(...(active.length?active:[make('p','当前开发者账户暂无 App 用量记录。')]));
-   const restorePeriodFocus=keepPeriodFocus&&billTools.contains(document.activeElement)&&document.activeElement.tagName==='SELECT';
-   billTools.replaceChildren(periodField,actions);
+   const apps=$('xBillApps');apps.replaceChildren(...active);apps.hidden=!active.length;
+   billToolActions.replaceChildren(...actions);
    billMetrics.replaceChildren(...metrics);
-   const details=make('section',undefined,'x-bill-detail-card'),detailTitle=make('h3','账单明细');
-   detailTitle.id='xBillDetailTitle';details.setAttribute('aria-labelledby',detailTitle.id);
-   const grants=disclosure('gift','赠额到期明细'),grantData=make('div',undefined,'x-bill-detail-data');
-   if(Array.isArray(snapshot.balance?.free_grants)&&snapshot.balance.free_grants.length){
-    const rows=snapshot.balance.free_grants.map(grant=>{
-     const date=typeof grant.expires_at==='string'?new Date(grant.expires_at):null;
-     const expires=date&&Number.isFinite(date.getTime())?date.toLocaleString():'未知';
-     return [expires,money(grant.amount)];
-    });
-    grantData.append(detailTable('赠额到期明细',['到期时间','金额（USD）'],rows));
-   }else{
-    grantData.append(make('p',Array.isArray(snapshot.balance?.free_grants)?'暂无赠额记录。':'赠额到期数据未知。','x-bill-detail-note'));
-   }
-   grants.append(grantData);
-   const origins=disclosure('info','数据来源与口径'),originData=make('div',undefined,'x-bill-detail-data x-bill-detail-columns');
+   originData=make('div',undefined,'x-bill-detail-data x-bill-detail-columns');
    const official=make('section',undefined,'x-bill-official');
    const sources=make('dl',undefined,'x-bill-detail-source');
-   sources.append(make('dt','余额来源'),make('dd','X Credits 已保存快照'),
-    make('dt','采样时间'),make('dd',stamp(balance?.observed_at)),
-    make('dt','官方消费'),make('dd',money(snapshot.official_total)+' · '+data.period_utc+'（UTC）'));
+   sources.append(make('dt','余额来源'),make('dd','X Credits 快照'),
+    make('dt','上次读取'),make('dd',Number.isFinite(balance?.observed_at)?stamp(balance.observed_at):'未读取'),
+    make('dt','消费账期'),make('dd',data.period_utc+'（UTC）'),
+    make('dt','曲线来源'),make('dd',chartHistory?.source==='X_OFFICIAL_TRANSACTION_HISTORY'?'X 官方交易记录':
+     chartHistory?.source==='ISOLATED_DEMO'?'隔离演示数据':'暂无可核实的官方流水'));
+   if(balance?.free_balance>0&&!balance.free_grants?.length)
+    sources.append(make('dt','赠额到期'),make('dd','暂无明细'));
    const estimates=make('section',undefined,'x-bill-estimates'),estimateHead=make('div',undefined,'x-bill-estimate-head');
    estimateHead.append(make('h4','本机发帖估算'),make('strong',money(snapshot.estimate_usd)));
-   estimates.append(estimateHead,make('p','基于本机已确认的发帖回执，媒体与读取费用未计入。','x-bill-detail-note'));
+   estimates.append(estimateHead,make('p','仅计入本机已确认的发帖。','x-bill-detail-note'));
    const estimateRows=[];
    for(const group of data.groups||[]){
     if(group.payer!==data.current_payer||!data.current_payer)continue;
-    for(const row of group.accounts||[])estimateRows.push([group.name,row.handle,money(row.estimate_usd)]);
+    for(const row of group.accounts||[])if(row.posts>0)estimateRows.push([group.name,row.handle,money(row.estimate_usd)]);
    }
    if(estimateRows.length)estimates.append(detailTable('各账号本机发帖估算',['App','运营账号','估算（USD）'],estimateRows));
    official.append(make('h4','官方数据'),sources);originData.append(official,estimates);
-   origins.append(originData);details.append(detailTitle,grants,origins);
-   $('xBillUsage').replaceChildren(make('h2','当前 App 用量'),apps,details);
    $('xBillPrices').replaceChildren(make('h2','操作价格 · USD'),
     make('p','实际费用归各号操作所用 App，以 X Console 为准。'),rateTable());
    $('xBillHistory').replaceChildren(make('h2','历史 App 与原账本'),
@@ -1344,13 +1510,13 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,{openBilling,back
       group.route_id===target.route&&group.removal_revision===target.revision))
      openRailCredential(target,pageTitle);
    }
-   if(restorePeriodFocus)period.focus({preventScroll:true});
+   renderedBillingPeriod=periodValue;
+   for(const {value,control} of periodButtons)control.setAttribute('aria-pressed',String(value===periodValue));
   }catch(error){
    if(!isCurrent())return;
-   pageStatus.textContent='暂时无法读取开发者账单。'+message(error);
-   if(railName.textContent==='正在读取…'){
-    railName.textContent='暂无法核实';railState.textContent='本机读数暂不可用';
-   }
+   pageStatus.textContent=(keepShown&&renderedBillingPeriod?'账期未切换。':'暂时无法读取开发者账单。')+message(error);
+   if(railName.textContent==='正在读取…')railName.textContent='暂无法核实';
+   billRailKey='';railSignal('failed','本机账单暂无法读取');
    retry.hidden=false;
   }finally{
    if(isCurrent())pageBody.setAttribute('aria-busy','false');
@@ -1603,11 +1769,9 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,{openBilling,back
     const result=await safe('APP_BEARER_SAVE',{...target,intent,envelope});
     if(!stillHere())return;
     if(result.state!=='CONFIGURED_UNVERIFIED')throw Error('X_APP_BEARER_RESULT_UNKNOWN');
-    registrationStatus.textContent='App 已绑定，Bearer Token 已保存到本机。';
-    attempt.credential=credentialTarget;
-    registration.setAttribute('aria-label','配置当前 App 凭据');
-    await readBilling();
-    return;
+    const confirmed=await registrationDirectory();
+    if(!stillHere())return;
+    if(!isCurrentCredential(confirmed,credentialTarget))throw Error('X_APP_BINDING_CHANGED');
    }
    collapseRegistration();
    railSetup=null;registration.reset();
@@ -1652,7 +1816,8 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,{openBilling,back
   const app=directory.groups.find(group=>group.payer===directory.current_payer&&
    group.balance_target?.payer_route===group.route_id&&group.removal_revision);
   removalTarget=app?{payer:app.payer,payer_route:app.route_id,removal_revision:app.removal_revision,name:app.name}:null;
-  removeButton.hidden=!removalTarget;
+  railActions.hidden=!removalTarget;
+  if(railActions.hidden)railActions.open=false;
   const pending=directory.pending_removals||[];
   if(pending.length===1&&!removalBusy&&removal.hidden){
    const {state,...target}=pending[0];
@@ -1661,6 +1826,7 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,{openBilling,back
  }
  function showRemoval(target,note=''){
   if(page.hidden||railBusy||removalBusy)return;
+  railActions.open=false;
   close();collapseRegistration();
   removalAttempt=target;removal.hidden=false;
   $('xPayerRemovalApp').textContent=target.name||target.payer;
@@ -1670,7 +1836,7 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,{openBilling,back
  }
  function hideRemoval(){
   removalAttempt=null;removal.hidden=true;
-  if(!removeButton.hidden&&removeButton.getClientRects().length)removeButton.focus({preventScroll:true});
+  if(!railActions.hidden&&railMore.getClientRects().length)railMore.focus({preventScroll:true});
   else if(!page.hidden)pageTitle.focus({preventScroll:true});
  }
  removeButton.onclick=event=>{if(event.isTrusted&&removalTarget)showRemoval(removalTarget);};
@@ -1692,7 +1858,7 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,{openBilling,back
    }
    if(page.hidden||removalAttempt!==original)return;
    if(result?.state==='REMOVED'){
-    removalTarget=null;removeButton.hidden=true;
+    removalTarget=null;railActions.hidden=true;
     hideRemoval();registrationCollapsed=false;railSetup=null;registration.reset();
     removalBusy=false;
     balanceChanged(true);await readBilling();

@@ -1,6 +1,6 @@
-# Jiusera 0.7.151 官网原槽升级
+# Jiusera 0.7.152 官网原槽升级
 
-本指引供已装 Jiusera 0.7.150 的 Apple 芯片 Mac 使用。等发行岗独立发送当前发行公钥指纹，并在官网确认 0.7.151 已开放后再执行。已有插件可同槽直升，无需 GitHub、逐版升级、重绑或开发机文件。
+本指引供已装 Jiusera 0.7.151 的 Apple 芯片 Mac 使用。等发行岗独立发送当前发行公钥指纹，并在官网确认 0.7.152 已开放后再执行。已有插件可同槽直升，无需 GitHub、逐版升级、重绑或开发机文件。
 
 ## 同槽升级
 
@@ -27,7 +27,7 @@ if re.fullmatch(r"[0-9a-f]{64}", expected) is None:
     raise SystemExit("请填入发行岗独立送达的 64 位小写指纹。")
 
 base = "https://www.readysteadysound.com/jiusera/updates/"
-version = "0.7.151"
+version = "0.7.152"
 
 class FixedOrigin(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -88,10 +88,10 @@ with tempfile.TemporaryDirectory(prefix="jiusera-verified-") as tmp:
 PY
 ```
 
-可分别核对[引导程序](https://www.readysteadysound.com/jiusera/updates/releases/0.7.151.bootstrap.py)、[分离签名](https://www.readysteadysound.com/jiusera/updates/releases/0.7.151.bootstrap.py.sig)及[北京 OSS 固定包](https://rss-ai-media.oss-cn-beijing.aliyuncs.com/jiusera/releases/0.7.151/openahoy-0.7.151-macos-arm64.zip)。完整的 [Jiusera 官网升级入口](https://www.readysteadysound.com/jiusera/updates/#migration)可在浏览器查看。官网文件缺失、验签失败或网络不可达时，先保留原槽和回执。
+可分别核对[引导程序](https://www.readysteadysound.com/jiusera/updates/releases/0.7.152.bootstrap.py)、[分离签名](https://www.readysteadysound.com/jiusera/updates/releases/0.7.152.bootstrap.py.sig)及[北京 OSS 固定包](https://rss-ai-media.oss-cn-beijing.aliyuncs.com/jiusera/releases/0.7.152/openahoy-0.7.152-macos-arm64.zip)。完整的 [Jiusera 官网升级入口](https://www.readysteadysound.com/jiusera/updates/#migration)可在浏览器查看。官网文件缺失、验签失败或网络不可达时，先保留原槽和回执。
 
-4. 读取 `INSTALLED_RELOAD_REQUIRED` 后，在当前业务安全结束时重开实际承载 Jiusera 的 Codex。核对 MCP `serverInfo.version=0.7.151`，用原更新请求 ID 在 `wce.ui.updates.install` 的 `status` 中确认 `LOADED`。如果安装结果未知，查询同一请求。
-5. 如需软件回退，确认业务空闲后，从已加载的 0.7.151 包运行随包 `scripts/website_update.py --rollback 0.7.150 --request-id 原升级请求ID`。回退复用已核验并保留的同一市场、插件 ID 和前版包，无需联网。看到 `ROLLED_BACK` 后重开并核对实际 MCP 版本。
+4. 读取 `INSTALLED_RELOAD_REQUIRED` 后，在当前业务安全结束时重开实际承载 Jiusera 的 Codex。核对 MCP `serverInfo.version=0.7.152`，用原更新请求 ID 在 `wce.ui.updates.install` 的 `status` 中确认 `LOADED`。如果安装结果未知，查询同一请求。
+5. 如需软件回退，确认业务空闲后，从已加载的 0.7.152 包运行随包 `scripts/website_update.py --rollback 0.7.151 --request-id 原升级请求ID`。回退复用已核验并保留的同一市场、插件 ID 和前版包，无需联网。看到 `ROLLED_BACK` 后重开并核对实际 MCP 版本。
 
 当前没有 Jiusera 插件的 Mac 可参考安装指引中的现有手动安装方式。原槽升级请使用本页。
 
