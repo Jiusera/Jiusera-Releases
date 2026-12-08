@@ -1225,7 +1225,10 @@ class OwnWorkflow(PreparedHistoryValidation):
             return self.preflight(actor, a)
         p = self._profile(actor, a['connection_id'])
         if name == 'own.documents.preview':
-            return self._preview(p, a)
+            try:
+                return self._preview(p, a)
+            except (MemoryError, OSError) as error:
+                raise WCEError('DOCUMENT_PREVIEW_RESOURCE_UNAVAILABLE') from error
         lease = self._lease(p)
         self._current(p, lease)
         if name == 'own.assets.receive':

@@ -844,6 +844,8 @@ class TestPublicationSpending(TestCase):
         earlier_bytes=earlier_receipt.read_bytes()
         value=self.x._load()
         value['connections'][A]['expires_at']=NOW-1
+        value['connections'][B]['state']='REFRESH_UNKNOWN'
+        other=value['connections'][B].copy()
         atomic_write(self.x.root/'connection.json',value)
         original=dict(connection_id=A,action='publish',post_attempt_id='later-original-post',
                       upload_attempt_id='later-original-media',text='Later original draft',
@@ -856,14 +858,31 @@ class TestPublicationSpending(TestCase):
             self.assertEqual((blocked['state'],blocked['error'],blocked['uploads']),
                              ('NOT_SUBMITTED','X_REFRESH_RESULT_UNKNOWN',[]))
             self.assertEqual(blocked['authorization_recovery']['arguments'],{'expected_connection_id':A})
+            self.assertTrue(blocked['authorization_recovery']['user_action_required'])
+            diagnostic={'stage':'REFRESH_REQUEST','kind':'TRANSPORT_ERROR'}
+            self.assertEqual(blocked['authorization_diagnostic'],diagnostic)
+            self.x=XPlatform(root=self.x.root, api=self.api, keychain=self.keychain,
+                             flow_factory=self.x.flow_factory, clock=lambda:NOW)
+            self.addCleanup(self.x.close)
+            self.make_server()
             for action in ('status','verify'):
                 observed=self.ok('own.x.production',action=action,**query)
                 self.assertEqual((observed['post_submission'],observed['uploads']),('NOT_SUBMITTED',[]))
+                self.assertEqual(observed['authorization_diagnostic'],diagnostic)
             self.assertEqual(self.ok('own.x.production',**original),blocked)
             self.assertEqual([call[:2] for call in self.opener.calls[2:]],[('POST','/2/oauth2/token')])
             self.assertEqual(refresh.call_count,1)
+            self.assertNotIn('diagnostic',self.ok('x.connections.list')['connections'][1]['authorization'])
 
-            started=self.ui('AUTHORIZE',expected_connection_id=A)
+            args={'connection_id':A,'binding_revision':self.rev[A],'kind':'post',
+                  'attempt_id':original['post_attempt_id'],'consent':True}
+            self.error('x.ui.action','X_ORIGINAL_ACCOUNT_MISMATCH',operation='ORIGINAL_AUTHORIZE',
+                       arguments=args|{'connection_id':B,'binding_revision':self.rev[B]})
+            self.error('x.ui.action','X_RECEIPT_NOT_FOUND',operation='ORIGINAL_AUTHORIZE',
+                       arguments=args|{'attempt_id':'unrelated-post'})
+            self.error('x.ui.action','X_BINDING_CHANGED',operation='ORIGINAL_AUTHORIZE',
+                       arguments=args|{'binding_revision':'0'*64})
+            started=self.ui('ORIGINAL_AUTHORIZE',**args)
             fields=parse_qs(urlsplit(started['authorization_url']).query)
             self.assertEqual(fields['client_id'],['fixture-client-a'])
             self.opener.queue('POST','/2/oauth2/token',{'access_token':'fixture-123','refresh_token':'fixture-new',
@@ -873,7 +892,10 @@ class TestPublicationSpending(TestCase):
             self.assertEqual(self.x.flow.snapshot()['state'],'BOUND')
             self.x.flow.close()
             self.assertEqual(self.x._load()['connections'][A]['binding_revision'],self.rev[A])
-            self.assertEqual(self.ok('own.x.production',action='status',**query)['post_submission'],'NOT_SUBMITTED')
+            self.assertEqual(self.x._load()['connections'][B],other)
+            restored=self.ok('own.x.production',action='status',**query)
+            self.assertEqual(restored['post_submission'],'NOT_SUBMITTED')
+            self.assertNotIn('authorization_diagnostic',restored)
             self.assertEqual([call[:2] for call in self.opener.calls[3:]],
                              [('POST','/2/oauth2/token'),('GET','/2/users/me')])
             self.queue_post(original['text'],media=True)
@@ -884,6 +906,39 @@ class TestPublicationSpending(TestCase):
         self.assertEqual([call[:2] for call in self.opener.calls[5:]],
                          [('POST','/2/media/upload'),('POST','/2/tweets'),('GET','/2/tweets/90001')])
         self.assertEqual(earlier_receipt.read_bytes(),earlier_bytes)
+
+    def test_refresh_http_failure_and_keychain_failure_stay_separate_for_two_accounts(self):
+        self.change(B,True)
+        state=self.x._load()
+        for account in state['connections'].values():
+            account['expires_at']=NOW-1
+        atomic_write(self.x.root/'connection.json',state)
+        prior={key:secret.reveal_for_adapter() for key,secret in self.keychain.values.items()}
+        cases=(
+            (A, {'private_detail':'synthetic-private'}, 524,
+             {'stage':'REFRESH_REQUEST','kind':'HTTP_ERROR','http_status':524}),
+            (B, {'access_token':'fixture-456','refresh_token':'synthetic-new','token_type':'bearer',
+                 'expires_in':7200,'scope':' '.join(SCOPES)}, 200,
+             {'stage':'KEYCHAIN_SAVE','kind':'LOCAL_WRITE_FAILED'}),
+        )
+        for account,reply,http_status,expected in cases:
+            request={'connection_id':account,'action':'start','text':'Fixture '+account}
+            self.opener.queue('POST','/2/oauth2/token',reply,http_status)
+            with patch.object(self.keychain,'put',side_effect=WCEError('X_KEYCHAIN_WRITE_FAILED')) as write:
+                blocked=self.ok('own.x.production',**request)
+                self.assertEqual(write.call_count,int(http_status==200))
+            self.assertEqual((blocked['state'],blocked['error'],blocked['uploads']),
+                             ('NOT_SUBMITTED','X_REFRESH_RESULT_UNKNOWN',[]))
+            self.assertEqual(blocked['authorization_diagnostic'],expected)
+            local=self.x._load()['connections'][account]
+            self.assertEqual(local['state'],'REFRESH_UNKNOWN')
+            record=self.x._refresh_result_path(local).read_text()
+            self.assertNotIn('synthetic-',record)
+            self.assertNotIn('fixture-',record)
+            repeated=self.ok('own.x.production',**request)
+            self.assertEqual(repeated['authorization_diagnostic'],expected)
+        self.assertEqual({key:secret.reveal_for_adapter() for key,secret in self.keychain.values.items()},prior)
+        self.assertEqual([call[:2] for call in self.opener.calls],[('POST','/2/oauth2/token')]*2)
 
     def test_two_media_524_and_no_http_keep_their_distinct_original_evidence(self):
         for index in range(3):

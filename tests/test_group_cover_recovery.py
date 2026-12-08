@@ -1,9 +1,11 @@
 """Exercise persisted original group cover recovery with an offline provider."""
 import base64
 from hashlib import sha256
+from http.client import HTTPConnection
 import json
 from pathlib import Path
 import socket
+from socket import socket as host_socket
 import struct
 import subprocess
 import sys
@@ -32,12 +34,12 @@ from wce.own_store import OwnStore
 from wce.service import digest
 
 
-def png(color, level=6):
+def png(color, level=6, *, width=5, height=4):
     def chunk(kind, data):
         return struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(kind + data))
 
-    return (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', 5, 4, 8, 2, 0, 0, 0))
-            + chunk(b'IDAT', zlib.compress((b'\x00' + bytes([color, 40, 190]) * 5) * 4, level))
+    return (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', width, height, 8, 2, 0, 0, 0))
+            + chunk(b'IDAT', zlib.compress((b'\x00' + bytes([color, 40, 190]) * width) * height, level))
             + chunk(b'IEND', b''))
 
 
@@ -177,6 +179,36 @@ class GroupCoverRecoveryTests(unittest.TestCase):
         self.assertEqual((cold['attempt_id'], cold['slot'], cold['state']), (attempt_id, 'second--cover', 'SUCCEEDED'))
         self.assertEqual(self.sender.call_count, 0)
         self.assertEqual(self.token_reads, before)
+
+    def test_normal_eight_article_preview_exceeds_old_pixel_limit(self):
+        width = height = 1460
+        self.assertLess(32 * 2**20, 8 * 2 * width * height)
+        self.assertLess(8 * 2 * width * height, 48 * 2**20)
+        prepared = self.prepare('large-preview', [
+            (f'article{i}', f'Article {i}', 'image/png', png(i, width=width, height=height))
+            for i in range(8)
+        ])
+        selector = {key: prepared[key] for key in ('bundle_id', 'version')}
+        before = self.token_reads
+        self.addCleanup(self.service.workflow.close_preview)
+        with patch.object(socket, 'socket', host_socket):
+            preview = self.call('own.documents.preview', **selector)
+            url = urlsplit(preview['preview_url'])
+            self.assertEqual(url.hostname, '127.0.0.1')
+            connection = HTTPConnection(url.hostname, url.port, timeout=5)
+            try:
+                connection.request('GET', url.path)
+                response = connection.getresponse()
+                self.assertEqual(response.status, 200)
+                html = response.read()
+            finally:
+                connection.close()
+        self.assertEqual(html.count(b'<details class="wce-card"'), 8)
+        self.assertEqual(html.count(b'<img '), 8)
+        self.assertEqual(sha256(html).hexdigest(), preview['artifact_digest'])
+        self.assertEqual(preview['document_digest'], prepared['content_digest'])
+        self.assertEqual(self.token_reads, before)
+        self.sender.assert_not_called()
 
     def test_html_second_slot_uses_exact_approval_and_preserves_original(self):
         _, receipt = self.prepare_group(png(22))

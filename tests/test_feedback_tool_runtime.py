@@ -164,8 +164,9 @@ class WireTests(unittest.TestCase):
                             tool(4, 'x.connections.list', {}), request('ping', 5))
         self.assert_tool_error(replies[2], 'X_REFRESH_RESULT_UNKNOWN')
         self.assert_tool_error(replies[3], 'X_REFRESH_RESULT_UNKNOWN')
-        self.assertEqual(replies[4]['result']['structuredContent']['connections'][0]['authorization']['state'],
-                         'REFRESH_UNKNOWN')
+        authorization=replies[4]['result']['structuredContent']['connections'][0]['authorization']
+        self.assertEqual(authorization['state'],'REFRESH_UNKNOWN')
+        self.assertEqual(authorization['diagnostic'],{'stage':'TOKEN_VALIDATION','kind':'RESPONSE_INVALID'})
         self.assertEqual(replies[5]['result'], {})
         before['connections'][CONNECTION]['state'] = 'REFRESH_UNKNOWN'
         self.assertEqual(json.loads(metadata.read_bytes()), before)

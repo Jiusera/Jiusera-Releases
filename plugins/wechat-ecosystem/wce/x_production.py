@@ -303,6 +303,22 @@ def authorization_recovery(error, cid):
     }}
 
 
+def _refresh_evidence(x, account):
+    diagnostic = x.refresh_diagnostic(account)
+    return {'authorization_diagnostic':diagnostic} if diagnostic else {}
+
+
+def _authorization_failure(x, error, cid):
+    result = authorization_recovery(error, cid)
+    if result:
+        try:
+            account = x._connection(cid,local=True)
+        except (WCEError, OSError):
+            return result
+        result |= _refresh_evidence(x,account)
+    return result
+
+
 def _finish(x, cid, attempt, binding, prior, known_post_id=None):
     if prior['state']=='REJECTED':
         return {'state':'PLATFORM_REJECTED','stage':'post','post':_safe(prior)}
@@ -312,7 +328,7 @@ def _finish(x, cid, attempt, binding, prior, known_post_id=None):
         previous = _safe(prior)
         previous.pop('url', None)
         state = 'RESULT_UNKNOWN' if prior['state']=='RESULT_UNKNOWN' else 'READBACK_UNCONFIRMED'
-        return {'state':state,'stage':'readback','previous_post':previous,'error':error.code} | authorization_recovery(error.code,cid)
+        return {'state':state,'stage':'readback','previous_post':previous,'error':error.code} | _authorization_failure(x,error.code,cid)
     current = _safe(observed)
     if current.get('url') and current.get('readback_state') == 'MATCHED':
         return {'state':'MATCHED','stage':'readback','post':current,'url':current['url']}
@@ -379,7 +395,8 @@ def _run(x, schedules, cid, request, action, text, media, binding_revision, *,
                             except WCEError as error:
                                 row=row|{'query_error':error.code}
                         result['uploads'].append(_safe(row))
-                return result|{'state':state,'stage':'media' if uploads else 'post','post_submission':state}
+                diagnostic = _refresh_evidence(x,account) if intent and intent.get('binding_revision')==binding else {}
+                return result|{'state':state,'stage':'media' if uploads else 'post','post_submission':state}|diagnostic
             if action=='verify':
                 return result|_finish(x,cid,post_attempt,binding,earlier,known_post_id)
             return result|{'state':earlier['state'],'stage':'post','post':_safe(earlier)}
@@ -529,7 +546,7 @@ def _run(x, schedules, cid, request, action, text, media, binding_revision, *,
                                  expected_sha256=digests[key])
             except WCEError as error:
                 return result|{'state':'MEDIA_UNCONFIRMED' if row else 'NOT_SUBMITTED','stage':'media',
-                               'error':error.code,'upload_attempt_id':key} | authorization_recovery(error.code,cid)
+                               'error':error.code,'upload_attempt_id':key} | _authorization_failure(x,error.code,cid)
             require(row.get('input', {}).get('sha256')==digests[key],'X_ATTEMPT_CONFLICT')
             result['uploads'].append(_safe(row))
             if row['state']!='SUCCEEDED':
@@ -539,7 +556,7 @@ def _run(x, schedules, cid, request, action, text, media, binding_revision, *,
             row=x.create(cid,post_attempt,text,upload_attempt_ids=selected or None,binding_revision=binding,
                          made_with_ai=made_with_ai,production_post=True)
         except WCEError as error:
-            return result|{'state':'NOT_SUBMITTED','stage':'post','error':error.code} | authorization_recovery(error.code,cid)
+            return result|{'state':'NOT_SUBMITTED','stage':'post','error':error.code} | _authorization_failure(x,error.code,cid)
         if row['state']=='RESULT_UNKNOWN':
             return result|{'state':'RESULT_UNKNOWN','stage':'post','post':_safe(row)}
         return result|_finish(x,cid,post_attempt,binding,row)
@@ -621,6 +638,6 @@ def execute(x, schedules, connection_id, action, production_id=None, text=None, 
         identity = {'production_id':production_id} if production_id else {}
         if post_attempt_id:
             identity['post_attempt_id'] = post_attempt_id
-        recovery = authorization_recovery(error.code,connection_id)
+        recovery = _authorization_failure(x,error.code,connection_id)
         return {'state':'LOCAL_BLOCKED','connection_id':connection_id,'error':error.code}|identity|recovery|(
             {'stage':'authorization'} if recovery else {})

@@ -16,17 +16,19 @@ from .documents import render_blocks
 CSP = "default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; sandbox"
 
 def dimensions(raw, mime):
-    if not 0 < len(raw) <= 2097152:
+    if not raw:
         raise WCEError('DOCUMENT_PREVIEW_IMAGE')
     if mime == 'image/png' and raw[:8] == b'\x89PNG\r\n\x1a\n' and len(raw) >= 33 and raw[8:16] == b'\0\0\0\rIHDR':
         width, height = struct.unpack_from('>II', raw, 16)
     elif mime == 'image/jpeg' and raw[:2] == b'\xff\xd8' and raw[-2:] == b'\xff\xd9':
         i, width, height = 2, 0, 0
-        for _ in range(512):
-            if i + 4 > len(raw) or raw[i] != 255:
+        while i + 4 <= len(raw):
+            if raw[i] != 255:
                 raise WCEError('DOCUMENT_PREVIEW_IMAGE')
             while i < len(raw) and raw[i] == 255:
                 i += 1
+            if i == len(raw):
+                break
             marker = raw[i]; i += 1
             if marker in (0xDA, 0xD9):
                 break
@@ -41,22 +43,17 @@ def dimensions(raw, mime):
             i += size
     else:
         raise WCEError('DOCUMENT_PREVIEW_IMAGE')
-    if not 0 < width <= 4096 or not 0 < height <= 4096 or width * height > 4194304:
+    if not 0 < width or not 0 < height:
         raise WCEError('DOCUMENT_PREVIEW_IMAGE')
     return width, height
 
 
 def html(document, images):
     from .documents import normalize
-    from .import_styles import POLICY
     document = normalize(document)
-    pixel_limit = (48 if document.get('format') == 3 and document.get('policy') == POLICY else 32) * 1024 * 1024
-    urls, total, pixels = {}, 0, 0
+    urls = {}
     for slot, (mime, raw) in images.items():
-        width, height = dimensions(raw, mime)
-        total += len(raw); pixels += width * height
-        if total > 32 * 1024 * 1024 or pixels > pixel_limit:
-            raise WCEError('DOCUMENT_PREVIEW_LIMIT')
+        dimensions(raw, mime)
         urls[slot] = 'data:' + mime + ';base64,' + base64.b64encode(raw).decode('ascii')
     if document.get('format') == 3:
         from .own_body_link_diagnostic import preview_summary
@@ -70,8 +67,6 @@ def html(document, images):
         style = 'body{margin:0}.wce-header{padding:18px;background:#f1f5f2;font:14px system-ui;color:#375142}.wce-main{max-width:720px;margin:24px auto;padding:0 12px}.wce-card{margin-bottom:20px;border:1px solid #dce5de;border-radius:10px}.wce-summary{padding:14px;font:14px system-ui;cursor:pointer;overflow-wrap:anywhere}.wce-content{padding:16px}.wce-link-note{margin:0;padding:0 14px 12px;font:14px/1.5 system-ui;color:#375142}@media(min-width:760px){.wce-content{padding:30px}}'
         result = ('<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
             '<title>Jiusera · HTML 预览</title><style>' + style + PREVIEW_STYLE + '</style><header class="wce-header">Jiusera · 直接 HTML 本机预览</header><main class="wce-main">' + ''.join(articles) + '</main></html>').encode()
-        if len(result) > 48 * 1024 * 1024:
-            raise WCEError('DOCUMENT_PREVIEW_LIMIT')
         return result
     articles = []
     for index, article in enumerate(document['articles']):
@@ -83,15 +78,13 @@ def html(document, images):
     style = '''*{box-sizing:border-box}body{margin:0;background:#f4f6f3;color:#26342e;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;overflow-wrap:anywhere}header{padding:20px 16px;border-bottom:1px solid #dfe7e1;background:#fff;font-size:13px;color:#64756a}main{max-width:720px;margin:24px auto;padding:0 16px}details{margin:0 0 16px;border:1px solid #dfe7e1;border-radius:12px;background:#fff;overflow:hidden}summary{white-space:pre-wrap;padding:16px;cursor:pointer;font-size:14px;font-weight:600;overflow-wrap:anywhere}summary span{color:#708477;margin-right:8px}article{padding:16px}h1{white-space:pre-wrap;font-size:28px;line-height:1.4;margin:0 0 12px}.author{white-space:pre-wrap;font-size:13px;color:#68796e;margin:0 0 24px}img{max-width:100%}blockquote{min-width:0}@media(min-width:760px){article{padding:32px}}'''
     result = ('<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
         '<title>Jiusera · 图文预览</title><style>' + style + PREVIEW_STYLE + '</style><header>Jiusera · 本机图文预览</header><main>' + ''.join(articles) + '</main></html>').encode()
-    if len(result) > 48 * 1024 * 1024:
-        raise WCEError('DOCUMENT_PREVIEW_LIMIT')
     return result
 
 
 class PreviewServer:
     def __init__(self, content, guard=lambda: None, lifetime=300, clock=time.monotonic):
-        if type(content) is not bytes or not 0 < len(content) <= 48 * 1024 * 1024 or not 0 < lifetime <= 300:
-            raise WCEError('DOCUMENT_PREVIEW_LIMIT')
+        if type(content) is not bytes or not content or not 0 < lifetime <= 300:
+            raise WCEError('DOCUMENT_PREVIEW_INPUT_REJECTED')
         guard()
         self.lock, self.guard, self.clock = threading.RLock(), guard, clock
         self.content, self.deadline, self.closed = content, clock() + lifetime, False

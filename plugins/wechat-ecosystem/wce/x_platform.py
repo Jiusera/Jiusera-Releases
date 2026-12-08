@@ -24,7 +24,7 @@ from .x_operations import OPTIONAL_READ_SCOPES
 from .x_application import CLIENT_ID
 from . import x_spending
 from .x_cost_policy import post_choice, require_cost
-from .x_oauth import AuthorizationAccountMismatch, OAuthFlow, OAuthIdentityError
+from .x_oauth import AuthorizationAccountMismatch, OAuthFlow, OAuthIdentityError, oauth_diagnostic
 from .x_discovery import (DISCOVERY_TYPES, home_feed, post_data, post_display_media, post_page_read, references, reply_matches, require,
                           search_options, single_post_read)
 
@@ -237,6 +237,7 @@ class XPlatform:
                     authorization='UNKNOWN'
                 else:
                     authorization='REFRESH_DUE' if expiry<=now else 'RECORDED'
+                refresh = (self.refresh_diagnostic(c) if authorization in ('REFRESH_UNKNOWN','ACTION_REQUIRED') else None)
                 rows.append({'platform_id':'x','connection_id':c['connection_id'],'account_id':profile['id'],
                     'state':'BOUND_IDLE' if c['state'] in _BOUND_DISPLAY else
                             'DISCONNECTED' if c['state']=='DISCONNECTED' else 'ACTION_REQUIRED',
@@ -244,7 +245,8 @@ class XPlatform:
                     'binding_revision':self._binding_revision(c),
                     'publication_spending':self._spending_view(c),'publication_payment':self.publication_payment(c),'username':profile['username'],'profile_image_url':profile.get('profile_image_url'),
                     **({k:profile[k] for k in ('followers_count','read_at') if k in profile}),
-                    'authorization':{'scopes':list(c['scope']),'state':authorization},
+                    'authorization':{'scopes':list(c['scope']),'state':authorization,
+                                     **({'diagnostic':refresh} if refresh else {})},
                     **({'billing':{'selection':c['credential_scope'],
                                   'application_key':fingerprint(['x-credits-app',c['client_id']])}}
                       if 'client_id' in c else {}),
@@ -490,8 +492,19 @@ class XPlatform:
             account = self._connection(connection_id,state,binding_revision=binding_revision,local=True)
             self._native_attempt_owner(state,connection_id,kind,attempt_id)
             _, receipt = self._receipt(connection_id,kind,attempt_id)
-            require(receipt is not None,'X_RECEIPT_NOT_FOUND')
-            original = self._receipt_scope(state,connection_id,receipt)
+            if receipt is None:
+                # A refresh can stop publication after the intent was saved
+                # but before the first upload or post receipt exists.
+                require(kind=='post' and account['state'] in ('REFRESH_UNKNOWN','REFRESHING','AUTHORIZATION_INVALID'),
+                        'X_RECEIPT_NOT_FOUND')
+                intent = self._publication_intent(attempt_id)
+                require(type(intent) is dict and re.fullmatch(r'[a-f0-9]{64}',str(intent.get('fingerprint',''))),
+                        'X_RECEIPT_NOT_FOUND')
+                require(intent.get('connection_id')==connection_id,'X_ORIGINAL_ACCOUNT_MISMATCH')
+                require(intent.get('binding_revision')==binding_revision,'X_BINDING_CHANGED')
+                original = account['credential_scope']
+            else:
+                original = self._receipt_scope(state,connection_id,receipt)
             require(original==account['credential_scope'],'X_ORIGINAL_APPLICATION_UNAVAILABLE')
         return self.begin(connection_id,original_binding=(binding_revision,original))
 
@@ -804,6 +817,40 @@ class XPlatform:
     def _refresh_lock(self, connection):
         return self.root / ('refresh-' + connection['credential_scope'] + '.lock')
 
+    def _refresh_result_path(self, connection):
+        return self.root / ('refresh-result-' + connection['credential_scope'] + '.json')
+
+    def _record_refresh(self, connection, diagnostic):
+        try:
+            atomic_write(self._refresh_result_path(connection), {
+                'binding_revision':self._binding_revision(connection), 'expires_at':connection['expires_at'],
+                'diagnostic':diagnostic,
+            })
+        except (WCEError, OSError):
+            # Evidence is optional and must not change the token outcome.
+            pass
+
+    def refresh_diagnostic(self, connection):
+        if connection['state'] not in ('REFRESH_UNKNOWN','REFRESHING','AUTHORIZATION_INVALID'):
+            return None
+        try:
+            evidence = read_optional(self._refresh_result_path(connection))
+        except (WCEError, OSError):
+            return None
+        if (type(evidence) is not dict or evidence.get('binding_revision')!=self._binding_revision(connection)
+                or evidence.get('expires_at')!=connection['expires_at']):
+            return None
+        details = evidence.get('diagnostic')
+        if type(details) is not dict:
+            return None
+        stage, kind = details.get('stage'), details.get('kind')
+        if stage not in ('REFRESH_REQUEST','TOKEN_VALIDATION','KEYCHAIN_SAVE') or kind not in (
+                'PROCESS_INTERRUPTED','TIMEOUT','TRANSPORT_ERROR','RESPONSE_DECODE_ERROR','HTTP_ERROR','RESPONSE_INVALID',
+                'LOCAL_WRITE_FAILED'):
+            return None
+        status = details.get('http_status')
+        return {'stage':stage,'kind':kind} | ({'http_status':status} if type(status) is int and 100<=status<=599 else {})
+
     def _access(self, value, cid, receipt=None, *, publishing=False):
         c = value['connections'].get(cid)
         if not c:
@@ -835,18 +882,26 @@ class XPlatform:
         tokens = _stored_tokens(stored)
         if expiry <= self.clock() + 30:
             with locked(self._refresh_lock(c)):
+                stage = 'REFRESH_REQUEST'
+                self._record_refresh(c, {'stage':stage,'kind':'PROCESS_INTERRUPTED'})
                 c['state'] = 'REFRESHING'
                 self._save(value)
                 try:
                     with x_spending.request(self.api, 'refresh'):
                         updated = self.api.refresh(c.get('client_id', value['client_id']), Secret(tokens['refresh_token']))
+                    stage = 'TOKEN_VALIDATION'
                     secret = credential(updated, tokens['refresh_token'], scopes=c['scope'])
                     expires_at = _credential_expiry(updated, self.clock())
+                    stage = 'KEYCHAIN_SAVE'
                     self.keychain.put(c['credential_scope'], secret)
-                except WCEError as error:
+                except (WCEError, OSError) as error:
                     known = {'X_HTTP_429':'BOUND','X_REFRESH_NOT_SENT':'BOUND',
                              'X_REAUTHORIZATION_REQUIRED':'AUTHORIZATION_INVALID'}
-                    c['state'] = known.get(error.code, 'REFRESH_UNKNOWN')
+                    c['state'] = known.get(getattr(error,'code',None), 'REFRESH_UNKNOWN')
+                    if c['state'] != 'BOUND':
+                        diagnostic = ({'stage':stage,'kind':'LOCAL_WRITE_FAILED'} if stage=='KEYCHAIN_SAVE'
+                                      else oauth_diagnostic(error,stage))
+                        self._record_refresh(c, diagnostic)
                     self._save(value)
                     if c['state']=='REFRESH_UNKNOWN':
                         raise WCEError('X_REFRESH_RESULT_UNKNOWN') from None
@@ -1209,13 +1264,16 @@ class XPlatform:
                for other in state['connections']):
             raise WCEError('X_ORIGINAL_ACCOUNT_MISMATCH')
 
-    def require_publication_intent(self, cid, attempt_id, internal):
+    def _publication_intent(self, attempt_id):
         match = re.fullmatch(r'(x-(?:production|scheduled)-[a-f0-9]{32})-post', attempt_id)
         if match:
             path = self.root / ('production-request-' + fingerprint(match[1]) + '.json')
         else:
             path = self.root / ('production-original-post-' + fingerprint(attempt_id) + '.json')
-        intent = read_metadata(path)
+        return read_metadata(path)
+
+    def require_publication_intent(self, cid, attempt_id, internal):
+        intent = self._publication_intent(attempt_id)
         if intent is not None:
             require(intent.get('connection_id') == cid, 'X_ORIGINAL_ACCOUNT_MISMATCH')
             require(not intent.get('topic_guard') or internal, 'X_USE_ORIGINAL_TOPIC_GUARD')

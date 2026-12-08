@@ -140,6 +140,14 @@ function OAXNativePublish(tool,current,openLink,ui,recoverOriginal){
    X_ORIGINAL_APPLICATION_UNAVAILABLE:'原单归旧 App。本机回执仍可查询，原 App 的在线核对暂不可用。',
    X_PAYER_AUTHORIZATION_REQUIRED:'本号尚未授权当前 App。请从本号的「重新绑定」授权。',
  };
+ function refreshDetail(diagnostic){
+   const stage={REFRESH_REQUEST:'发起续期',TOKEN_VALIDATION:'校验续期回包',KEYCHAIN_SAVE:'保存本机凭据'}[diagnostic?.stage];
+   const kind={PROCESS_INTERRUPTED:'原进程已中断',TIMEOUT:'等待响应超时',TRANSPORT_ERROR:'连接中断',
+     RESPONSE_DECODE_ERROR:'响应无法解码',HTTP_ERROR:'X 返回错误',RESPONSE_INVALID:'响应未通过校验',
+     LOCAL_WRITE_FAILED:'本机凭据未确认保存'}[diagnostic?.kind];
+   const status=diagnostic?.http_status;
+   return stage&&kind?' · '+stage+'：'+kind+(Number.isInteger(status)&&status>=100&&status<=599?'（HTTP '+status+'）':''):'';
+ }
  reauthorize.onclick=event=>{
   if(event.isTrusted&&!busy&&originalAuth?.scope===currentKey())void recoverOriginal(current(),originalAuth);
  };
@@ -207,8 +215,11 @@ function OAXNativePublish(tool,current,openLink,ui,recoverOriginal){
       if(idx>=0){mediaStates[idx]=mediaPhase(record);mediaDiagnostics[idx]=record.diagnostic;}
     }
     if(observed.state==='RESULT_UNKNOWN'&&observed.stage==='media'){paint();return;}
-    offerRecovery(observed.error,observed.upload_attempt_id?'upload':'post',observed.upload_attempt_id||postID);
-    status.textContent=authorizationRecovery[observed.error]||
+    const uploadReceipt=(observed.uploads||[]).some(row=>row.attempt_id===observed.upload_attempt_id);
+    offerRecovery(observed.error,uploadReceipt?'upload':'post',uploadReceipt?observed.upload_attempt_id:postID);
+    const recovery=authorizationRecovery[observed.error];
+    status.textContent=recovery?
+      (observed.state==='NOT_SUBMITTED'?'帖子尚未提交。':'')+recovery+refreshDetail(observed.authorization_diagnostic):
       (observed.error==='X_PUBLICATION_SPEND_DISABLED'?'本号未允许发帖产生费用。':
       observed.error==='X_ORIGINAL_MEDIA_RESULT_UNKNOWN'?'相同素材已有结果未知的上传。请查询原请求，勿重传。':
       observed.state==='READBACK_UNCONFIRMED'?'已提交，原帖待核。':

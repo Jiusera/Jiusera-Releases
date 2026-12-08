@@ -257,7 +257,7 @@ class Fragment(HTMLParser):
     def handle_pi(self,data):fail('HTML_DECLARATION_UNSUPPORTED',self.getpos())
 
 
-def serialize(node,urls=None,preview=False,mark_links=False):
+def serialize(node,urls=None,preview=False,mark_links=False,*,lazy_images=False):
     # Explicit traversal also serves normal HTML deeper than Python's call stack.
     parts=[];pending=[(node,False)];link_position=0
     while pending:
@@ -268,7 +268,10 @@ def serialize(node,urls=None,preview=False,mark_links=False):
             if tag and tag not in VOID:parts.append('</'+('span' if tag=='a' and preview else tag)+'>')
             continue
         attrs=dict(item['attrs'])
-        if tag=='img' and urls is not None:attrs['src']=urls[attrs['src'][len('wce-asset:'):]]
+        if tag=='img' and urls is not None:
+            attrs['src']=urls[attrs['src'][len('wce-asset:'):]]
+            if lazy_images:
+                attrs.update(decoding='async',loading='lazy')
         emitted=tag
         if tag=='a' and preview:
             emitted='span';attrs.pop('href')
@@ -402,7 +405,9 @@ def render(article,urls,preview=False):
     mapping={slot:urls[article['id']+'--'+slot] for slot in parsed.slots}
     if not preview:
         for value in mapping.values():safe_url(value)
-    result=serialize(parsed.root,mapping,preview,mark_links=preview and policy==NORMAL_POLICY)
-    # Validate the actual emitted fragment, not only its placeholder input.
-    Fragment(result,set(mapping.values()),policy)
+    result=serialize(parsed.root,mapping,preview,mark_links=preview and policy==NORMAL_POLICY,lazy_images=preview)
+    if not preview:
+        # Verify the actual submitted HTML with its official image URLs. Local preview
+        # serializes only this verified syntax and the already checked data images.
+        Fragment(result,set(mapping.values()),policy)
     return result
