@@ -38,23 +38,6 @@ HOME_HTML = '''<style>
 }
 </style>
 <section id="xOverview" aria-label="X 平台总览" hidden>
- <section id="xPayerTrend" aria-labelledby="xPayerTrendTitle">
-  <header><div><h2 id="xPayerTrendTitle">支出与充值</h2>
-   <div class="x-payer-trend-range"><label data-trend-date hidden><input type="date" aria-label="日期"></label><span data-trend-period></span></div>
-  </div>
-   <div class="x-payer-trend-periods" role="group" aria-label="账期">
-    <button type="button" data-period="year" aria-pressed="false">年</button>
-    <button type="button" data-period="quarter" aria-pressed="false">季度</button>
-    <button type="button" data-period="month" aria-pressed="true">月</button>
-    <button type="button" data-period="day" aria-pressed="false">日</button>
-   </div>
-  </header>
-  <div class="x-payer-trend-legend"><span data-series="spend">花费</span><span data-series="recharge">充值</span><small data-trend-source></small></div>
-  <div class="x-payer-trend-plot"><canvas tabindex="0" aria-label="花费和充值走势，按左右方向键查看当期两项金额"></canvas>
-   <output data-trend-point aria-live="polite" hidden></output>
-   <p data-trend-empty hidden>暂无可核实的官方支出与充值记录。</p>
-  </div>
- </section>
  <section id="xToday" aria-labelledby="xTodayTitle">
   <header><h2 id="xTodayTitle">今日运营</h2><span id="xTodayDate"></span></header>
   <p id="xTodayStatus" role="status"></p>
@@ -133,27 +116,27 @@ body.oa-management.oa-native.oa-x-workspace:has(#xOverview:not([hidden])):has(#x
 #xCreditsCurrentPayer{font-size:11px;font-weight:650;white-space:nowrap;max-inline-size:min(20em,55vw);
  min-inline-size:0;overflow:hidden;text-overflow:ellipsis}
 #xCreditsAmounts{
- --x-credit-day:light-dark(#82b8ef,#649ddb);
- --x-credit-month:light-dark(#638aca,#5278c2);
- --x-credit-green:#55c889;--x-credit-red:#f26479;
- display:grid;grid-template-columns:repeat(3,minmax(114px,1fr));gap:6px;
- inline-size:min(408px,max(356px,calc(100vw - 244px)));min-inline-size:0;margin:-4px 0;padding-block:4px;
- overflow-x:auto;scrollbar-width:none;font-size:11px}
-#xCreditsAmounts>div:nth-child(2){--x-credit-tint:var(--x-credit-day)}
-#xCreditsAmounts>div:nth-child(3){--x-credit-tint:var(--x-credit-month)}
+ --x-credit-green:light-dark(#08734a,#66dc9b);--x-credit-red:#ff0000;
+ min-inline-size:0;margin:0;font-size:11px}
 #xCreditsAmounts>div{
- position:relative;box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;gap:4px;
- block-size:var(--x-credit-height);padding-inline:9px;border-radius:999px;
- background:color-mix(in oklab,var(--x-credit-tint,var(--wb-panel)) 33%,var(--wb-panel));
- box-shadow:var(--wb-raised);color:var(--wb-ink);line-height:1;white-space:nowrap}
-#xCreditsAmounts dd{margin:0;font-weight:680;font-variant-numeric:tabular-nums}
-#xCreditsAmounts time{position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip-path:inset(50%)}
+ position:relative;box-sizing:border-box;display:flex;align-items:center;justify-content:center;
+ min-inline-size:112px;block-size:var(--x-credit-height);padding-inline:9px;border-radius:999px;
+ background:var(--wb-panel);box-shadow:var(--wb-raised);
+ color:var(--x-credit-tone,var(--wb-ink));line-height:1;white-space:nowrap}
+#xCreditsAmounts [data-balance-tone=green]{--x-credit-tone:var(--x-credit-green)}
+#xCreditsAmounts [data-balance-tone=red]{--x-credit-tone:var(--x-credit-red)}
+#xCreditsAmounts [data-balance-tone=transition]{
+ --x-credit-tone:color-mix(in oklch shorter hue,var(--x-credit-red),var(--x-credit-green) var(--x-credit-progress))}
+@media(forced-colors:none){
+ #xCreditsAmounts :is([data-balance-tone=red],[data-balance-tone=transition]) dd{
+  -webkit-text-stroke:.2px light-dark(#422322,#ffac9d)
+ }
+}
+#xCreditsAmounts dd{display:flex;align-items:center;gap:6px;margin:0;font-weight:760;font-variant-numeric:tabular-nums}
+#xCreditsAmounts :is(dt,time,.x-credit-spoken){position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip-path:inset(50%)}
 .oa-management.oa-native[data-workbench] .wb-dock :is(#xCreditsRefresh,#xCreditsBindDeveloper){
  flex:none;inline-size:auto;block-size:var(--x-credit-height);min-block-size:var(--x-credit-height);
  gap:6px;padding-inline:10px;border-radius:999px}
-#xCreditsOverview:has(#xCreditsSettings:not([hidden])) #xCreditsAmounts{
- flex-shrink:0;inline-size:min(408px,max(356px,calc(100vw - 264px)));
- max-inline-size:calc(100vw - 145px)}
 .oa-management.oa-native[data-workbench] .wb-dock #xCreditsSettings{
  flex:none;inline-size:var(--x-credit-height);block-size:var(--x-credit-height);
  min-block-size:var(--x-credit-height);margin-inline-start:-1px;padding:0;border-radius:50%}
@@ -181,39 +164,8 @@ body.oa-management.oa-native.oa-x-workspace:has(:is(#xOverview,#xPayerPage):not(
 }
 .oa-x-workspace #xOverview:not([hidden]){display:block;min-height:0;padding:5px 0 0}
 @container(max-width:660px){.oa-x-workspace #xOverview:not([hidden]){padding-block-start:19px}}
-#xPayerTrend{--trend-spend:#2a9788;--trend-recharge:#ac651d;
- position:relative;inset-inline-start:var(--x-trend-center,50%);transform:translateX(-50%);box-sizing:border-box;
- inline-size:var(--x-trend-width,min(100%,960px));padding:clamp(12px,1.5vw,20px);border-radius:18px;
- background:color-mix(in srgb,var(--ink) 2%,var(--oh-surface));box-shadow:var(--oh-control);
-}
-body[data-color-scheme=dark] #xPayerTrend{--trend-spend:#61d3be;--trend-recharge:#ffbb63}
-#xPayerTrend>header{position:relative;display:grid;justify-items:center;text-align:center;gap:6px}
-#xPayerTrend>header>div:first-child{inline-size:100%;min-inline-size:0}
-#xPayerTrend h2{margin:0;font-size:clamp(15px,2vw,22px)}
-#xPayerTrend p{margin:4px 0;color:var(--muted);font-size:12px}
-.x-payer-trend-range{display:flex;align-items:center;justify-content:center;gap:6px;
- block-size:1lh;margin:4px 0;color:var(--muted);font-size:12px;white-space:nowrap}
-#xPayerTrend [data-trend-date]:not([hidden]){display:flex;align-items:center;margin:0;padding:0}
-#xPayerTrend [data-trend-date] input{inline-size:10.5em;block-size:20px;min-block-size:0;
- margin:0;padding:0 4px;font:inherit;line-height:1}
-.x-payer-trend-periods{position:absolute;inset:0 0 auto auto;display:flex;gap:5px}
-@container(max-width:440px){.x-payer-trend-periods{position:static}}
-#xPayerTrend .x-payer-trend-periods button{min-height:32px;padding:3px 10px}
-#xPayerTrend .x-payer-trend-periods button[aria-pressed=true]{color:var(--wb-active);box-shadow:var(--oh-press)}
-.x-payer-trend-legend{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;margin:14px 0 5px;font-size:12px}
-.x-payer-trend-legend span::before{content:"";display:inline-block;width:16px;height:3px;border-radius:3px;
- margin-inline-end:6px;vertical-align:middle;background:var(--trend-spend)}
-.x-payer-trend-legend span[data-series=recharge]::before{background:var(--trend-recharge)}
-.x-payer-trend-legend small{color:var(--muted)}
-.x-payer-trend-plot{position:relative}
-.x-payer-trend-plot canvas{display:block;width:100%;height:clamp(132px,27vh,230px)}
-.x-payer-trend-plot output{position:absolute;inset-block-start:6px;inset-inline-end:5px;
- pointer-events:none;max-inline-size:90%;padding:6px 9px;border-radius:8px;
- color:var(--ink);background:var(--wb-panel);box-shadow:var(--oh-control);font-size:12px}
-#xPayerTrend [data-trend-empty]:not([hidden]){position:absolute;inset:0;display:grid;
- place-content:center;margin:0;padding:8px;text-align:center;pointer-events:none}
-#xToday{position:relative;inset-inline-start:var(--x-trend-center,50%);transform:translateX(-50%);
- inline-size:var(--x-trend-width,min(100%,960px));box-sizing:border-box;margin-block:14px 0;
+#xToday{position:relative;inset-inline-start:var(--x-overview-center,50%);transform:translateX(-50%);
+ inline-size:var(--x-overview-width,min(100%,960px));box-sizing:border-box;
  padding:clamp(10px,1.5vw,18px);border-radius:18px;
  background:color-mix(in srgb,var(--ink) 2%,var(--oh-surface));box-shadow:var(--oh-control)}
 #xToday header{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap}
@@ -280,6 +232,7 @@ body[data-color-scheme=dark] #xPayerTrend{--trend-spend:#61d3be;--trend-recharge
 <p>以上为已实现接口；实际可用性以本号授权、宿主工具和 X 返回为准。</p><p>“项目与 Skills”可设置主题、创作方法与回复风格；保存不自动开启互动。X 官方不允许自动点赞；AI 自动回复须事先获得 X 书面批准。</p></section>
 <section id="xSettings" class="panel" data-platform-id="x" hidden>
 <button id="xPayerRebind" type="button" title="完成授权后可能产生一次身份读取费用">'''+action_icon('swap')+'''重新绑定</button>
+<button id="xAccountCostSettings" type="button">'''+action_icon('gear')+'''费用开关</button>
 <section id="xPublicationSpending" class="oa-x-publication-spending" hidden aria-label="X 发帖费用">
 <label><input id="xPublicationSpendingToggle" type="checkbox" role="switch" aria-describedby="xPublicationSpendingHint">允许发帖产生费用</label>
 <p id="xPublicationSpendingHint" class="help">仅适用于当前账号的发帖、原稿配图、必要查重和原帖核对。关闭后，定时发布也会等待打开。</p>
@@ -323,7 +276,7 @@ body[data-color-scheme=dark] #xPayerTrend{--trend-spend:#61d3be;--trend-recharge
 <p id="xBillingApplication" class="help"></p><p class="help">余额属于开发者账户。同一应用上的多个 X 账号共用余额。</p>
 <dl id="xBillingBalance" class="oa-x-balance" hidden><div><dt>总余额</dt><dd id="xTotalBalance"></dd></div><div><dt>预付余额</dt><dd id="xPrepaidBalance"></dd></div><div><dt>免费额度</dt><dd id="xFreeBalance"></dd></div></dl>
 <ul id="xFreeGrants" hidden></ul><p id="xBillingStatus" class="notice" role="status"></p>
-<div class="oa-x-billing-actions oa-peer-actions"><button id="xRefreshBilling" type="button">'''+action_icon('refresh')+'''刷新余额</button><button id="xOpenConsole" type="button">'''+action_icon('external')+'''去 X 充值 / 查看账单</button></div></section></section>'''
+<div class="oa-x-billing-actions oa-peer-actions"><button id="xRefreshBilling" type="button">'''+action_icon('refresh')+'''刷新余额</button></div></section></section>'''
 HTML = HTML.replace('<section id="xProductionResume" hidden>', PUBLISH_HTML + '<section id="xProductionResume" hidden>')
 HTML = HTML.replace('<section id="xAuthorization" hidden>', SCHEDULE_HTML + '<section id="xAuthorization" hidden>')
 HTML = HTML.replace('<section id="xSchedulePanel"', OPERATING_HTML + '<section id="xSchedulePanel"')
@@ -367,7 +320,6 @@ window.OAXManagement = {
    billingTarget=target;billingEpoch++;billingBusy=false;lastBillingCheck=null;
    $('xBillingBalance').hidden=true;$('xFreeGrants').hidden=true;$('xFreeGrants').replaceChildren();
    $('xRefreshBilling').disabled=app?.mode!=='OWN_APP';
-   $('xOpenConsole').hidden=app?.mode!=='OWN_APP';
    format().set($('xBillingApplication'),app?.mode==='OWN_APP'?'应用 {0} · Client ID 尾号 {1}':app?'现有应用':'选择已绑定的 X 账号。',app?.name||'',app?.client_id_suffix||'');
    format().set($('xBillingStatus'),app?.mode==='OWN_APP'?'余额接口的免费性未获确认。可在 X Developer Console 查看。':app?'切换到自己的开发者应用后可查看余额。':'');
   }
@@ -647,7 +599,6 @@ window.OAXManagement = {
   });}
   if(billingPanel){
    $('xRefreshBilling').onclick=readBilling;
-   $('xOpenConsole').onclick=async()=>{try{await openLink('https://console.x.com/');}catch(_){format().set($('xBillingStatus'),'当前宿主无法打开 X Developer Console。');}};
   }
   $('xBindingConsole').onclick=async()=>{
    const request=target;
@@ -687,31 +638,88 @@ window.OAXManagement = {
 SCRIPT += PUBLISH_SCRIPT
 
 SCRIPT += r'''
-function OAXOverviewCredits({scope,read,refreshBalance,openBilling,openCredential,bindDeveloper}){
+function OAXBalanceFeedback(value,hasBalance){
+ if(!value||value.state==='OBSERVED')return null;
+ const codes={X_APP_BEARER_REQUIRED:'CREDENTIAL_REQUIRED',X_KEYCHAIN_ACCESS_REQUIRED:'KEYCHAIN_UNAVAILABLE',
+  X_KEYCHAIN_UNAVAILABLE:'KEYCHAIN_UNAVAILABLE',X_KEYCHAIN_INVALID_ITEM:'CREDENTIAL_INVALID',
+  X_HTTP_401:'UNAUTHORIZED',X_HTTP_403:'FORBIDDEN',X_HTTP_429:'RATE_LIMITED',X_CREDITS_RESPONSE_INVALID:'INVALID_RESPONSE',
+  X_APP_BINDING_CHANGED:'APP_CHANGED',X_PAYER_SELECTION_CHANGED:'APP_CHANGED',X_DESKTOP_APP_REQUIRED:'APP_REQUIRED'};
+ const reason=value.reason||codes[value.code]||({CHECKING:'IN_PROGRESS',APP_REQUIRED:'APP_REQUIRED',
+  RATE_LIMITED:'RATE_LIMITED',WAITING:'RATE_LIMITED'})[value.state]||'UNCONFIRMED';
+ const labels={
+  IN_PROGRESS:'当前 App 正在查询余额。',
+  CREDENTIAL_REQUIRED:'请配置当前 App 的 Bearer Token。',
+  CREDENTIAL_INVALID:'本机保存的 App 凭据无效，请重新配置。',
+  KEYCHAIN_UNAVAILABLE:'暂时无法从钥匙串读取当前 App 的凭据。',
+  UNAUTHORIZED:'X 未接受当前 App 的 Bearer Token，请检查凭据。',
+  FORBIDDEN:'X 拒绝当前 App 查询余额，请在官方控制台检查权限。',
+  RATE_LIMITED:'X 已限流，请稍后再查。',
+  TIMEOUT:'X 余额查询超时。',
+  NETWORK:'连接 X 时网络中断。',
+  X_SERVICE:'X 余额服务暂时异常。',
+  INVALID_RESPONSE:'X 返回的余额数据无法核实。',
+  LOCAL_UNAVAILABLE:'本机余额记录暂不可用。',
+  REJECTED:'X 未接受本次余额查询。',
+  APP_CHANGED:'当前 App 已变更，请在当前账户重新查看。',
+  APP_REQUIRED:'请在开发者账户设置中确认唯一的当前 App。',
+  UNCONFIRMED:'本次余额刷新结果待核。'
+ };
+ const parts=[OAUI.format(labels[reason]||labels.UNCONFIRMED)];
+ if(reason==='RATE_LIMITED'&&Number.isFinite(value.retry_at)){
+  const stamp=new Date(value.retry_at*1000);
+  if(Number.isFinite(stamp.getTime())){
+   const time=new Intl.DateTimeFormat(document.documentElement.lang,{month:'numeric',day:'numeric',
+    hour:'2-digit',minute:'2-digit',timeZone:'Asia/Shanghai'}).format(stamp);
+   parts.push(OAUI.format('可在 {0}（北京时间）后重试。',[time]));
+  }
+ }
+ if(['REJECTED','X_SERVICE'].includes(reason)&&Number.isInteger(value.http_status)&&value.http_status>=400&&value.http_status<=599)
+  parts.push('HTTP '+value.http_status);
+ const checking=reason==='IN_PROGRESS';
+ if(!checking&& !['APP_REQUIRED','APP_CHANGED'].includes(reason))
+  parts.push(OAUI.format(hasBalance?'保留上次余额和读取时间。':'余额仍未知。'));
+ return {text:parts.join(' '),signal:checking?'checking':'failed',
+         credentials:['CREDENTIAL_REQUIRED','CREDENTIAL_INVALID'].includes(reason),console:reason==='FORBIDDEN'};
+}
+function OAXBalanceTargetKey(target){
+ if(!target?.payer_route||!target.removal_revision)return null;
+ return target.payer_route+':'+target.removal_revision;
+}
+function OAXOverviewCredits({scope,read,refreshBalance,openBilling,openCredential,bindDeveloper,balanceChecked}){
  const dock=document.querySelector('.wb-dock');
  const workspace=document.querySelector('.oa-content');
  const overview=document.getElementById('xOverview'),rail=document.getElementById('platformAccountRail');
  let panel,identity,bindButton,amounts,refreshButton,refreshStatus,settingsButton,snapshot=null,revision=null,request=0,timer=0,disposed=false;
  let confirmedUnbound=false,returnFocus=null,missingCredentials=null;
  const refreshing=new Set();
- function alignTrend(){
+ function alignOverview(){
    if(!panel?.isConnected)return;
    const start=panel.getBoundingClientRect().top,end=workspace.getBoundingClientRect().bottom;
    const center=window.innerWidth/2,edge=rail.getBoundingClientRect().right+12;
-   overview.style.setProperty('--x-trend-center',center-overview.getBoundingClientRect().left+'px');
-   overview.style.setProperty('--x-trend-width',Math.min(960,2*(center-edge))+'px');
+   overview.style.setProperty('--x-overview-center',center-overview.getBoundingClientRect().left+'px');
+   overview.style.setProperty('--x-overview-width',Math.min(960,2*(center-edge))+'px');
    workspace.style.setProperty('--x-balance-clearance',Math.max(0,end-start)+'px');
  }
- const dockSize=new ResizeObserver(alignTrend);
+ const dockSize=new ResizeObserver(alignOverview);
  dockSize.observe(dock);
  dockSize.observe(workspace);
- const unknown=()=>OAUI.format('未知');
- const money=(value,currencyDisplay='code')=>Number.isFinite(value)?new Intl.NumberFormat(document.documentElement.lang,{
-   style:'currency',currency:'USD',currencyDisplay,maximumFractionDigits:6
- }).format(value):unknown();
- function metric(key,label,value){
+ function metric(value){
    const group=document.createElement('div'),term=document.createElement('dt'),amount=document.createElement('dd');
-   group.dataset.field=key;OAUI.set(term,label);OAUI.raw(amount,value);group.append(term,amount);return group;
+   group.dataset.field='total';
+   OAUI.set(term,'总余额');
+   if(Number.isFinite(value)){
+     const dollars=new Intl.NumberFormat(document.documentElement.lang,{
+       style:'currency',currency:'USD',currencyDisplay:'narrowSymbol',maximumFractionDigits:6
+     });
+     const spoken=document.createElement('span'),number=document.createElement('span');
+     spoken.className='x-credit-spoken';
+     OAUI.raw(spoken,dollars.format(value));
+     number.setAttribute('aria-hidden','true');
+     OAUI.raw(number,dollars.formatToParts(value).filter(part=>part.type!=='currency').map(part=>part.value).join('').trim());
+     amount.append(openAhoyGlyph('currency_dollar'),number,spoken);
+   }else OAUI.set(amount,'未知');
+   group.append(term,amount);
+   return group;
  }
  function payerLabel(){
    if(snapshot?.payer)return snapshot.payer;
@@ -724,6 +732,12 @@ function OAXOverviewCredits({scope,read,refreshBalance,openBilling,openCredentia
    bindButton.hidden=!confirmedUnbound;
    panel.setAttribute('aria-labelledby',confirmedUnbound?bindButton.id:identity.id);
    OAUI.raw(identity,payerLabel());
+ }
+ function applyFeedback(value){
+   const feedback=OAXBalanceFeedback(value,Boolean(snapshot?.balance));
+   const target=snapshot?.manual_target;
+   missingCredentials=feedback?.credentials&&target?{payer:snapshot.payer,route:target.payer_route,revision:target.removal_revision}:null;
+   OAUI.raw(refreshStatus,feedback?.text||'');
  }
  function paintRefresh(){
    const busy=Boolean(snapshot?.payer&&refreshing.has(snapshot.payer));
@@ -738,7 +752,9 @@ function OAXOverviewCredits({scope,read,refreshBalance,openBilling,openCredentia
      OAUI.set(refreshStatus,'请在开发者账户设置中确认唯一的当前 App。');
      return;
    }
-   const current=()=>!disposed&&scope().overview&&request===marker&&snapshot?.payer===payer;
+   const key=OAXBalanceTargetKey(target);
+   const current=()=>!disposed&&scope().overview&&request===marker&&snapshot?.payer===payer&&
+    OAXBalanceTargetKey(snapshot?.manual_target)===key;
    clearTimeout(timer);refreshing.add(payer);paintRefresh();
    OAUI.set(refreshStatus,'正在刷新余额…');
    try{
@@ -748,31 +764,21 @@ function OAXOverviewCredits({scope,read,refreshBalance,openBilling,openCredentia
      if(reply.state==='OBSERVED'){
        const updated=await read();
        if(!current())return;
-       if(updated?.currency!=='USD'||updated.payer!==payer||!updated.balance)throw Error('X_PAYER_READ_UNAVAILABLE');
+       if(updated?.currency!=='USD'||updated.payer!==payer||OAXBalanceTargetKey(updated.manual_target)!==key||!updated.balance)
+         throw Error('X_PAYER_READ_UNAVAILABLE');
        snapshot=updated;paint();OAUI.set(refreshStatus,'余额已刷新');
        return;
      }
      if(snapshot.refresh&&Number.isFinite(reply.next_due_at))snapshot.refresh.next_due_at=reply.next_due_at;
-     if(!reply.next_due_at)snapshot.refreshBlocked=true;
-     if(reply.code==='X_APP_BEARER_REQUIRED'){
-       missingCredentials={payer,route:target.payer_route,revision:target.removal_revision};
-       OAUI.set(refreshStatus,'请配置当前 App 的 Bearer Token。');
-       return;
-     }
-     const label={
-       APP_REQUIRED:'请在开发者账户设置中确认唯一的当前 App。',
-       RATE_LIMITED:'X 限流，保留上次金额和采样时间。',
-       WAITING:'X 仍在限流等待期，保留上次金额和采样时间。',
-       RESULT_UNKNOWN:'本次刷新结果未确认，保留上次金额和采样时间。'
-     };
-     OAUI.set(refreshStatus,label[reply.state]||'余额刷新失败，保留上次金额和采样时间。');
+     if(!reply.next_due_at&&reply.state!=='CHECKING')snapshot.refreshBlocked=true;
+     applyFeedback(reply);
    }catch(error){
      if(current()){
        snapshot.refreshBlocked=true;
-       OAUI.set(refreshStatus,error.message==='X_PAYER_SELECTION_CHANGED'?'当前开发者账户已变更，请重新打开总览。':
-          '未能确认本次余额刷新，保留上次金额和采样时间。');
+       applyFeedback({state:'RESULT_UNKNOWN',code:error.message});
      }
    }finally{
+     balanceChecked(target);
      refreshing.delete(payer);
      if(panel.isConnected)paintRefresh();
      schedule();
@@ -810,14 +816,15 @@ function OAXOverviewCredits({scope,read,refreshBalance,openBilling,openCredentia
    }
    if(!panel.isConnected)dock.prepend(panel);
    paintIdentity();
+   if(snapshot?.balance_connection)applyFeedback(snapshot.balance_connection);
+   else if(refreshStatus&&!refreshing.has(snapshot?.payer))applyFeedback(null);
    refreshButton.hidden=settingsButton.hidden=!snapshot?.payer;paintRefresh();
    applyReturnFocus();
    const balance=snapshot?.balance,value=balance?.total_balance;
-   const total=metric('total','总余额',money(value,'narrowSymbol'));
+   const total=metric(value);
    if(Number.isFinite(value)){
-     const green=Math.max(0,Math.min(1,value))*100;
-     total.style.setProperty('--x-credit-tint',
-       'color-mix(in oklab,var(--x-credit-green) '+green+'%,var(--x-credit-red))');
+     total.dataset.balanceTone=value<=1?'red':value>=10?'green':'transition';
+     if(total.dataset.balanceTone==='transition')total.style.setProperty('--x-credit-progress',(value-1)/9*100+'%');
    }
    if(balance){
      const time=document.createElement('time'),checked=new Date(balance.observed_at*1000);
@@ -829,12 +836,9 @@ function OAXOverviewCredits({scope,read,refreshBalance,openBilling,openCredentia
      total.title=time.textContent;
      total.lastElementChild.append(time);
    }
-   amounts.replaceChildren(total,metric('daily','今日消费',money(snapshot?.official_today,'narrowSymbol')),
-     metric('monthly','本月消费',money(snapshot?.official_total,'narrowSymbol')));
-   history.update(snapshot?.history);
-   alignTrend();
+   amounts.replaceChildren(total);
+   alignOverview();
  }
- const history=OAXPayerHistory();
  function schedule(){
    clearTimeout(timer);
    const payer=snapshot?.payer,refresh=snapshot?.refresh;
@@ -893,264 +897,13 @@ function OAXOverviewCredits({scope,read,refreshBalance,openBilling,openCredentia
    returnFocus=document.activeElement;
    applyReturnFocus();
  }
- return {sync,reload,focusSettings,dispose(){
+ return {sync,reload,focusSettings,syncBalance(target){
+   const key=OAXBalanceTargetKey(target);
+   if(scope().overview&&key&&key===OAXBalanceTargetKey(snapshot?.manual_target))reload(false);
+ },dispose(){
    disposed=true;request++;clearTimeout(timer);document.removeEventListener('visibilitychange',schedule);
-   history.dispose();dockSize.disconnect();workspace.style.removeProperty('--x-balance-clearance');
+   dockSize.disconnect();workspace.style.removeProperty('--x-balance-clearance');
    panel?.remove();
  }};
-}
-'''
-
-SCRIPT += r'''
-function OAXPayerHistory(block=document.getElementById('xPayerTrend'),{calendarMonth=false}={}){
- const canvas=block.querySelector('canvas');
- const plot=canvas.parentElement,output=plot.querySelector('output'),empty=block.querySelector('[data-trend-empty]');
- const dateBox=block.querySelector('[data-trend-date]'),dateInput=dateBox?.querySelector('input');
- const controls=[...block.querySelectorAll('[data-period]')],day=86400000,hour=3600000;
- const iso=stamp=>new Date(stamp).toISOString().slice(0,10),shown=stamp=>iso(stamp).slice(5);
- const time=stamp=>new Date(stamp).toISOString().slice(11,16);
- const series=['spend','recharge'],names={spend:'花费',recharge:'充值'};
- const dollars=value=>Number.isFinite(value)?new Intl.NumberFormat(document.documentElement.lang,{
-  style:'currency',currency:'USD',currencyDisplay:'code',maximumFractionDigits:4}).format(value):'未知';
- const reduced=calendarMonth?matchMedia('(prefers-reduced-motion: reduce)'):null;
- let data,month='',period='month',points=[],selected=-1,bounds=null,quantity=0;
- let drawing=0,reveal=1;
- function render(animate=false){
-  const clock=new Date(data?.as_of||Date.now()),origin=Number.isFinite(clock.getTime())?clock:new Date();
-  const year=origin.getUTCFullYear(),m=origin.getUTCMonth(),anchor=Date.UTC(year,m,origin.getUTCDate());
-  if(dateInput){
-   dateInput.min=iso(Date.UTC(year-1,m,origin.getUTCDate()));
-   dateInput.max=iso(anchor);
-   if(!dateInput.value||dateInput.value>dateInput.max||dateInput.value<dateInput.min)dateInput.value=dateInput.max;
-  }
-  let start=period==='year'?Date.UTC(year,0,1):anchor-(period==='quarter'?90:29)*day;
-  let end=period==='year'?Date.UTC(year+1,0,1):anchor+day;
-  if(calendarMonth){
-   start=/^\d{4}-(0[1-9]|1[0-2])$/.test(month)?Date.parse(month+'-01T00:00:00Z'):0;
-   const from=new Date(start);
-   end=start?Date.UTC(from.getUTCFullYear(),from.getUTCMonth()+1,1):0;
-  }
-  const source=data?.source;
-  const valid=(source==='X_OFFICIAL_TRANSACTION_HISTORY'||source==='ISOLATED_DEMO')&&
-   (!calendarMonth||Boolean(data?.as_of)&&Number.isFinite(clock.getTime()));
-  const last=calendarMonth&&source==='X_OFFICIAL_TRANSACTION_HISTORY'?Math.min(anchor,Date.now()):anchor;
-  const rows=new Map(valid&&Array.isArray(data.rows)?data.rows.map(row=>[row.date,row]):[]);
-  function coveredDay(value){
-   if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value))return NaN;
-   const date=Date.parse(value+'T00:00:00Z');
-   return Number.isFinite(date)&&iso(date)===value?date:NaN;
-  }
-  const covered=valid&&calendarMonth?series.map(key=>{
-   const range=data.coverage?.[key];
-   return [coveredDay(range?.start),coveredDay(range?.end)];
-  }):[];
-  points=[];
-  if(period==='day'){
-   const local=Date.parse(dateInput.value+'T00:00:00Z');
-   const hours=new Map(valid&&Array.isArray(data.hours)?data.hours.map(row=>[row.at,row]):[]);
-   for(let index=0;index<24;index++){
-    const from=local+index*hour,to=from+hour,key=new Date(from).toISOString();
-    const row=hours.get(key);
-    points.push({from,to,buckets:series.map(series=>{
-     const value=row?.[series];return Number.isFinite(value)&&value>=0?value:null;
-    })});
-   }
-  }else for(let from=start;from<end;){
-   const to=period==='year'?Date.UTC(year,new Date(from).getUTCMonth()+1,1):
-     Math.min(end,from+(period==='quarter'?7:1)*day);
-   const buckets=series.map((key,index)=>{
-    if(from>last)return null;
-    const [firstCovered,lastCovered]=covered[index]||[];
-    let total=0;
-    for(let date=from;date<to&&date<=last;date+=day){
-     const row=rows.get(iso(date));
-     if(date>=firstCovered&&date<=lastCovered&&(!row||!Object.hasOwn(row,key)))continue;
-     const value=row?.[key];
-     if(!Number.isFinite(value)||value<0)return null;
-     total+=value;
-    }
-    return total;
-   });
-   points.push({from,to,buckets});from=to;
-  }
-  quantity=points.filter(row=>row.buckets.some(value=>value!==null)).length;
-  block.dataset.points=String(points.length);
-  block.dataset.visiblePoints=String(quantity);
-  selected=-1;output.hidden=true;empty.hidden=!!quantity;
-  const unit=period==='year'?'按月':period==='quarter'?'按周':period==='day'?'按小时':'按日';
-  block.querySelector('[data-trend-period]').textContent=(period==='day'||!end?'':iso(start)+' — '+iso(end-day)+' · ')+'UTC · USD · '+unit;
-  if(dateBox)dateBox.hidden=period!=='day';
-  if(calendarMonth)canvas.tabIndex=quantity?0:-1;
-  empty.textContent=period==='day'?'暂无可核实的小时记录。':'暂无可核实的官方支出与充值记录。';
-  const label=block.querySelector('[data-trend-source]');
-  label.textContent=source==='ISOLATED_DEMO'?'隔离演示数据':source==='X_OFFICIAL_TRANSACTION_HISTORY'?'X 官方已核记录':'';
-  cancelAnimationFrame(drawing);
-  reveal=calendarMonth&&animate&&quantity&&!reduced.matches?0:1;
-  if(reveal===1){drawing=requestAnimationFrame(draw);return;}
-  const began=performance.now();
-  draw();
-  function revealFrame(now){
-   const progress=Math.max(0,Math.min(1,(now-began)/260));
-   reveal=1-(1-progress)**2;
-   draw();
-   if(progress<1)drawing=requestAnimationFrame(revealFrame);
-  }
-  drawing=requestAnimationFrame(revealFrame);
- }
- function finishReducedMotion(){
-  if(!reduced.matches||reveal===1)return;
-  cancelAnimationFrame(drawing);reveal=1;draw();
- }
- reduced?.addEventListener('change',finishReducedMotion);
- function paintBillingSeries(c,style,x,y,left,right,bottom){
-  if(reveal===0)return;
-  const layers=series.map((key,seriesIndex)=>{
-   const first=style.getPropertyValue('--trend-'+key).trim();
-   const last=style.getPropertyValue('--trend-'+key+'-end').trim();
-   const stroke=c.createLinearGradient(left,0,right,0);
-   stroke.addColorStop(0,first);stroke.addColorStop(1,last);
-   const runs=[];
-   let run=null;
-   points.forEach((point,index)=>{
-    const value=point.buckets[seriesIndex];
-    if(value===null){run=null;return;}
-    if(!run){run=[];runs.push(run);}
-    run.push({x:x(index),y:y(value),index});
-   });
-   return {runs,stroke,first};
-  });
-  function trace(run){
-   c.moveTo(run[0].x,run[0].y);
-   for(let i=1;i<run.length;i++){
-    const from=run[i-1],to=run[i],mid=(from.x+to.x)/2;
-    c.bezierCurveTo(mid,from.y,mid,to.y,to.x,to.y);
-   }
-  }
-  c.save();
-  if(reveal<1){
-   c.beginPath();c.rect(0,0,left+(right-left)*reveal,bottom+8);c.clip();
-  }
-  for(const {runs,first} of layers){
-   const highest=Math.min(bottom,...runs.flatMap(run=>run.map(point=>point.y)));
-   if(highest===bottom)continue;
-   const fill=c.createLinearGradient(0,highest,0,bottom);
-   fill.addColorStop(0,first);fill.addColorStop(1,'transparent');
-   c.globalAlpha=.18;c.fillStyle=fill;
-   for(const run of runs){
-    if(run.length<2)continue;
-    c.beginPath();trace(run);
-    c.lineTo(run.at(-1).x,bottom);c.lineTo(run[0].x,bottom);c.closePath();c.fill();
-   }
-  }
-  c.globalAlpha=1;c.lineWidth=2.5;c.lineJoin=c.lineCap='round';
-  for(const {runs,stroke} of layers){
-   c.strokeStyle=stroke;c.fillStyle=stroke;c.beginPath();
-   for(const run of runs)trace(run);
-   c.stroke();
-   for(const run of runs)run.forEach((point,index)=>{
-    const active=point.index===selected;
-    if(!active&&index!==0&&index!==run.length-1)return;
-    c.beginPath();c.arc(point.x,point.y,active?5:2,0,Math.PI*2);c.fill();
-    if(active){
-     c.save();c.lineWidth=2;c.strokeStyle=style.backgroundColor;c.stroke();c.restore();
-    }
-   });
-  }
-  c.restore();
- }
- function draw(){
-  if(!canvas.clientWidth)return;
-  const width=canvas.clientWidth,height=canvas.clientHeight,scale=window.devicePixelRatio||1;
-  const expectedWidth=Math.round(width*scale),expectedHeight=Math.round(height*scale);
-  if(canvas.width!==expectedWidth||canvas.height!==expectedHeight){
-   canvas.width=expectedWidth;canvas.height=expectedHeight;
-  }
-  const c=canvas.getContext('2d'),style=getComputedStyle(block);
-  if(!c)return;
-  c.setTransform(scale,0,0,scale,0,0);c.clearRect(0,0,width,height);
-  if(!quantity){bounds=null;return;}
-  const values=points.flatMap(row=>row.buckets).filter(value=>value!==null),peak=Math.max(0,...values);
-  const power=Math.pow(10,Math.floor(Math.log10(Math.max(peak,0.01)/4)));
-  const scaled=peak/4/power,tick=calendarMonth&&peak===0?1:(scaled<=1?1:scaled<=2?2:scaled<=5?5:10)*power;
-  const top=12,bottom=height-25,left=46,right=width-24;
-  const x=index=>left+(right-left)*index/Math.max(1,points.length-1);
-  const y=value=>bottom-(bottom-top)*value/(4*tick);
-  bounds={left,right};
-  const axis=getComputedStyle(block.querySelector('[data-trend-period]')).color;
-  c.font='11px '+style.fontFamily;c.textBaseline='middle';c.fillStyle=axis;
-  c.strokeStyle=axis;c.lineWidth=1;
-  c.textAlign='right';
-  const axisFormat=new Intl.NumberFormat(document.documentElement.lang,{maximumFractionDigits:3});
-  for(let i=0;i<=4;i++){
-   const value=i*tick,heightY=y(value);
-   c.globalAlpha=.22;c.beginPath();c.moveTo(left,heightY);c.lineTo(right,heightY);c.stroke();c.globalAlpha=1;
-   c.fillText(axisFormat.format(value),left-6,heightY);
-  }
-  const every=width<570?Math.ceil(points.length/5):points.length<=12?1:Math.ceil(points.length/7);
-  const labels=points.map((_,index)=>index).filter(index=>index%every===0);
-  if(points.length-1-labels[labels.length-1]>=Math.floor(every/2)+1)labels.push(points.length-1);
-  c.textAlign='center';
-  for(const index of labels){
-   const caption=period==='year'?(new Date(points[index].from).getUTCMonth()+1)+'月':
-     period==='day'?time(points[index].from):shown(points[index].from);
-   c.fillText(caption,x(index),height-10);
-  }
-  if(selected>=0){
-   c.strokeStyle=axis;c.globalAlpha=.55;c.setLineDash([3,5]);
-   c.beginPath();c.moveTo(x(selected),top);c.lineTo(x(selected),bottom);c.stroke();c.setLineDash([]);c.globalAlpha=1;
-  }
-  if(calendarMonth){paintBillingSeries(c,style,x,y,left,right,bottom);return;}
-  series.forEach((key,seriesIndex)=>{
-   c.strokeStyle=c.fillStyle=style.getPropertyValue('--trend-'+key).trim();c.lineWidth=2.5;c.lineJoin=c.lineCap='round';
-   c.beginPath();let started=false;
-   points.forEach((point,index)=>{
-    const value=point.buckets[seriesIndex];
-    if(value===null){started=false;return;}
-    if(started)c.lineTo(x(index),y(value));else c.moveTo(x(index),y(value));
-    started=true;
-   });c.stroke();
-   points.forEach((point,index)=>{
-    const value=point.buckets[seriesIndex];if(value===null)return;
-    const dot=index===selected?4.5:points.length<=15||index===0||index===points.length-1||
-      points[index-1].buckets[seriesIndex]===null||points[index+1].buckets[seriesIndex]===null?2:0;
-    if(dot){c.beginPath();c.arc(x(index),y(value),dot,0,Math.PI*2);c.fill();}
-   });
-  });
- }
- function peek(index){
-  if(!points[index])return;
-  selected=index;
-  const {from,to,buckets}=points[index],when=period==='year'?iso(from).slice(0,7):
-    period==='quarter'?shown(from)+' – '+shown(to-day):period==='day'?iso(from)+' '+time(from)+' UTC':iso(from);
-  output.textContent=when+' · '+series.map((key,i)=>names[key]+' '+dollars(buckets[i])).join(' · ');
-  output.hidden=false;draw();
- }
- controls.forEach(button=>button.addEventListener('click',()=>{
-  period=button.dataset.period;
-  for(const control of controls)control.setAttribute('aria-pressed',String(button===control));
-  render();
- }));
- dateInput?.addEventListener('change',render);
- function pickPoint(event){
-  if(!bounds||!quantity)return;
-  const local=event.clientX-canvas.getBoundingClientRect().left;
-  peek(Math.max(0,Math.min(points.length-1,Math.round((local-bounds.left)/(bounds.right-bounds.left)*(points.length-1)))));
- }
- canvas.addEventListener('pointermove',pickPoint);
- if(calendarMonth)canvas.addEventListener('pointerdown',event=>{if(event.pointerType==='touch')pickPoint(event);});
- function clear(){selected=-1;output.hidden=true;draw();}
- canvas.addEventListener('pointerleave',event=>{if(!calendarMonth||event.pointerType!=='touch')clear();});
- if(calendarMonth)canvas.addEventListener('pointercancel',clear);
- canvas.addEventListener('blur',clear);
- canvas.addEventListener('keydown',event=>{
-  if(!quantity||!['ArrowLeft','ArrowRight'].includes(event.key))return;
-  event.preventDefault();
-  if(selected<0)peek(0);else peek(Math.max(0,Math.min(points.length-1,selected+(event.key==='ArrowLeft'?-1:1))));
- });
- const resize=new ResizeObserver(draw);resize.observe(canvas);
- return {
-  update(next,billingMonth='',animate=false){data=next;month=billingMonth;render(calendarMonth&&animate);},
-  dispose(){resize.disconnect();cancelAnimationFrame(drawing);reduced?.removeEventListener('change',finishReducedMotion);}
- };
 }
 '''

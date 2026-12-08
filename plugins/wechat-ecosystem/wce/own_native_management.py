@@ -1549,7 +1549,7 @@ SCRIPT = r'''
  }
  const xNativePublish=OAXNativePublish(tool,current,openXLink,OAUI,recoverXOriginal);
  const xPayer=OAXPayer((operation,args)=>tool('x.ui.action',{operation,arguments:args}),current,openXLink,
-   ()=>refresh({afterWrite:true}),reset=>xOverviewCredits.reload(reset),{
+   ()=>refresh({afterWrite:true}),(reset,target)=>target?xOverviewCredits.syncBalance(target):xOverviewCredits.reload(reset),{
     authorizationVisible:()=>ready&&!closed&&isXWorkspace(),
     openBilling:()=>openView(xPlatform,{user:true,focus:true,page:'billing'}),
     backToOverview:async()=>{
@@ -1600,10 +1600,11 @@ SCRIPT = r'''
  document.querySelectorAll('[data-workspace-project]').forEach(button=>button.addEventListener('click',()=>$('contextSettingsTab').click()));
  let xToolsOrigin=null;
  const xOverviewCredits=OAXOverviewCredits({openBilling:xPayer.billing,openCredential:xPayer.billingCredential,bindDeveloper:xPayer.bindDeveloper,
+   balanceChecked:xPayer.syncBalance,
    read:async()=>content(await tool('x.ui.action',{operation:'PAYER_BALANCE_SNAPSHOT',arguments:{}})),
    refreshBalance:async(payer,args)=>{
      const reply=await tool('x.ui.action',{operation:'PAYER_BALANCE_REFRESH',arguments:{payer,...args}});
-     if(reply?.isError&&reply.structuredContent?.error==='X_PAYER_SELECTION_CHANGED')throw Error('X_PAYER_SELECTION_CHANGED');
+     if(reply?.isError)throw Error(reply.structuredContent?.error||'X_PAYER_READ_UNAVAILABLE');
      return content(reply);
    },
    scope:()=>{

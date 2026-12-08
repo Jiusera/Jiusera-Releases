@@ -169,6 +169,8 @@ class PhoneBindings:
                     require(active['state'] not in {'CLAIMING','CHECKING_PROFILE'} and
                             (active['state'] not in LIVE or active['deadline']<=self.platform.clock()),
                             'X_PHONE_AUTHORIZATION_IN_PROGRESS')
+            if current != payer or (len(assigned)==1 and not self.app_explicitly_selected(assigned[0])):
+                self.platform.app_access.clear_balance_evidence()
             atomic_write(self.directory/'phone-current-payer.json',{'payer':payer})
             if len(assigned)==1:
                 # Keep the older payer file byte contract for software rollback.

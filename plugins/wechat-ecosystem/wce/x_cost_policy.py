@@ -8,7 +8,7 @@ from secrets import token_hex
 
 from .contracts import Secret, WCEError
 from .own_connection_policy import atomic_write, locked, read_optional
-from .x_api import identifier
+from .x_api import XResponseUnknown, identifier
 from .x_discovery import require
 from . import x_spending
 
@@ -190,6 +190,57 @@ def followers_read(platform,connection_id,binding_revision,request_id,max_result
         return result
 
 
+_BALANCE_REASONS = {
+    'X_APP_BEARER_REQUIRED': 'CREDENTIAL_REQUIRED',
+    'X_KEYCHAIN_ACCESS_REQUIRED': 'KEYCHAIN_UNAVAILABLE',
+    'X_KEYCHAIN_UNAVAILABLE': 'KEYCHAIN_UNAVAILABLE',
+    'X_KEYCHAIN_INVALID_ITEM': 'CREDENTIAL_INVALID',
+    'X_HTTP_401': 'UNAUTHORIZED',
+    'X_HTTP_403': 'FORBIDDEN',
+    'X_HTTP_429': 'RATE_LIMITED',
+    'X_CREDITS_RESPONSE_INVALID': 'INVALID_RESPONSE',
+    'X_RESPONSE_INCOMPLETE': 'INVALID_RESPONSE',
+    'X_APP_BINDING_CHANGED': 'APP_CHANGED',
+    'X_PAYER_SELECTION_CHANGED': 'APP_CHANGED',
+    'X_DESKTOP_APP_REQUIRED': 'APP_REQUIRED',
+    'X_DESKTOP_APP_AMBIGUOUS': 'APP_REQUIRED',
+    'X_PAYER_SELECTION_REQUIRED': 'APP_REQUIRED',
+    'X_PAYER_REMOVAL_PENDING': 'APP_CHANGED',
+}
+
+
+def _balance_problem(error):
+    code = getattr(error, 'code', '')
+    if isinstance(error, XResponseUnknown):
+        reason = {'TIMEOUT': 'TIMEOUT', 'TRANSPORT_ERROR': 'NETWORK',
+                  'RESPONSE_DECODE_ERROR': 'INVALID_RESPONSE'}[error.kind]
+        return {'state': 'FAILED', 'reason': reason, 'code': 'X_RESPONSE_UNKNOWN'}
+    if code in _BALANCE_REASONS:
+        reason = _BALANCE_REASONS[code]
+        result = {'state': 'RATE_LIMITED' if reason == 'RATE_LIMITED' else 'FAILED', 'reason': reason, 'code': code}
+        delay = getattr(error, 'retry_at', None)
+        if reason == 'RATE_LIMITED' and type(delay) is int and 0 < delay <= 8640000000000:
+            result['retry_at'] = delay
+        return result
+    if isinstance(code, str) and re.fullmatch(r'X_HTTP_5[0-9]{2}', code):
+        return {'state': 'FAILED', 'reason': 'X_SERVICE', 'code': code, 'http_status': int(code[-3:])}
+    if isinstance(code, str) and re.fullmatch(r'X_HTTP_4[0-9]{2}', code):
+        return {'state': 'FAILED', 'reason': 'REJECTED', 'code': code, 'http_status': int(code[-3:])}
+    if isinstance(error, OSError):
+        return {'state': 'FAILED', 'reason': 'LOCAL_UNAVAILABLE'}
+    return {'state': 'RESULT_UNKNOWN', 'reason': 'UNCONFIRMED'}
+
+
+def _selected_balance_route(platform, app):
+    from .x_platform import fingerprint
+    route = fingerprint(['x-phone-app', app['client_id']])
+    if not platform.phone_bindings.app_explicitly_selected(route):
+        return None
+    routes = platform.phone_bindings.routes()
+    selected = platform.phone_bindings.current_payer(routes)
+    return route if [key for key, row in routes.items() if row['payer'] == selected] == [route] else None
+
+
 def check_balance(platform,connection_id=None,binding_revision=None,request_id=None,*,payer_route=None):
     from .x_app_access import AppAccess
     from .x_payer_removal import revision
@@ -204,34 +255,37 @@ def check_balance(platform,connection_id=None,binding_revision=None,request_id=N
     scope=AppAccess.scope(selected_app())
     cache=platform.root/('app-balance-'+scope+'.json')
     receipt=_receipt_path(platform,{'credential_scope':scope},'balance',request_id)
-    with locked(cache.with_suffix('.lock')):
-        generation=None
+    with locked(cache.with_suffix('.lock'), nonblocking=payer_route is not None):
+        evidence = None
         try:
             with locked(platform.root/'connection.lock'):
-                app=selected_app()
-                require(AppAccess.scope(app)==scope,'X_APP_BINDING_CHANGED')
-                old=read_optional(receipt)
+                app = selected_app()
+                require(AppAccess.scope(app) == scope, 'X_APP_BINDING_CHANGED')
+                old = read_optional(receipt)
                 if old is not None:
                     return old
-                if payer_route is not None:
-                    generation=revision(platform,payer_route)
-                    platform.app_access.note_balance_result(scope,generation,'CHECKING')
-                token=platform.app_access.token(app)
-                pending={'state':'RESULT_UNKNOWN','sent_at':platform.clock()}
-                atomic_write(receipt,pending)
+                route = _selected_balance_route(platform, app)
+                if route is not None:
+                    generation = revision(platform, route)
+                    evidence = platform.app_access.begin_balance_check(scope, generation, request_id)
+                token = platform.app_access.token(app)
+                atomic_write(receipt, {'state': 'RESULT_UNKNOWN', 'sent_at': platform.clock()})
             with x_spending.request(platform.api,'app_balance'):
-                value=platform.api.credits(token)
+                value = platform.api.credits(token)
             with locked(platform.root/'connection.lock'):
-                require(AppAccess.scope(selected_app())==scope,'X_APP_BINDING_CHANGED')
-                result={'state':'OBSERVED','observed_at':platform.clock(),**value}
+                require(AppAccess.scope(selected_app()) == scope, 'X_APP_BINDING_CHANGED')
+                if evidence is not None:
+                    require(_selected_balance_route(platform, app) == route and revision(platform, route) == generation
+                            and platform.app_access.current_balance_check(evidence), 'X_APP_BINDING_CHANGED')
+                result = {'state': 'OBSERVED', 'observed_at': platform.clock(), **value}
                 atomic_write(cache,result)
                 atomic_write(receipt,result)
-                if generation is not None:
-                    platform.app_access.note_balance_result(scope,generation,'OBSERVED',
+                if evidence is not None:
+                    platform.app_access.finish_balance_check(evidence, {'state': 'OBSERVED'},
                         token=token,observed_at=result['observed_at'])
-        except Exception:
-            if generation is not None:
-                platform.app_access.note_balance_result(scope,generation,'FAILED')
+        except Exception as error:
+            if evidence is not None:
+                platform.app_access.finish_balance_check(evidence, _balance_problem(error))
             raise
         return result
 
@@ -320,9 +374,18 @@ def payer_refresh_settings(platform,payer,*,enabled=None,interval_minutes=None,c
 
 
 def payer_balance_refresh(platform,payer,mode,request_id=None,target=None):
+    try:
+        return _payer_balance_refresh(platform,payer,mode,request_id,target)
+    except WCEError as error:
+        if mode == 'MANUAL' and error.code == 'CONNECTION_BUSY':
+            return {'state': 'CHECKING', 'reason': 'IN_PROGRESS'}
+        raise
+
+
+def _payer_balance_refresh(platform,payer,mode,request_id,target):
     from .x_payer_removal import revision
     path=_refresh_path(platform,payer)
-    with locked(path.with_suffix('.lock')):
+    with locked(path.with_suffix('.lock'), nonblocking=mode=='MANUAL'):
         routes=platform.phone_bindings.routes()
         require(platform.phone_bindings.current_payer(routes)==payer,'X_PAYER_SELECTION_CHANGED')
         payer_route=(target or {}).get('payer_route')
@@ -340,8 +403,12 @@ def payer_balance_refresh(platform,payer,mode,request_id=None,target=None):
         if mode=='AUTO' and not state['enabled']:
             return {'state':'DISABLED'}
         if request_id and state.get('last_request')==request_id:
-            return {'state':state.get('last_result','RESULT_UNKNOWN'),'next_due_at':state['next_due_at']}
-        if now<state.get('retry_at',0) or mode=='AUTO' and now<state['next_due_at']:
+            evidence = (platform.app_access.balance_connection(app, revision(platform,payer_route),
+                        _balance_sample(platform,app), request_id=request_id) if payer_route is not None else None)
+            return {'state':state.get('last_result','RESULT_UNKNOWN'),'next_due_at':state['next_due_at'],**(evidence or {})}
+        if now<state.get('retry_at',0):
+            return {'state':'WAITING','reason':'RATE_LIMITED','retry_at':state['retry_at'],'next_due_at':state['next_due_at']}
+        if mode=='AUTO' and now<state['next_due_at']:
             return {'state':'WAITING','next_due_at':state['next_due_at']}
         explicit_target=target is not None
         if explicit_target and payer_route is None:
@@ -367,15 +434,18 @@ def payer_balance_refresh(platform,payer,mode,request_id=None,target=None):
             else:
                 result=check_balance(platform,target['connection_id'],target['binding_revision'],request)
             state['last_result']=result['state']
-        except WCEError as error:
-            if payer_route is not None and error.code in (
-                    'X_APP_BEARER_REQUIRED','X_KEYCHAIN_ACCESS_REQUIRED','X_APP_BINDING_CHANGED',
-                    'X_DESKTOP_APP_REQUIRED','X_DESKTOP_APP_AMBIGUOUS','X_PAYER_SELECTION_REQUIRED'):
-                return {'state':'FAILED','next_due_at':now,'code':error.code}
-            state['last_result']='RATE_LIMITED' if error.code=='X_HTTP_429' else 'FAILED'
-            state['retry_at']=getattr(error,'retry_at',0) or 0
-            if explicit_target:
-                diagnostic={'code':error.code}
+        except (WCEError, OSError) as error:
+            if isinstance(error, WCEError) and error.code == 'CONNECTION_BUSY':
+                raise
+            issue = _balance_problem(error)
+            if payer_route is not None and issue['reason'] in ('CREDENTIAL_REQUIRED','CREDENTIAL_INVALID',
+                                                              'KEYCHAIN_UNAVAILABLE','APP_CHANGED','APP_REQUIRED'):
+                return issue | {'next_due_at':now}
+            state['last_result'] = issue.pop('state')
+            state['retry_at'] = issue.get('retry_at',0)
+            if not explicit_target:
+                issue.pop('code',None)
+            diagnostic = issue
         atomic_write(path,state)
         return {'state':state['last_result'],'next_due_at':_refresh_view(platform,payer,sample)['next_due_at'],**diagnostic}
 
@@ -394,13 +464,16 @@ def payer_balance_snapshot(platform, period=None):
     if period is None:
         targets=[key for key,row in routes.items() if row['payer']==payer]
         manual_target=None
+        connection=None
         if len(targets)==1 and platform.phone_bindings.app_explicitly_selected(targets[0]):
             key=targets[0]
             removal=x_payer_removal.record(platform,key)
             if not removal or removal['state']=='REMOVED':
                 manual_target={'payer_route':key,'removal_revision':removal['request_id'] if removal else x_payer_removal.NO_REMOVAL}
+                connection=platform.app_access.balance_connection(routes[key],manual_target['removal_revision'],newest)
         return {'currency':'USD','state':'CURRENT','payer':payer,'balance':newest,
-                'official_today':None,'official_total':None,'refresh':refresh,'history':history,'manual_target':manual_target}
+                'official_today':None,'official_total':None,'refresh':refresh,'history':history,'manual_target':manual_target,
+                'balance_connection':connection}
     ledger=billing_directory(platform,period,payer=payer,include_app_balances=False)
     confirmed=[row['estimate_usd'] for group in ledger['groups'] for row in group['accounts'] if row['posts']]
     return {'currency':'USD','state':'CURRENT','payer':payer,'balance':newest,

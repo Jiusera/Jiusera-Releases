@@ -16,6 +16,7 @@ _GLYPHS = {
     'gear': ('gear', 'settings', 'adjust'),
     'settings': ('gear', 'settings', 'adjust'),
     'wallet': ('wallet', 'money', 'lift'),
+    'currency_dollar': ('currency-dollar', 'money', 'lift'),
     'credit_card': ('credit-card', 'money', 'lift'),
     'gift': ('gift', 'money', 'lift'),
     'receipt': ('receipt', 'records', 'lift'),
@@ -72,33 +73,13 @@ body:is([data-workbench=openahoy],[data-workbench=platform],[data-workbench=douy
 body:is([data-workbench=openahoy],[data-workbench=platform],[data-workbench=douyin]) .oa-fill[data-oa-tone=utility]{--oa-glyph:light-dark(#515d83,#a9b8eb)}
 body[data-workbench=platform] :is(#xPayerAccountRail,#xPayerPage) .x-bill-glyph:has(.oa-fill){background:none}
 body:is([data-workbench=openahoy],[data-workbench=platform],[data-workbench=douyin])
- :is(.oa-peer-actions,#xPayerPage .x-payer-page-tools-actions,#xPayerSubpageActions):has(>:is(button,a):not([hidden]) ~ :is(button,a):not([hidden])){
+ :is(.oa-peer-actions,#xPayerSubpageActions):has(>:is(button,a):not([hidden]) ~ :is(button,a):not([hidden])){
  display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,var(--oa-peer-min,128px)),1fr));
  max-inline-size:100%; align-items:stretch;
 }
 body:is([data-workbench=openahoy],[data-workbench=platform],[data-workbench=douyin]) .oa-peer-actions > :is(button,a){
  min-inline-size:0; text-align:center; justify-content:center; white-space:normal; overflow-wrap:anywhere;
 }
-body[data-workbench=platform] #xPayerPage .x-payer-period-switch{
- display:inline-grid;grid-template-columns:repeat(2,minmax(0,1fr));min-inline-size:110px;
-}
-body[data-workbench=platform] #xPayerPage nav[role=tablist]{
- display:grid;grid-template-columns:repeat(3,minmax(0,1fr));inline-size:min(100%,405px);
- align-items:stretch;
-}
-body[data-workbench=platform] #xPayerPage nav[role=tablist]>button{
- white-space:normal;overflow-wrap:anywhere;
-}
-body[data-workbench=platform] #xPayerPage .x-payer-page-tools-actions{
- --oa-peer-min:88px;inline-size:min(100%,336px);
-}
-body[data-workbench=platform] #xPayerPage .x-bill-ledger-head .x-payer-entries{
- --oa-peer-min:122px;inline-size:min(100%,416px);
-}
-body[data-workbench=platform] .x-payer-trend-periods{
- display:grid;grid-template-columns:repeat(4,minmax(0,1fr));
-}
-body[data-workbench=platform] .x-payer-trend-periods>button{min-inline-size:42px}
 @media(max-width:460px){
  body[data-workbench=platform] #xPayerPage{padding-inline-end:8px}
 }
@@ -139,10 +120,10 @@ function openAhoyGlyph(name){
  };
  function react(event){
   if(!event.isTrusted||reduced.matches||!document.body.matches('[data-workbench=openahoy],[data-workbench=platform],[data-workbench=douyin]'))return;
-  const control=event.target.closest('button,a,summary');
+  const control=event.target.closest('button,a,summary,#xCreditsAmounts > [data-field]');
   if(!control||control.matches(':disabled,[aria-disabled=true]'))return;
   if(event.type==='pointerover'&&(event.pointerType!=='mouse'||control.contains(event.relatedTarget)))return;
-  const glyph=control.querySelector(':scope > .oa-fill, :scope > .ob-capability-face > .oa-fill');
+  const glyph=control.querySelector(':scope > .oa-fill, :scope > .ob-capability-face > .oa-fill, :scope > dd > .oa-fill');
   if(!glyph)return;
   const kind=glyph.dataset.oaMotion;
   running.get(glyph)?.cancel();
