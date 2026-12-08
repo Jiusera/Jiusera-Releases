@@ -168,6 +168,8 @@ class AppAccess:
                         r'[A-Za-z0-9._~+%/=-]{1,4096}', secret.reveal_for_adapter()):
                     raise WCEError('X_APP_BEARER_INVALID')
                 self.clear_balance_evidence(scope)
+                from .x_app_daily_usage import invalidate_for_credential_save
+                invalidate_for_credential_save(self.platform, scope)
                 self.keychain_factory().put(scope, secret)
                 return {'state': 'CONFIGURED_UNVERIFIED'}
             finally:

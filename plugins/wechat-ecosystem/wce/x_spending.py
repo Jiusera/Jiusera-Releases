@@ -11,6 +11,8 @@ DISABLED = 'X_PUBLICATION_SPEND_DISABLED'
 CREDITS_UNVERIFIED = 'X_CREDITS_FREE_UNVERIFIED'
 PHONE_PROFILE_FIELDS = 'id,name,username,profile_image_url,description,created_at,public_metrics'
 OWN_FOLLOWER_FIELDS = 'id,name,username,verified,verified_type'
+APP_USAGE_DAYS = 7
+APP_USAGE_FIELDS = 'daily_project_usage,daily_client_app_usage,project_id'
 
 # A wire grant is private to the synchronous operation, API adapter and exact
 # object. Neither a tool argument nor OAuth scopes can grant a route.
@@ -79,6 +81,10 @@ def guard(api, method, path, body=None, query=None):
         or operation == 'notification_subscription' and (method,path,body,query)==target
         or operation == 'app_balance' and (method,path)==('GET','/2/usage/credits')
         and query is None and body is None
+        or operation == 'app_daily_usage' and (method,path)==('GET','/2/usage/tweets')
+        and body is None and type(query) is dict and query == target
+        and set(query) == {'days','usage.fields'} and type(query['days']) is int
+        and query['days'] == APP_USAGE_DAYS and query['usage.fields'] == APP_USAGE_FIELDS
         or operation == 'account_analytics' and method=='GET'
         and path==target[0] and query==target[1]
         or operation == 'refresh' and (method, path) == ('POST', '/2/oauth2/token')

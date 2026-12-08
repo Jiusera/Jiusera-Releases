@@ -179,6 +179,19 @@ body.oa-management.oa-native.oa-x-workspace:has(#xPayerPage:not([hidden])) #plat
 #xBillBalanceControls .oa-peer-actions{--oa-peer-min:105px;inline-size:min(100%,336px)}
 #xBillBalanceTime,.x-bill-balance-state,#xPayerPageStatus{color:var(--muted);overflow-wrap:anywhere}
 #xBillBalanceTime,.x-bill-balance-state{font-size:12px}
+#xBillUsage{display:grid;gap:9px;min-width:0;padding:12px 14px;border-radius:15px;
+ background:var(--oh-surface,var(--wb-panel));box-shadow:var(--oh-control)}
+#xBillUsage header{justify-content:space-between}
+#xBillUsage :is(small,p){color:var(--muted);font-size:12px}
+#xBillUsageTable{width:100%;border-collapse:collapse;table-layout:fixed;font-size:13px}
+#xBillUsageTable :is(th,td){padding:5px 6px;text-align:start;border-block-end:1px solid var(--line);
+ overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+#xBillUsageTable thead th:first-child{width:40%}
+#xBillUsageTable tbody th{font-weight:500}
+#xBillUsageTable tbody td[data-unknown]{color:var(--muted)}
+#xBillUsageTable .x-usage-open-day{margin-inline-start:5px;white-space:nowrap}
+#xBillUsageTable select{max-width:100%;min-height:27px;padding:2px 4px;font-size:inherit}
+#xBillUsageStatus:empty,#xBillUsageSample:empty{display:none}
 #xPayerPage .x-payer-page-status{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
 .x-bill-balance-state:empty,#xPayerPage .x-payer-page-status:has(p:empty):has(button[hidden]){display:none}
 @media(max-width:780px){
@@ -204,6 +217,9 @@ body.oa-management.oa-native.oa-x-workspace:has(#xPayerPage:not([hidden])) #plat
  #xPayerPage .x-payer-metric:not(.x-payer-metric-total) strong{font-size:17px}
  #xPayerPage .x-payer-metric-total strong{font-size:27px}
  #xPayerPage .x-bill-glyph{width:24px;height:24px;border-radius:8px}
+ #xBillUsage{padding:9px}
+ #xBillUsageTable :is(th,td){padding-inline:3px}
+ #xBillUsageTable .x-usage-open-day{display:block;margin-inline-start:0}
 }
 #xPayerDialog:not([open]){display:none}
 #xPayerDialog{width:min(720px,calc(100vw - 28px));max-height:calc(100dvh - 40px);overflow:auto;
@@ -263,6 +279,13 @@ PAGE = '''
   <div id="xPayerPageMetrics" class="x-payer-metrics" aria-label="账单金额" hidden></div>
   <p id="xBillBalanceTime" hidden></p>
   <div id="xBillBalanceControls" hidden></div>
+  <section id="xBillUsage" aria-labelledby="xBillUsageTitle" hidden>
+   <header><h2 id="xBillUsageTitle">每日帖子读取量</h2></header>
+   <small>按 UTC 日去重统计。仅在主动刷新时请求 X。</small>
+   <p id="xBillUsageStatus" role="status"></p>
+   <p id="xBillUsageSample"></p>
+   <table id="xBillUsageTable" aria-labelledby="xBillUsageTitle" hidden></table>
+  </section>
   <div class="x-payer-page-status">
    <p id="xPayerPageStatus" class="help" role="status"></p>
    <button id="xPayerPageRetry" type="button" hidden>重试</button>
@@ -1091,6 +1114,7 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,{openBilling,back
   }
   else{
    billingRequest++;
+   syncBillUsage(null);
    railAppKey=null;railActions.open=false;
    abandonRailSubmission();
    requestedCredential=null;
@@ -1164,12 +1188,146 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,{openBilling,back
   tools.prepend(control);
   return lines;
  }
+ const usagePanel=$('xBillUsage'),usageTable=$('xBillUsageTable'),usageStatus=$('xBillUsageStatus');
+ const usageSample=$('xBillUsageSample');
+ const usageReads=new Set();
+ let usageOwner=null;
+ const usageButton=iconButton('refresh','',refreshBillUsage);
+ usageButton.append(OAUI.label('刷新用量'));
+ OAUI.attr(usageButton,'title','向 X 查询一次每日帖子读取量');
+ usagePanel.querySelector('header').append(usageButton);
+ function usageError(code){
+  return ({
+   X_APP_BEARER_REQUIRED:'请配置当前 App 的 Bearer Token。',
+   X_KEYCHAIN_ACCESS_REQUIRED:'暂时无法读取本机钥匙串。',
+   X_KEYCHAIN_UNAVAILABLE:'暂时无法读取本机钥匙串。',
+   X_READ_PERMISSION_DENIED:'X 未向当前 App 开放每日用量。',
+   X_READ_RATE_LIMITED:'X 限流，请稍后再查。',
+   X_READ_QUOTA_EXCEEDED:'X 拒绝读取，当前 App 用量额度受限。',
+   X_DAILY_USAGE_INVALID:'X 返回的每日用量不完整或无法识别。',
+   CONNECTION_BUSY:'正在核对本 App 的用量请求。',
+   X_APP_BINDING_CHANGED:'当前 App 已变化，请回到当前账户。',
+  })[code]||'每日用量暂未读到，可稍后重试。';
+ }
+ function paintBillUsage(owner){
+  if(usageOwner!==owner||page.hidden)return;
+  const sample=owner.sample;
+  usageButton.disabled=usageReads.has(owner.key);
+  OAUI.set(usageStatus,owner.notice||(sample?.stale?'已过 UTC 日界。刷新后可查看新的日期。':
+   sample?.skipped_app_groups?'部分 App 用量无法归属，已省略。':
+   sample?.state==='PARTIAL'?'X 仅返回部分用量。':
+   sample?.state==='EMPTY'?'X 未返回用量记录。':
+   sample?.state==='NOT_READ'?'尚未读取每日用量。':''));
+  const hasSample=Number.isFinite(sample?.observed_at);
+  usageSample.replaceChildren();
+  if(hasSample){
+   const readAt=new Date(sample.observed_at*1000).toISOString();
+   const time=make('time',readAt.slice(0,16).replace('T',' ')+' UTC');
+   time.dateTime=readAt;
+   usageSample.append(OAUI.label('上次读取'),document.createTextNode(' · '),time);
+  }
+  usageTable.hidden=!hasSample||!sample.first_day_utc;
+  usageTable.replaceChildren();
+  if(usageTable.hidden)return;
+  const rows=sample.apps;
+  const heading=(key)=>{const node=make('th');node.scope='col';OAUI.set(node,key);return node;};
+  const appColumn=heading('App');
+  const choose=rows?.length>1?make('select'):null;
+  if(choose){
+   OAUI.attr(choose,'aria-label','查看某个 App 的用量');
+   rows.forEach((item,index)=>{
+    const option=make('option');option.value=index;OAUI.set(option,'应用 {0}',index+1);choose.append(option);
+   });
+   choose.value=String(owner.index);
+   appColumn.replaceChildren(choose);
+  }else if(rows?.length===1)OAUI.set(appColumn,'应用 {0}',1);
+  else OAUI.set(appColumn,rows?'无 App 记录':'App 用量未获取');
+  const tr=make('tr'),head=make('thead'),body=make('tbody');
+  tr.append(heading('日期（UTC）'),heading('项目'),appColumn);head.append(tr);
+  usageTable.append(head,body);
+  function paintDays(){
+   const grid=document.createDocumentFragment();
+   const format=new Intl.NumberFormat(document.documentElement.lang);
+   const countCell=value=>{
+    const td=make('td');
+    if(typeof value==='string'&&/^\d+$/.test(value))td.textContent=format.format(BigInt(value));
+    else{td.textContent='—';td.dataset.unknown='';OAUI.attr(td,'aria-label','未知');}
+    return td;
+   };
+   for(let day=new Date(sample.first_day_utc+'T00:00:00Z'),n=0;n<9;n++,day.setUTCDate(day.getUTCDate()+1)){
+    const iso=day.toISOString().slice(0,10);
+    if(iso>sample.last_day_utc)break;
+    const row=make('tr'),label=make('th'),time=make('time',iso);
+    label.scope='row';time.dateTime=iso;label.append(time);
+    if(iso===sample.open_day_utc){
+     const note=make('small',undefined,'x-usage-open-day');
+     note.setAttribute('role','note');
+     OAUI.set(note,'未结');
+     OAUI.attr(note,'title','读取时 UTC 当日未结束');
+     OAUI.attr(note,'aria-label','读取时 UTC 当日未结束');
+     label.append(note);
+    }
+    row.append(label,countCell(sample.project?.[iso]),countCell(rows?.[owner.index]?.[iso]));
+    grid.append(row);
+   }
+   body.replaceChildren(grid);
+  }
+  if(choose)choose.onchange=()=>{owner.index=Number(choose.value);paintDays();};
+  paintDays();
+ }
+ async function syncBillUsage(target){
+  const key=OAXBalanceTargetKey(target);
+  if(!key){
+   usageOwner=null;usagePanel.hidden=true;return;
+  }
+  usagePanel.hidden=false;
+  const owner=usageOwner?.key===key?usageOwner:{key,target,index:0,notice:'正在读取本机用量…',read:0};
+  usageOwner=owner;
+  const read=++owner.read;
+  paintBillUsage(owner);
+  try{
+   const sample=await safe('PAYER_USAGE_SNAPSHOT',target);
+   if(usageOwner===owner&&read===owner.read&&!usageReads.has(key)){
+    const changed=owner.sample?.observed_at!==sample.observed_at||owner.sample?.state!==sample.state;
+    owner.sample=sample;
+    if(changed)owner.notice='';
+   }
+  }catch(error){
+   if(usageOwner===owner&&read===owner.read&&!usageReads.has(key)){
+    owner.sample=null;owner.notice=usageError(error.message);
+   }
+  }
+  paintBillUsage(owner);
+ }
+ async function refreshBillUsage(){
+  const owner=usageOwner;
+  if(!owner||page.hidden||usagePanel.hidden||usageReads.has(owner.key))return;
+  owner.read++;
+  usageReads.add(owner.key);owner.notice='正在向 X 查询每日用量…';paintBillUsage(owner);
+  try{
+   const result=await safe('PAYER_USAGE_REFRESH',{
+    ...owner.target,request_id:id(),confirm:true
+   });
+   if(result.state!=='SAVED')throw Error(result.code||'');
+   const sample=await safe('PAYER_USAGE_SNAPSHOT',owner.target);
+   if(usageOwner===owner){
+    owner.sample=sample;owner.notice='';
+    owner.index=Math.min(owner.index,Math.max(0,(sample.apps?.length||1)-1));
+   }
+  }catch(error){
+   if(usageOwner===owner)owner.notice=usageError(error.message);
+  }finally{
+   usageReads.delete(owner.key);
+   if(usageOwner===owner)paintBillUsage(owner);
+   else if(usageOwner?.key===owner.key)void syncBillUsage(usageOwner.target);
+  }
+ }
  async function readBilling(keepShown=false){
   const request=++billingRequest;
   const isCurrent=()=>request===billingRequest&&!page.hidden;
   pageBody.setAttribute('aria-busy','true');
   OAUI.set(pageStatus,keepShown?'':'正在读取本机余额…');retry.hidden=true;
-  if(!keepShown)billTools.hidden=billMetrics.hidden=billTime.hidden=billControls.hidden=true;
+  if(!keepShown)billTools.hidden=billMetrics.hidden=billTime.hidden=billControls.hidden=usagePanel.hidden=true;
   try{
    const data=await safe('PAYER_DIRECTORY',{period:'CURRENT'});
    if(!isCurrent())return;
@@ -1219,6 +1377,8 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,{openBilling,back
    OAUI.set(pageStatus,credentialAppChanged?'当前 App 已变化，请回到原账户核对凭据。':'');
    billTools.hidden=billMetrics.hidden=billTime.hidden=false;
    billControls.hidden=!billControls.childElementCount;
+   const usageTarget=active.length===1?active[0].balance_target:null;
+   void syncBillUsage(usageTarget?.removal_revision&&usageTarget.payer_route===data.explicit_current_route?usageTarget:null);
    if(requestedCredential){
     const target=requestedCredential;
     requestedCredential=null;
@@ -1317,7 +1477,7 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,{openBilling,back
   registrationBearer.readOnly=railBusy;
   registrationName.parentElement.hidden=registrationClient.parentElement.hidden=Boolean(railSetup?.credential);
   registrationBearerField.hidden=Boolean(railSetup?.addApp);
-  registrationBearerField.firstChild.textContent=railSetup?.credential?'Bearer Token（仅查余额）':'Bearer Token（可选，仅查余额）';
+  OAUI.set(registrationBearerField.firstChild,railSetup?.credential?'Bearer Token（查余额和用量）':'Bearer Token（可选，查余额和用量）');
   registrationSave.textContent=railSetup?.credential?'保存凭据':railSetup?.addApp?'登记 App':'绑定';
  }
  function setup(expected,addApp=false,focus=true,trigger=null){
