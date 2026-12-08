@@ -5,66 +5,200 @@ from .x_publish_ui import HTML as PUBLISH_HTML, SCRIPT as PUBLISH_SCRIPT
 
 from .management_locale import FALLBACK
 from .openahoy_action_ui import icon as action_icon
+from .x_work_calendar_ui import HTML as CALENDAR_HTML, STYLE as CALENDAR_STYLE
 
-HOME_HTML = '''<style>
+HOME_HTML = '<style>'+CALENDAR_STYLE+'</style>'+ '''<style>
 .oa-x-workspace:has(#xHome:not([hidden])) #xAccountEvidence{display:none}
-.oa-x-home{min-width:0;display:grid;gap:clamp(13px,2vw,24px);padding-block:6px}
-.oa-x-home-top{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:14px 23px;
- padding:clamp(16px,3vw,31px);border-block-start:2px solid var(--wb-active);border-radius:0 0 17px 17px;
- background:color-mix(in srgb,var(--wb-active) 7%,var(--oh-surface))}
+#xHome.oa-x-home{container-type:inline-size;min-width:0;padding-block:6px 16px}
+#xHome:not([hidden]){display:block}
+.oa-x-home-layout{display:grid;gap:clamp(14px,1.6vw,23px);align-items:start}
+.oa-x-home-main,.oa-x-home-side{display:grid;gap:clamp(14px,2vw,21px);min-width:0}
+.oa-x-home-main{container-type:inline-size}
+@container(min-width:610px){
+ .oa-x-home-layout{grid-template-columns:minmax(0,1fr) clamp(218px,32%,324px)}
+ .oa-x-work-calendar{grid-column:1/-1}
+}
+@container(min-width:880px){
+ .oa-x-home-layout{grid-template-columns:minmax(0,1fr) clamp(205px,23%,300px) clamp(202px,24%,342px)}
+ .oa-x-work-calendar{grid-column:auto}
+}
+.oa-x-workspace:has(#xHome:not([hidden])) #nativeWorkspace>.oa-account-header>.oa-heading{display:none}
+.oa-x-home-top{
+ display:grid;gap:clamp(18px,3cqi,29px);padding:clamp(15px,3.4cqi,34px);border-radius:22px;
+ background:var(--oh-surface,var(--wb-panel));box-shadow:var(--oh-control)
+}
 #accountCurrent:has(#xAccountHeaderAvatar:not([hidden])){display:flex;gap:11px;align-items:center;min-width:0}
 #xAccountHeaderAvatar:not([hidden]){display:flex;flex:none}
 #accountCurrent:has(#xAccountHeaderAvatar:not([hidden]))>div{min-width:0}
 #xAccountHeaderAvatar .avatar{--x-profile-size:clamp(33px,4vw,48px);width:var(--x-profile-size);height:var(--x-profile-size);
  min-width:var(--x-profile-size);flex:0 0 var(--x-profile-size);box-sizing:border-box;border-radius:50%;overflow:hidden}
-#xAccountHeaderAvatar .avatar img{display:block;object-fit:cover;width:100%;height:100%}
+#xAccountHeaderAvatar .avatar img,#xHomeProfileAvatar .avatar img{display:block;object-fit:cover;width:100%;height:100%}
 #xAccountHeaderAvatar[hidden]{display:none}
-#xHomeAuthorization{margin:3px 0 0;color:var(--muted);font-size:12px}
-.oa-x-home-followers{display:grid;gap:2px;justify-items:start}
-#xHomeFollowerNumber{font-size:clamp(32px,6vw,64px);font-weight:750;line-height:.94;letter-spacing:-.055em;font-variant-numeric:tabular-nums}
-.oa-x-home-followers span,#xHomeFollowerStatus{font-size:12px;color:var(--muted)}
-.oa-x-home-nav{display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:flex-end}
-.oa-x-home-nav button{min-height:44px;padding-inline:13px}
-.oa-x-home-assignment{grid-column:1/-1;display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap}
-.oa-x-home-assignment p{margin:0;font-size:12px;color:var(--muted)}
-.oa-x-home-work p,.oa-x-home-work h2{margin:0}
-.oa-x-home-work{display:grid;gap:9px;grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr))}
-.oa-x-home-work>.panel{min-width:0;padding:10px 14px}
-.oa-x-home-work ol{padding-inline-start:18px;margin:0;overflow-wrap:anywhere}
-.oa-x-home-work button{min-height:44px}
-@media(max-width:610px){
- .oa-x-home-top{gap:12px;padding:13px;grid-template-columns:minmax(0,1fr)}
- .oa-x-home-nav{justify-content:flex-start}
+.oa-x-home-identity{display:flex;align-items:center;gap:clamp(14px,3cqi,31px);min-width:0}
+#xHomeProfileAvatar{flex:none;display:grid;place-items:center;padding:4px;border-radius:50%;
+ border:1px solid color-mix(in srgb,var(--wb-active) 38%,var(--line));
+ background:var(--oh-surface,var(--wb-panel));box-shadow:var(--oh-control)}
+#xHomeProfileAvatar .avatar{--avatar-size:clamp(68px,16cqi,121px);width:var(--avatar-size);height:var(--avatar-size);
+ border-radius:50%;overflow:hidden;font-size:clamp(28px,4.9cqi,54px);font-weight:650;
+ display:grid;place-items:center;color:var(--ink);background:color-mix(in srgb,var(--wb-active) 23%,var(--oh-surface))}
+.oa-x-home-handle{display:block;font-size:clamp(13px,1.6cqi,16px);color:var(--muted);overflow-wrap:anywhere}
+#xHomeProfileName{margin:0 0 5px;font-size:clamp(22px,4.1cqi,43px);letter-spacing:-.032em;line-height:1.15;overflow-wrap:anywhere;text-wrap:balance}
+#xHomeAuthorization{margin:7px 0 0;color:var(--muted);font-size:12px}
+#xHomeAuthorization:empty{display:none}
+.oa-x-home-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:0;
+ padding:clamp(11px,1.9cqi,20px) 0;border-block:1px solid var(--line)}
+.oa-x-home-metrics>div{display:grid;gap:5px;min-width:0;justify-items:center;padding-inline:5px;text-align:center}
+.oa-x-home-metrics>div+div{border-inline-start:1px solid var(--line)}
+.oa-x-home-metrics dt{font-size:12px;color:var(--muted)}
+.oa-x-home-metrics dd{grid-row:1;margin:0;font-size:clamp(17px,3.1cqi,34px);font-weight:750;line-height:1.1;
+ letter-spacing:-.045em;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;max-width:100%}
+.oa-x-home-details{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:14px 25px}
+.oa-x-home-details h2,.oa-x-home-details p,.oa-x-home-details dl,.oa-x-home-details dd{margin:0}
+.oa-x-home-details h2,.oa-x-home-details dt{font-size:12px;color:var(--muted);font-weight:600}
+#xHomeProfileBio{margin-top:5px;line-height:1.6;white-space:pre-line;overflow-wrap:anywhere}
+.oa-x-home-details dl{display:grid;gap:8px}
+.oa-x-home-details dl>div{display:flex;align-items:baseline;justify-content:space-between;gap:7px 14px}
+.oa-x-home-details dt{flex:none;white-space:nowrap}
+.oa-x-home-details dd{min-inline-size:0;font-size:13px;overflow-wrap:anywhere;text-align:end;font-variant-numeric:tabular-nums}
+.oa-x-home-profile-footer{display:flex;align-items:center;justify-content:space-between;gap:8px 16px;flex-wrap:wrap}
+#xHomeProfileStatus{margin:0;color:var(--muted);font-size:12px}
+.oa-x-home-profile-actions{width:min(100%,310px);margin-inline-start:auto}
+#xHome :is(.oa-x-home-nav,.oa-x-home-profile-actions){
+ display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:1fr;gap:8px
 }
+#xHome :is(.oa-x-home-nav,.oa-x-home-profile-actions)>button{
+ display:flex;justify-content:center;align-items:center;gap:7px;min-inline-size:0;min-block-size:44px;
+ margin:0;padding:7px clamp(6px,1cqi,11px);text-align:center;white-space:normal;overflow-wrap:anywhere;line-height:1.35
+}
+#xHome .oa-x-home-nav>button{min-block-size:52px}
+#xHome :is(.oa-x-home-nav,.oa-x-home-profile-actions)>button>.oa-fill{flex:none}
+.oa-x-home-report{
+ min-width:0;display:grid;gap:9px;margin:0;padding:clamp(12px,2.7cqi,24px);border-radius:18px;
+ background:var(--oh-surface,var(--wb-panel));box-shadow:var(--oh-control);
+ --x-home-line:light-dark(#146957,#65c2a9)
+}
+.oa-x-home-report figcaption{display:grid;gap:3px}
+.oa-x-home-report h2,.oa-x-home-report p{margin:0}
+.oa-x-home-report-caption{display:flex;align-items:baseline;justify-content:space-between;gap:4px 10px;flex-wrap:wrap}
+.oa-x-home-report h2{font-size:clamp(15px,2.6cqi,20px)}
+.oa-x-home-report p{font-size:12px;color:var(--muted)}
+.oa-x-home-report p:empty{display:none}
+.oa-x-home-plot{position:relative;height:clamp(75px,15cqi,112px)}
+.oa-x-home-plot:not(:has(canvas:not([hidden]))){display:none}
+.oa-x-home-plot canvas{position:absolute;inset:0;display:block;width:100%;height:100%;color:var(--x-home-line)}
+.oa-x-home-report [hidden]{display:none}
+.oa-x-home-report ol{
+ list-style:none;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));margin:0;padding:0;text-align:center
+}
+.oa-x-home-report li{
+ display:grid;gap:4px;min-width:0;color:var(--muted);font-size:clamp(9px,1.8cqi,11px);
+ font-variant-numeric:tabular-nums
+}
+.oa-x-home-report li strong{font-size:12px;color:var(--ink);overflow-wrap:anywhere}
+.oa-x-home-report li:last-child strong{color:var(--x-home-line)}
+@container(max-width:462px){
+ .oa-x-home-details{grid-template-columns:minmax(0,1fr)}
+ .oa-x-home-details dl{border-top:1px solid var(--line);padding-top:11px}
+}
+.oa-x-home-work{display:grid;gap:12px;min-width:0}
+.oa-x-home-work:not(:has(>.panel:not([hidden]))){display:none}
+#xHome .oa-x-home-work>.panel{
+ display:grid;gap:9px;min-width:0;margin:0;padding:clamp(12px,1.3vw,18px);
+ border:0;border-radius:18px;background:var(--oh-surface,var(--wb-panel));box-shadow:var(--oh-control)
+}
+#xHome .oa-x-home-work>.panel[hidden]{display:none}
+.oa-x-home-work :is(p,h2){margin:0;overflow-wrap:anywhere}
+.oa-x-home-work h2{font-size:clamp(15px,1.2vw,18px)}
+.oa-x-home-work ol{display:grid;align-content:start;gap:8px;padding:0;margin:0;list-style:none;overflow-wrap:anywhere}
+.oa-x-home-work :is(ol,p):empty{display:none}
+.oa-x-home-work li{min-width:0;padding-block:2px}
+.oa-x-home-work li+li{padding-block-start:9px;border-block-start:1px solid var(--line)}
+.oa-x-home-work button{
+ min-height:44px;max-inline-size:100%;white-space:normal;overflow-wrap:anywhere;text-align:start
+}
+.oa-x-home-work small,.oa-x-home-schedule-copy{display:flex;gap:4px 8px;align-items:baseline;flex-wrap:wrap}
+.oa-x-home-work small{margin-block-start:5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.oa-x-home-work time[hidden]{display:none}
 </style>
 <section id="xOverview" aria-label="X 平台总览" hidden>
  <section id="xToday" aria-labelledby="xTodayTitle">
-  <header><h2 id="xTodayTitle">今日运营</h2><span id="xTodayDate"></span></header>
+  <header>
+   <div><h2 id="xTodayTitle">今日运营</h2><span id="xTodayDate"></span></div>
+   <div class="x-today-actions">
+    <div class="x-today-range" role="group" aria-label="运营日期">
+     <button id="xTodayPrev" type="button" aria-label="前一天" title="前一天">‹</button>
+     <input id="xTodayChoose" type="date" aria-label="选择运营日期">
+     <button id="xTodayNext" type="button" aria-label="后一天" title="后一天">›</button>
+     <button id="xTodayReset" type="button">今天</button>
+    </div>
+    <button id="xTodayVerify" class="primary" type="button" aria-describedby="xTodayVerifyHint" disabled>核对当日</button>
+    <span id="xTodayVerifyHint">只查有原帖 ID 的待核项，X 可能计费。</span>
+   </div>
+  </header>
   <p id="xTodayStatus" role="status"></p>
   <table id="xTodayTable" hidden>
-   <thead><tr><th scope="col">运营账号</th><th scope="col">今日已发</th>
-    <th scope="col" title="Codex 开始制作时间">下次排期</th><th scope="col">待处理</th></tr></thead>
+   <thead><tr><th scope="col">运营账号</th><th scope="col">本机已发</th>
+    <th scope="col">线上核对</th><th scope="col">待发与待核</th></tr></thead>
    <tbody></tbody>
   </table>
  </section>
 </section>
 <section id="xHome" class="oa-x-home" aria-label="X 本号首页" hidden>
- <header class="oa-x-home-top">
-  <div class="oa-x-home-followers"><strong id="xHomeFollowerNumber">—</strong>
-   <span>粉丝</span><small id="xHomeFollowerStatus"></small><p id="xHomeAuthorization" class="help"></p></div>
-  <nav class="oa-x-home-nav oa-peer-actions" aria-label="X 本号操作">
-   <button type="button" id="xHomeTools" class="primary">'''+action_icon('post')+'''继续原稿 / 发帖</button>
-   <button type="button" id="xHomeDraft">'''+action_icon('source_library')+'''写草稿</button>
-   <button type="button" id="xHomeSchedule">'''+action_icon('schedule')+'''定时发布</button>
-   <button type="button" id="xHomeSettings">'''+action_icon('gear')+'''设置</button><!-- x-account-actions -->
-   <button type="button" id="xHomeRebind" title="完成授权后可能产生一次身份读取费用">'''+action_icon('swap')+'''重新绑定</button>
-  </nav>
- </header>
+ <div class="oa-x-home-layout">
+ <div class="oa-x-home-main">
+ <section class="oa-x-home-top" aria-labelledby="xHomeProfileName">
+  <header class="oa-x-home-identity">
+   <span id="xHomeProfileAvatar"></span>
+   <div><h1 id="xHomeProfileName"></h1><span id="xHomeProfileHandle" class="oa-x-home-handle"></span>
+    <p id="xHomeAuthorization"></p></div>
+  </header>
+  <dl class="oa-x-home-metrics">
+   <div><dt>粉丝</dt><dd id="xHomeFollowerNumber">—</dd></div>
+   <div><dt>关注</dt><dd id="xHomeFollowingNumber">—</dd></div>
+   <div><dt>发帖</dt><dd id="xHomePostNumber">—</dd></div>
+  </dl>
+  <div class="oa-x-home-details">
+   <div><h2>简介</h2><p id="xHomeProfileBio"></p></div>
+   <dl>
+    <div><dt>X 用户 ID</dt><dd id="xHomeProfileID"></dd></div>
+    <div><dt>创建时间</dt><dd id="xHomeProfileCreated"></dd></div>
+    <div><dt>资料核对时间</dt><dd id="xHomeProfileObserved"></dd></div>
+   </dl>
+  </div>
+  <div class="oa-x-home-profile-footer">
+   <p id="xHomeProfileStatus" role="status" hidden></p>
+   <div class="oa-x-home-profile-actions" role="group" aria-label="账号资料操作">
+    <button type="button" id="xHomeProfileRefresh" class="quiet">'''+action_icon('refresh')+'''手动核对资料</button>
+    <button type="button" id="xHomeRebind" title="完成授权后可能产生一次身份读取费用">'''+action_icon('swap')+'''重新绑定</button>
+   </div>
+  </div>
+ </section>
+ <figure class="oa-x-home-report" aria-labelledby="xHomeReportTitle">
+  <figcaption>
+   <h2 id="xHomeReportTitle">运营报表</h2>
+   <div class="oa-x-home-report-caption"><p>近 7 日 · 本机已确认成功发帖 · 北京时间</p><p id="xHomeReportStatus" role="status"></p></div>
+  </figcaption>
+  <div class="oa-x-home-plot"><canvas id="xHomeReportPlot" aria-hidden="true" hidden></canvas></div>
+  <ol id="xHomeReportDays" hidden></ol>
+ </figure>
+ </div>
+ <div class="oa-x-home-side">
  <div class="oa-x-home-work">
-  <section id="xHomeScheduleNotice" class="panel" aria-labelledby="xHomeScheduleTitle" hidden><h2 id="xHomeScheduleTitle">定时</h2>
-    <p id="xHomeScheduleState" class="help"></p></section>
   <section id="xHomePendingNotice" class="panel" aria-labelledby="xHomePendingTitle" hidden><h2 id="xHomePendingTitle">待发与待核</h2>
-    <p id="xHomePendingState" class="help"></p><ol id="xHomePendingRows"></ol></section>
+    <p id="xHomePendingState" class="help" role="status"></p><ol id="xHomePendingRows" role="list" tabindex="0" aria-labelledby="xHomePendingTitle"></ol></section>
+  <section id="xHomeScheduleNotice" class="panel" aria-labelledby="xHomeScheduleTitle" hidden><h2 id="xHomeScheduleTitle">定时</h2>
+    <p class="help oa-x-home-schedule-copy"><span id="xHomeScheduleState"></span>
+     <time id="xHomeScheduleNext" data-time-label="下次 {0}" hidden></time>
+     <time id="xHomeScheduleObserved" data-time-label="核对 {0}" hidden></time></p></section>
+ </div>
+ <nav class="oa-x-home-nav" aria-label="X 本号操作">
+  <button type="button" id="xHomeTools" class="primary">'''+action_icon('post')+'''继续原稿 / 发帖</button>
+  <button type="button" id="xHomeDraft">'''+action_icon('source_library')+'''写草稿</button>
+  <button type="button" id="xHomeSchedule">'''+action_icon('schedule')+'''定时发布</button>
+  <button type="button" id="xHomeSettings">'''+action_icon('gear')+'''设置</button><!-- x-account-actions -->
+ </nav>
+ </div>
+ '''+CALENDAR_HTML+'''
  </div>
 </section>'''
 
@@ -168,47 +302,109 @@ body.oa-management.oa-native.oa-x-workspace:has(:is(#xOverview,#xPayerPage):not(
  inline-size:var(--x-overview-width,min(100%,960px));box-sizing:border-box;
  padding:clamp(10px,1.5vw,18px);border-radius:18px;
  background:color-mix(in srgb,var(--ink) 2%,var(--oh-surface));box-shadow:var(--oh-control)}
-#xToday header{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap}
-#xToday h2{margin:0;font-size:16px}
-#xTodayDate,#xTodayStatus,#xToday td small{font-size:11px;color:var(--muted)}
-#xTodayStatus{margin:6px 0 0}
+#xToday header{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap}
+#xToday h2{margin:0;font-size:clamp(17px,2vw,25px)}
+#xTodayDate,#xTodayStatus,#xToday td small,#xTodayVerifyHint{font-size:12px;color:var(--muted)}
+#xTodayDate{display:block;margin-block-start:4px}
+#xTodayStatus{margin:8px 0 0}
 #xTodayStatus:empty{display:none}
-#xToday table{table-layout:fixed;width:100%;border-collapse:collapse;margin-block-start:5px;
- font-size:12px;line-height:1.4}
-#xToday th,#xToday td{text-align:start;vertical-align:middle;padding:6px min(1.1vw,10px);overflow-wrap:anywhere}
-#xToday thead th{color:var(--muted);font-weight:500}
-#xToday thead th:nth-child(2){width:17%}
-#xToday thead th:nth-child(3){width:25%}
-#xToday tbody tr{border-block-start:1px solid color-mix(in srgb,var(--ink) 11%,transparent)}
+#xToday .x-today-actions,#xToday .x-today-range{display:flex;align-items:center;gap:6px;min-inline-size:0;flex-wrap:wrap}
+#xToday .x-today-range input{
+ box-sizing:border-box;inline-size:135px;min-inline-size:0;padding:4px 6px;font-size:12px
+}
+#xToday .x-today-range button{min-inline-size:30px}
+#xToday .x-today-actions{justify-content:flex-end}
+#xTodayVerifyHint{flex-basis:100%;text-align:end}
+#xToday table{table-layout:fixed;width:100%;border-collapse:collapse;margin-block-start:12px;
+ font-size:13px;line-height:1.45}
+#xToday th,#xToday td{text-align:start;vertical-align:middle;padding:10px min(1.1vw,14px);overflow-wrap:anywhere}
+#xToday thead th{color:var(--muted);font-weight:550}
+#xToday thead th:nth-child(2){width:14%}
+#xToday thead th:nth-child(3){width:24%}
+#xToday thead th:nth-child(4){width:18%}
+#xToday tbody tr{border-block-start:1px solid color-mix(in srgb,var(--ink) 12%,transparent)}
 #xToday th:first-child,#xToday td:first-child{padding-inline-start:0}
 #xToday th:last-child,#xToday td:last-child{padding-inline-end:0}
 #xToday th small,#xToday td small{display:block;font-weight:400}
-#xToday button{padding:3px 6px;min-height:30px;font-size:inherit;text-align:start}
-#xToday details summary{cursor:pointer}
-#xToday details button{display:block;margin-block:4px}
-@container(max-width:440px){
- #xToday th,#xToday td{padding-inline:3px}
- #xToday thead th:nth-child(2){width:16%}
- #xToday thead th:nth-child(3){width:24%}
+#xToday button{padding:4px 8px;min-height:32px;font-size:inherit}
+#xToday .x-today-account{
+ display:grid;justify-items:start;gap:2px;max-inline-size:100%;padding-inline-start:0;text-align:start;background:none;box-shadow:none
 }
-@media(min-width:700px){
- .oa-management.oa-native.oa-x-workspace .oa-content{padding-inline-end:max(50px,2.2vw)}
- body.oa-management.oa-native.oa-x-workspace #nativeWorkspace:not([hidden]){
-  --oa-account-gap:calc(clamp(10px,2vw,26px) + clamp(12px,2.2vw,32px) - var(--oa-rail-edge))
+#xToday .x-today-account span{text-align:start;min-inline-size:0;overflow-wrap:anywhere}
+#xToday .x-today-account[data-expanded=true]{color:var(--oh-selected,var(--ink))}
+#xToday .x-today-count{font-weight:650;font-variant-numeric:tabular-nums}
+#xToday .x-today-detail td{padding-block:2px 12px}
+#xToday .x-today-records{list-style:none;margin:0;padding:0}
+#xToday .x-today-records li{
+ display:grid;grid-template-columns:minmax(0,1fr) minmax(90px,24%) auto;gap:10px;
+ align-items:start;min-inline-size:0;padding:9px 7px;border-block-start:1px solid color-mix(in srgb,var(--ink) 8%,transparent)
+}
+#xToday .x-today-records li:first-child{border-block-start:0}
+#xToday .x-today-records p{margin:0}
+#xToday .x-today-state{font-size:12px;font-weight:600;color:var(--muted)}
+#xToday .x-today-state[data-state=MATCHED]{color:light-dark(#08734a,#77dca8)}
+#xToday .x-today-state:is([data-state=MISMATCH],[data-state=PARTIAL]){color:light-dark(#8b4d19,#e9a971)}
+@container(max-width:500px){
+ #xToday th,#xToday td{padding-inline:4px}
+ #xToday thead th:nth-child(2){width:16%}
+ #xToday thead th:nth-child(3){width:27%}
+ #xToday thead th:nth-child(4){width:20%}
+ #xToday .x-today-actions{justify-content:flex-start}
+ #xToday .x-today-records li{grid-template-columns:minmax(0,1fr) auto;gap:5px 8px}
+ #xToday .x-today-records li>:first-child{grid-column:1/-1}
+ #xTodayVerifyHint{text-align:start}
+}
+@media (min-width:960px),(max-width:699px){
+ body.oa-management.oa-native.oa-x-workspace:has(#xHome:not([hidden])) .oa-content{
+  padding-inline:var(--oa-rail-edge);scrollbar-gutter:stable both-edges
+ }
+ body.oa-management.oa-native.oa-x-workspace:has(#xHome:not([hidden])) #nativeWorkspace:not([hidden]){
+  --x-home-gutter:max(calc(var(--oa-rail-width) + var(--oa-account-gap)),var(--wb-tool-gutter));
+  grid-template-columns:var(--x-home-gutter) minmax(0,1fr) var(--x-home-gutter);column-gap:0
+ }
+ body.oa-management.oa-native.oa-x-workspace:has(#xHome:not([hidden])) #platformAccountRail{
+  inline-size:var(--oa-rail-width)
  }
 }
+@media (min-width:1400px) and (min-height:700px){
+ body.oa-management.oa-native.oa-x-workspace:has(#xHome:not([hidden])) #nativeWorkspace:not([hidden]){
+  block-size:100%;grid-template-rows:max-content minmax(0,1fr)
+ }
+ body.oa-management.oa-native.oa-x-workspace:has(#xHome:not([hidden])) #nativeWorkspace>#wechatWorkspaceMain{
+  block-size:100%;min-block-size:0;width:min(100%,1448px)
+ }
+ #xHome.oa-x-home{block-size:100%;box-sizing:border-box}
+ #xHome .oa-x-home-layout{block-size:100%;grid-template-rows:minmax(0,1fr);align-items:stretch}
+ #xHome :is(.oa-x-home-main,.oa-x-home-side,.oa-x-work-calendar){min-block-size:0}
+ #xHome .oa-x-home-main{grid-template-rows:max-content minmax(146px,1fr)}
+ #xHome .oa-x-home-top{gap:clamp(9px,1.7cqi,15px)}
+ #xHome #xHomeProfileBio{line-height:1.48}
+ #xHome .oa-x-home-report{grid-template-rows:auto minmax(52px,1fr) auto;row-gap:5px}
+ #xHome .oa-x-home-report p{line-height:1.35}
+ #xHome .oa-x-home-report li{line-height:1.3}
+ #xHome .oa-x-home-plot{block-size:auto}
+ #xHome .oa-x-home-side{grid-template-rows:minmax(130px,1fr) auto}
+ #xHome .oa-x-home-work{contain:size;grid-template-rows:minmax(0,1fr) auto}
+ #xHome .oa-x-home-work:not(:has(#xHomeScheduleNotice:not([hidden]))){grid-template-rows:minmax(0,1fr)}
+ #xHome #xHomePendingNotice{grid-template-rows:auto auto minmax(0,1fr);overflow:hidden}
+ #xHome #xHomePendingNotice:has(#xHomePendingState:empty){grid-template-rows:auto minmax(0,1fr)}
+ #xHomePendingRows{overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
+}
 @media(max-width:1080px){
- body.oa-management.oa-native.oa-x-workspace:has(#xOverview:not([hidden]),#xHome:not([hidden])) #nativeWorkspace>.oa-account-header{
+ body.oa-management.oa-native.oa-x-workspace:has(#xHome:not([hidden])) #nativeWorkspace>.oa-account-header{
   grid-template-columns:minmax(0,1fr) max-content max-content;
   grid-template-areas:"back refresh bind" "identity identity identity" "account-actions account-actions account-actions"
  }
- .oa-x-workspace:has(#xOverview:not([hidden]),#xHome:not([hidden])) #nativeWorkspace>.oa-account-header>.oa-heading{margin-block-start:8px}
- .oa-x-workspace:has(#xOverview:not([hidden]),#xHome:not([hidden])) #nativeWorkspace .oa-account-secondary-actions{justify-content:start;flex-wrap:wrap;margin-block-start:8px}
+ .oa-x-workspace:has(#xHome:not([hidden])) #nativeWorkspace>.oa-account-header>.oa-heading{margin-block-start:8px}
+ .oa-x-workspace:has(#xHome:not([hidden])) #nativeWorkspace .oa-account-secondary-actions{justify-content:start;flex-wrap:wrap;margin-block-start:8px}
 }
-@media(max-width:560px){
- .oa-x-workspace:has(#xOverview:not([hidden]),#xHome:not([hidden])) #xPlatformBack{inline-size:44px;justify-content:center;padding-inline:0}
- .oa-x-workspace:has(#xOverview:not([hidden]),#xHome:not([hidden])) #xPlatformBack>span{display:none}
+@container(max-width:300px){
+ #xToday .x-today-range input{inline-size:121px}
+ #xToday .x-today-range{gap:4px}
+ #xToday .x-today-range button{min-inline-size:25px;padding-inline:4px}
+ #xToday table{font-size:12px}
 }
+
 .oa-x-binding-open #settingsPanel>.oa-context-tabs{display:none!important}
 .oa-x-capabilities{flex:none;padding:12px 14px;margin-bottom:12px;border:1px solid var(--line,#dce4e1);border-radius:12px;background:var(--surface,#fff);font-size:12px;line-height:1.5}
 .oa-x-capabilities h2{font-size:14px;margin:0 0 8px}.oa-x-features{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:0;padding:0;list-style:none}.oa-x-features li{min-width:0;padding:7px 9px;border-radius:7px;background:var(--bg,#f6f8fa)}.oa-x-features strong,.oa-x-features span{display:block}.oa-x-features span,.oa-x-capabilities p{color:var(--muted,#61746c)}.oa-x-capabilities p{margin:8px 0 0}.oa-native #settingsPanel:has(#xSettings:not([hidden])){overflow:auto}
@@ -722,7 +918,7 @@ function OAXOverviewCredits({scope,read,refreshBalance,openBilling,openCredentia
    return group;
  }
  function payerLabel(){
-   if(snapshot?.payer)return snapshot.payer;
+   if(snapshot?.payer)return snapshot.payer_label||snapshot.payer;
    if(snapshot?.state==='SELECT_REQUIRED')return OAUI.format('请选择开发者账户');
    return OAUI.format('开发者账户未知');
  }

@@ -187,9 +187,16 @@ UI_SPEC = {'oneOf': [schema({'operation': {'type': 'string', 'const': op},
     ('SETUP_BEGIN', schema({}, {'connection_id': CID})),
     ('SETUP_READ', schema({'panel_key': SETUP_KEY}, {'connection_id': CID})),
     ('SETUP_CANCEL', schema({'panel_key': SETUP_KEY})),
-    ('HOME_LOCAL_POSTS', schema(APP_BEARER_TARGET,{'after_receipt_revision':{'type':'string','pattern':'^[0-9]{1,24}$'},'pending_only':{'type':'boolean'}})),
+    ('HOME_LOCAL_POSTS', schema(APP_BEARER_TARGET,{
+        'after_receipt_revision':{'type':'string','pattern':'^[0-9]{1,24}$'},
+        'after_receipt_date':{'type':'string','pattern':r'^[0-9]{4}-[0-9]{2}-[0-9]{2}$'},
+        'pending_only':{'type':'boolean'},'include_daily_counts':{'type':'boolean'}})),
     ('HOME_LOCAL_OVERVIEW', schema({})),
-    ('TODAY_LOCAL', schema({})),
+    ('TODAY_LOCAL', schema({}, {'date': {'type':'string','pattern':r'^(?:TODAY|[0-9]{4}-[0-9]{2}-[0-9]{2})$'}})),
+    ('OPERATIONS_VERIFY', schema(APP_BEARER_TARGET | {
+        'date':{'type':'string','pattern':r'^[0-9]{4}-[0-9]{2}-[0-9]{2}$'},'attempt_id':ID,
+        'kind':{'type':'string','enum':['post','article-publish']},'request_id':PHONE_REQUEST,'confirm':CONFIRM_COST})),
+
     ('PUBLICATION_SPENDING', schema(APP_BEARER_TARGET)),
     ('PUBLICATION_SPENDING_SAVE', schema(APP_BEARER_TARGET|{
         'enabled':{'type':'boolean'},'expected_enabled':{'type':'boolean'},'confirm':{'type':'boolean','const':True}})),
@@ -403,10 +410,18 @@ class XPlatformRouter:
                     **({key:a[key] for key in ('enabled','expected_enabled')} if op.endswith('_SAVE') else {}))
             if op == 'TODAY_LOCAL':
                 from .x_reports import today_operations
-                return today_operations(self.x)
+                return today_operations(self.x,a.get('date'))
+            if op == 'OPERATIONS_VERIFY':
+                from .x_reports import verify_operations_post
+                return verify_operations_post(self.x,a['date'],a['connection_id'],a['binding_revision'],
+                    a['kind'],a['attempt_id'],a['request_id'])
             if op == 'HOME_LOCAL_OVERVIEW':
                 return self.x.home_local_overview()
             if op == 'HOME_LOCAL_POSTS':
+                if a.get('include_daily_counts'):
+                    from .x_reports import account_home_operations
+                    return account_home_operations(self.x, a['connection_id'], a['binding_revision'],
+                                                   a.get('after_receipt_revision'), a.get('after_receipt_date'))
                 return self.x.home_local_posts(a['connection_id'],a['binding_revision'],
                                                a.get('after_receipt_revision'),a.get('pending_only',False))
             if op.startswith('APP_BEARER_'):

@@ -1635,7 +1635,7 @@ class XPlatform:
                     return True
         return False
 
-    def _known_post_readback(self, value, c, path, receipt, post_id):
+    def _known_post_readback(self, value, c, path, receipt, post_id, *, operations=False):
         cid = receipt['connection_id']
         x_spending.require_enabled(self, c)
         require(self._receipt_scope(value, cid, receipt) == c['credential_scope'],
@@ -1672,6 +1672,17 @@ class XPlatform:
         with x_spending.request(self.api, 'post_readback', post_id):
             result = self.api.post(token, post_id, include_note=True)
         post = result.get('data') if type(result) is dict else None
+        if operations:
+            if (type(post) is not dict or result.get('errors') or
+                    not {'id', 'author_id', 'text'} <= post.keys()):
+                return receipt | {'readback_state': 'INCOMPLETE'}
+            if keys and post.get('id') == post_id and post.get('author_id') == c['profile']['id']:
+                attachments = post.get('attachments')
+                includes = result.get('includes')
+                if (type(attachments) is not dict or 'media_keys' not in attachments or
+                        (attachments['media_keys'] == keys and
+                         (type(includes) is not dict or 'media' not in includes))):
+                    return receipt | {'readback_state': 'INCOMPLETE'}
         if (type(post) is not dict or result.get('errors', []) != []
                 or post.get('id') != post_id or post.get('referenced_posts', []) != []
                 or not self._matches(post, c, receipt, known_post=True)

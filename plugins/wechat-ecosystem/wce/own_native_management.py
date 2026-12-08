@@ -93,7 +93,7 @@ SCRIPT = r'''
    'wce.ui.douyin.action','wce.ui.douyin.video','x.connections.list',
    'own.publications.current.dispatch','own.publications.current.poll','own.publications.current.status',
    'wce.ui.wechat.component_binding','wce.ui.characters.dry_run',
-   'own.sources.library','audio.project.presets','wce.ui.management.overview','wce.ui.management.disconnect','wce.ui.management.save_display_name','wce.ui.platform.action','x.ui.action','xhs.ui.action','own.x.production','x.attempt.status','x.media.upload','x.posts.create','x.posts.readback','wce.ui.projects.action','own.templates.read','wce.ui.templates.download','video.ark.connection.status','video.ark.models.list','video.tokenhex.connection.check','wce.ui.video.credential','wce.ui.video.vidmuse','wce.ui.video.workspace','video.director.read','video.director.edit','wce.ui.video.director.media','wce.ui.wechat.storage_recovery','wce.ui.wechat.analytics','wce.ui.writing.rules','wce.ui.studio']);
+   'own.sources.library','audio.project.presets','wce.ui.management.overview','wce.ui.management.disconnect','wce.ui.management.save_display_name','wce.ui.platform.action','x.ui.action','xhs.ui.action','own.x.production','x.attempt.status','x.media.upload','x.posts.create','x.posts.readback','wce.ui.projects.action','own.x.calendar','own.templates.read','wce.ui.templates.download','video.ark.connection.status','video.ark.models.list','video.tokenhex.connection.check','wce.ui.video.credential','wce.ui.video.vidmuse','wce.ui.video.workspace','video.director.read','video.director.edit','wce.ui.video.director.media','wce.ui.wechat.storage_recovery','wce.ui.wechat.analytics','wce.ui.writing.rules','wce.ui.studio']);
 
  let counter=0,navigationEpoch=0,ready=false,closed=false,refreshing=false,launching=false,backendOpening=false,hostCapabilities={},rows=[],directory=[],selected='',activePlatform='';
  const homeView='published';
@@ -334,7 +334,7 @@ SCRIPT = r'''
    }
   }
  })]));
- function dispose(){stopXToday();productProfile.dispose();xOverviewCredits.dispose();OAWorkspaceTheme.dispose();disableIMW();OAStudio.dispose();homeIntro?.close();showMedia('');studioSound.close();video.dispose();if(audioMode)audioWorkspace.close();xManagement?.dispose();xhsManagement?.dispose();projectContext?.dispose();closed=true;ready=false;for(const editor of editors.values())editor.setReady(false);
+ function dispose(){stopXHomeWork();xHomePlotResize.disconnect();stopXToday();productProfile.dispose();xOverviewCredits.dispose();OAWorkspaceTheme.dispose();disableIMW();OAStudio.dispose();homeIntro?.close();showMedia('');studioSound.close();video.dispose();if(audioMode)audioWorkspace.close();xManagement?.dispose();xhsManagement?.dispose();projectContext?.dispose();closed=true;ready=false;for(const editor of editors.values())editor.setReady(false);
    for(const p of pending.values()){clearTimeout(p.timer);p.reject(new Error('VIEW_CLOSED'));}pending.clear();lateReads.clear();
    for(const el of document.querySelectorAll('button,input,select,textarea'))el.disabled=true;
  }
@@ -544,7 +544,10 @@ SCRIPT = r'''
      box.append(img);box.setAttribute('aria-label',name(row)+'头像');return box;
    }
    if(row.platform_id==='x'&&typeof row.profile_image_url==='string'&&/^https:\/\/pbs\.twimg\.com\/profile_images\/[A-Za-z0-9_./-]+$/.test(row.profile_image_url)){
-    const img=document.createElement('img');img.src=row.profile_image_url;img.alt=name(row)+'头像';img.referrerPolicy='no-referrer';img.style.width=img.style.height='100%';box.append(img);return box;
+    const img=document.createElement('img');img.alt=name(row)+'头像';img.referrerPolicy='no-referrer';
+    img.style.width=img.style.height='100%';
+    img.addEventListener('error',()=>{box.textContent=Array.from(name(row))[0]||'账';},{once:true});
+    img.src=row.profile_image_url;box.append(img);box.setAttribute('aria-label',img.alt);return box;
    }
    const canvas=profileImage(a,'头像');
    if(canvas){canvas.style.width=canvas.style.height='100%';box.append(canvas);box.setAttribute('aria-label',name(row)+'头像');return box;}
@@ -1240,7 +1243,7 @@ SCRIPT = r'''
  function paintAccountHeader(){
    const row=current(),p=platform(activePlatform),label=platformName(activePlatform);
    const title=$('pageTitle'),caption=$('accountCaption'),identity=$('xAccountHeaderAvatar');
-   identity.hidden=row?.platform_id!==xPlatform;
+   identity.hidden=row?.platform_id!==xPlatform||xPage==='home';
    if(identity.hidden)identity.replaceChildren();
    else identity.replaceChildren(avatar(row));
    caption.hidden=!row;
@@ -1551,6 +1554,7 @@ SCRIPT = r'''
  const xPayer=OAXPayer((operation,args)=>tool('x.ui.action',{operation,arguments:args}),current,openXLink,
    ()=>refresh({afterWrite:true}),(reset,target)=>target?xOverviewCredits.syncBalance(target):xOverviewCredits.reload(reset),{
     authorizationVisible:()=>ready&&!closed&&isXWorkspace(),
+    profileUpdated:acceptXHomeProfile,
     openBilling:()=>openView(xPlatform,{user:true,focus:true,page:'billing'}),
     backToOverview:async()=>{
       await openView(xPlatform,{user:true,focus:true});
@@ -1611,7 +1615,10 @@ SCRIPT = r'''
      const active=ready&&!closed&&isXWorkspace()&&xPage==='overview'&&!xBindingOpen;
      return {revision:catalogueChanges,overview:active&&!platformConnection&&!$('xOverview').hidden};
    }});
- let xHomeScope='',xHomeRun=0;
+ let xHomeScope='',xHomeProfile=null,xHomeProfileRead=0,xHomeProfileStamp=null;
+ let xHomeWork=null,xHomeWorkTimer=0,xHomeReport=null;
+ const xCalendar=OAXWorkCalendar(args=>tool('own.x.calendar',args),OAUI,sendChatRequest,
+   ()=>ready&&!closed&&!!hostCapabilities.message?.text);
  const xHomeAuthText={REFRESH_DUE:'已绑定，获准发帖时自动续期',REFRESHING:'已绑定，正在续期',
    REFRESH_UNKNOWN:'续期结果待核，原任务仍可查询。',ACTION_REQUIRED:'原授权不可用，请重新绑定。',
    RECORDED:''};
@@ -1623,7 +1630,7 @@ SCRIPT = r'''
  const xHomeCanRead=row=>row?.state==='BOUND_IDLE'&&row.authorization?.state!=='REFRESH_UNKNOWN';
  function xHomeTime(value){
    const stamp=Number.isFinite(value)?new Date(value*1000):typeof value==='string'?new Date(value):null;
-   return stamp&&Number.isFinite(stamp.getTime())?new Intl.DateTimeFormat(undefined,
+   return stamp&&Number.isFinite(stamp.getTime())?new Intl.DateTimeFormat(document.documentElement.lang,
      {dateStyle:'medium',timeStyle:'short'}).format(stamp):'';
  }
  function xHomeOpenOriginal(row,original){
@@ -1631,106 +1638,285 @@ SCRIPT = r'''
    openXWorkspacePage('tools');
    xNativePublish.openOriginal(original);
  }
- function xHomeIdentity(row,profile=row){
-   const holder=$('xAccountHeaderAvatar');
-   holder.replaceChildren(avatar({...row,profile_image_url:profile.profile_image_url||row.profile_image_url}));
-   if(typeof profile.name==='string'&&profile.name)OAUI.raw($('pageTitle'),profile.name);
-   if(profile.username)OAUI.raw($('accountCaption'),'X · @'+profile.username);
-   const count=profile.followers_count;
-   const eligible=Number.isSafeInteger(count)&&count>=0;
-   OAUI.raw($('xHomeFollowerNumber'),eligible?new Intl.NumberFormat().format(count):'—');
-   OAUI.set($('xHomeFollowerStatus'),eligible?'':Number.isFinite(profile.read_at)?'X 未返回数量':'未读取');
+ function xHomeProfileStatus(text=''){
+   const status=$('xHomeProfileStatus');
+   status.hidden=!text;OAUI.set(status,text);
  }
+ function xHomeIdentity(row){
+   const profile=xHomeProfile||row,username=profile.username||row.username;
+   const holder=$('xHomeProfileAvatar'),label=profile.name||name(row);
+   const avatarURL=xHomeProfile?profile.profile_image_url:row.profile_image_url;
+   const avatarKey=JSON.stringify([row.connection_id,label,avatarURL]);
+   if(holder.dataset.profile!==avatarKey){
+     holder.dataset.profile=avatarKey;
+     holder.replaceChildren(avatar({...row,profile_image_url:avatarURL,presentation:{...row.presentation,display_name:label}}));
+   }
+   if(label)OAUI.raw($('xHomeProfileName'),label);
+   else OAUI.set($('xHomeProfileName'),'账号资料暂不可用');
+   OAUI.raw($('xHomeProfileHandle'),username?'@'+username:'');
+   const setField=(field,value,fallback='未知')=>{
+     const node=$(field);
+     if(value)OAUI.raw(node,value);else OAUI.set(node,fallback);
+   };
+   setField('xHomeProfileBio',typeof profile.description==='string'?profile.description.trim():'','暂无简介');
+   setField('xHomeProfileID',profile.id||row.account_id);
+   setField('xHomeProfileCreated',xHomeTime(profile.created_at));
+   setField('xHomeProfileObserved',xHomeTime(profile.read_at));
+   for(const [field,value] of [['xHomeFollowerNumber',profile.followers_count],
+       ['xHomeFollowingNumber',profile.following_count],['xHomePostNumber',profile.post_count]]){
+     const metric=$(field),known=Number.isSafeInteger(value)&&value>=0;
+     OAUI.raw(metric,known?new Intl.NumberFormat().format(value):'—');
+     metric.setAttribute('aria-label',known?metric.textContent:OAUI.format('未知'));
+   }
+ }
+ function acceptXHomeProfile(target,profile){
+   const row=xHomeAccount();
+   if(!row||xHomeKey(row)!==xHomeKey(target)||profile?.id!==row.account_id)return false;
+   xHomeProfileRead++;
+   xHomeProfile=profile;xHomeProfileStamp=profile.read_at??row.read_at??null;
+   xHomeIdentity(row);xHomeProfileStatus();
+   return true;
+ }
+ OAUI.onChange(()=>{const row=xHomeAccount();if(row)xHomeIdentity(row);});
+ function readXHomeProfile(row){
+   const key=xHomeKey(row),request=++xHomeProfileRead;
+   xHomeProfileStamp=row.read_at??null;
+   const stillCurrent=()=>request===xHomeProfileRead&&xHomeKey(xHomeAccount())===key;
+   const target={connection_id:row.connection_id,binding_revision:row.binding_revision};
+   void xPanelRead('COST_PROFILE_SNAPSHOT',target).then(result=>{
+     if(!stillCurrent())return;
+     if(result.connection_id!==target.connection_id||!acceptXHomeProfile(target,result.profile))
+       throw Error('X_PROFILE_SNAPSHOT_UNAVAILABLE');
+   }).catch(()=>{if(stillCurrent())xHomeProfileStatus('本机资料暂不可读。');});
+ }
+ const xHomePlot=$('xHomeReportPlot');
+ function drawXHomeReport(){
+   if(!xHomeReport||xHomePlot.hidden)return;
+   const {width,height}=xHomePlot.getBoundingClientRect();
+   if(!width||!height)return;
+   const scale=devicePixelRatio||1,style=getComputedStyle(xHomePlot);
+   xHomePlot.width=Math.round(width*scale);xHomePlot.height=Math.round(height*scale);
+   const ctx=xHomePlot.getContext('2d');
+   ctx.scale(scale,scale);
+   const values=xHomeReport.days.map(day=>day.posted),max=Math.max(1,...values);
+   const tone=style.color,base=height-7,span=height-14;
+   ctx.strokeStyle=style.getPropertyValue('--line').trim();ctx.globalAlpha=.56;
+   for(const y of [7,7+span/2,base]){
+     ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(width,y);ctx.stroke();
+   }
+   const points=values.map((count,index)=>[(index+.5)*width/7,base-count/max*span]);
+   ctx.globalAlpha=1;ctx.strokeStyle=tone;ctx.fillStyle=tone;ctx.lineWidth=2;ctx.lineJoin='round';
+   ctx.beginPath();
+   points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.stroke();
+   for(const [x,y] of points){ctx.beginPath();ctx.arc(x,y,3,0,Math.PI*2);ctx.fill();}
+ }
+ const xHomePlotResize=new ResizeObserver(drawXHomeReport);
+ xHomePlotResize.observe(xHomePlot);
+ OAUI.onChange(drawXHomeReport);
+ matchMedia('(prefers-color-scheme: dark)').addEventListener('change',drawXHomeReport);
+ function paintXHomeReport(result,status){
+   const view=$('xHomeReportDays'),message=$('xHomeReportStatus');
+   xHomeReport=result;
+   xHomePlot.hidden=view.hidden=!result;
+   OAUI.set(message,status||'');
+   if(!result){view.replaceChildren();return;}
+   view.replaceChildren(...result.days.map(({date,posted})=>{
+     const cell=document.createElement('li'),label=document.createElement('span'),value=document.createElement('strong');
+     label.textContent=date.slice(5).replace('-','/');value.textContent=String(posted);
+     cell.title=date+' · '+posted;cell.dataset.date=date;cell.dataset.posted=String(posted);
+     cell.append(label,value);return cell;
+   }));
+   drawXHomeReport();
+ }
+ function xHomeReportStatus(stamp){
+   const time=new Intl.DateTimeFormat(document.documentElement.lang,{timeZone:'Asia/Shanghai',timeStyle:'short'});
+   if(Number.isFinite(stamp))OAUI.set($('xHomeReportStatus'),'今天截至 {0}',time.format(stamp*1000));
+ }
+ function xHomeWorkTime(node,value){
+   const stamp=Number.isFinite(value)?new Date(value*1000):typeof value==='string'?new Date(value):null;
+   node.hidden=!stamp||!Number.isFinite(stamp.getTime());
+   if(node.hidden){node.removeAttribute('datetime');node.removeAttribute('aria-label');node.title='';OAUI.set(node,'');return;}
+   node.dateTime=stamp.toISOString();
+   const short=new Intl.DateTimeFormat(document.documentElement.lang,
+     {month:'numeric',day:'numeric',hour:'numeric',minute:'2-digit'}).format(stamp);
+   const full=xHomeTime(node.dateTime),label=node.dataset.timeLabel;
+   if(label)OAUI.set(node,label,short);
+   else OAUI.raw(node,short);
+   node.title=label?OAUI.format(label,[full]):full;
+   node.setAttribute('aria-label',node.title);
+ }
+ OAUI.onChange(()=>{
+   for(const time of document.querySelectorAll('#xHome .oa-x-home-work time[datetime]'))xHomeWorkTime(time,time.dateTime);
+ });
  function xHomePending(attempts,row){
    const list=$('xHomePendingRows');
+   const focused=document.activeElement;
+   const focusKey=list.contains(focused)?focused.title:null;
    list.replaceChildren();
-   const states={REJECTED:'X 已明确拒绝',RESULT_UNKNOWN:'结果未知，只查原任务',RUNNING:'正在制作',
-     UNKNOWN:'定时结果未知，只查原任务',FAILED:'定时未完成',
-     MEDIA_RESULT_UNKNOWN:'上传待核 · 帖子未提交',MEDIA_PROCESSING:'X 正在处理素材',
-     MEDIA_UPLOADING:'可继续原素材上传',MEDIA_EXPIRED:'原媒体已过期'};
+   const states={REJECTED:'X 已拒绝',RESULT_UNKNOWN:'待核',RUNNING:'制作中',
+     UNKNOWN:'定时待核',FAILED:'定时未完成',
+     MEDIA_RESULT_UNKNOWN:'上传待核，未发帖',MEDIA_PROCESSING:'素材处理中',
+     MEDIA_UPLOADING:'上传未完成',MEDIA_EXPIRED:'素材已过期'};
    for(const attempt of attempts){
      const title=states[attempt.state];
      if(!title||!/^[A-Za-z0-9_-]{1,128}$/.test(attempt.attempt_id||''))continue;
      const item=document.createElement('li'),button=document.createElement('button');
      button.type='button';button.className='quiet';
-     OAUI.set(button,title);
+     OAUI.set(button,'查原任务');
      button.title=attempt.attempt_id;
      button.disabled=row.state!=='BOUND_IDLE';
      button.onclick=event=>{if(event.isTrusted)xHomeOpenOriginal(row,{connection_id:row.connection_id,
        post_attempt_id:attempt.attempt_id,upload_attempt_id:attempt.upload_attempt_id,
        upload_attempt_ids:attempt.upload_attempt_ids});};
      item.append(button);
-     const detail=document.createElement('small');
-     OAUI.raw(detail,xHomeTime(attempt.recorded_at));
-     if(detail.textContent)item.append(detail);
+     const detail=document.createElement('small'),state=document.createElement('span'),time=document.createElement('time');
+     detail.id='xHomeTaskDetail-'+list.children.length;
+     OAUI.set(state,title);xHomeWorkTime(time,attempt.recorded_at);
+     button.setAttribute('aria-describedby',detail.id);
+     detail.append(state,time);item.append(detail);
      list.append(item);
    }
-   $('xHomePendingNotice').hidden=!list.children.length;
-   OAUI.set($('xHomePendingState'),list.children.length?'本机任务及发帖回执':'');
+   const replacement=focusKey&&[...list.querySelectorAll('button')].find(button=>button.title===focusKey);
+   if(focusKey)(replacement||$('xHomeTools')).focus({preventScroll:true});
  }
- function syncXHome(){
-   const row=xHomeAccount(),id=xHomeKey(row);
-   OAUI.set($('xHomeAuthorization'),row?xHomeAuthText[row.authorization?.state]??'OAuth 状态待核验':'');
-   for(const key of ['xHomeTools','xHomeSchedule','xHomeSettings','xHomeRebind'])$(key).disabled=!row;
-   $('xHomeDraft').disabled=!xHomeCanRead(row);
-   if(row)xHomeIdentity(row);
-   if(id===xHomeScope)return;
-   xHomeScope=id;
-   if(!row)OAUI.raw($('xHomeFollowerNumber'),'—');
-   $('xHomeScheduleNotice').hidden=true;$('xHomePendingNotice').hidden=true;
-   const run=++xHomeRun;
-   $('xHomePendingRows').replaceChildren();
-   OAUI.set($('xHomeScheduleState'),row?'正在读取本号定时记录…':'');
-   OAUI.set($('xHomePendingState'),row?'正在读取本机任务回执…':'');
-   if(!row)return;
-   const current=()=>run===xHomeRun&&xHomeKey(xHomeAccount())===id;
+ const xHomeWorkInterval=7000;
+ function stopXHomeWork(){
+   clearTimeout(xHomeWorkTimer);xHomeWorkTimer=0;xHomeWork=null;
+ }
+ function syncXHomeWork(immediate=false){
+   const row=xHomeAccount();
+   if(closed||document.hidden||!row){stopXHomeWork();return;}
+   const key=xHomeKey(row);
+   if(xHomeWork?.key!==key){
+     stopXHomeWork();
+     xHomeWork={key,receiptDate:null,receiptRevision:null,attempts:[],receiptsReady:false,pendingPartial:false,scheduled:null,
+                paintedPending:null,busy:false};
+     immediate=true;
+   }
+   const view=xHomeWork;
+   if(view.busy||(!immediate&&xHomeWorkTimer))return;
+   clearTimeout(xHomeWorkTimer);xHomeWorkTimer=0;
+   view.busy=true;
+   const current=()=>xHomeWork===view&&!closed&&!document.hidden&&xHomeKey(xHomeAccount())===key;
    const target={connection_id:row.connection_id,binding_revision:row.binding_revision};
-   let attempts=[],scheduled=null,hasAttempts=false;
    const updatePending=()=>{
-     if(!current()||!hasAttempts&&!scheduled)return;
+     const scheduled=view.scheduled,attempts=view.attempts;
      const found=scheduled&&['RUNNING','UNKNOWN','FAILED'].includes(scheduled.state)
-       &&!attempts.some(row=>row.attempt_id===scheduled.post_attempt_id)?[{
+       &&!attempts.some(item=>item.attempt_id===scheduled.post_attempt_id)?[{
        state:scheduled.state,attempt_id:scheduled.post_attempt_id,upload_attempt_id:scheduled.upload_attempt_id,
        recorded_at:scheduled.started_at}]:[];
-     xHomePending([...found,...attempts],row);
+     const entries=[...found,...attempts],painted=JSON.stringify([row.state,entries]);
+     if(view.paintedPending!==painted){view.paintedPending=painted;xHomePending(entries,row);}
+     OAUI.set($('xHomePendingState'),view.pendingPartial?'部分任务未读到':
+       entries.length?'':view.receiptsReady?'暂无任务':'读取中…');
    };
-   void xPanelRead('HOME_LOCAL_POSTS',{connection_id:row.connection_id,binding_revision:row.binding_revision,
-     pending_only:true}).then(result=>{
-     if(!current())return;
-     if(result.connection_id!==row.connection_id||result.binding_revision!==row.binding_revision||
-        !Array.isArray(result.attempts))throw Error('X_HOME_BINDING_CHANGED');
-     attempts=result.attempts;hasAttempts=true;updatePending();
-   }).catch(()=>{if(current())OAUI.set($('xHomePendingState'),'本机发帖回执暂不可读。');});
-   void tool('wce.ui.projects.action',{operation:'SCHEDULE_READ',arguments:{connection_id:row.connection_id}}).then(value=>{
-     if(!current())return;
-     const result=content(value);
-     if(result?.connection_id!==row.connection_id||!Array.isArray(result.tasks))throw Error('X_SCHEDULE_READ_UNAVAILABLE');
-     scheduled=result.last_run;updatePending();
-     const states={ACTIVE:'已观察到启用',PAUSED:'已观察到暂停',UNKNOWN:'宿主状态待核',FAILED:'最近核对失败',PENDING:'等待宿主确认'};
-     const observed=result.observed,summary=result.pending?'有原定时请求待查'
-       :states[observed?.status]||(result.config?'时段已保存，启用状态待核':'');
+   const updateSchedule=result=>{
+     if(result?.connection_id!==row.connection_id||!Array.isArray(result.tasks)){
+       $('xHomeScheduleNotice').hidden=false;
+       OAUI.set($('xHomeScheduleState'),'定时暂不可读');
+       xHomeWorkTime($('xHomeScheduleNext'),null);xHomeWorkTime($('xHomeScheduleObserved'),null);
+       return;
+     }
+     view.scheduled=result.last_run;
+     const states={ACTIVE:'已核为启用',PAUSED:'已核为暂停',UNKNOWN:'状态待核',FAILED:'核对失败',PENDING:'等待确认'};
+     const observed=result.observed,summary=result.pending?'原定时待核'
+       :states[observed?.status]||(result.config?'已保存，待核':'');
      $('xHomeScheduleNotice').hidden=!summary;
      const next=result.tasks.filter(task=>task.status==='ACTIVE'&&xHomeTime(task.next_run_at))
        .map(task=>Date.parse(task.next_run_at)).sort((a,b)=>a-b)[0];
-     OAUI.raw($('xHomeScheduleState'),[OAUI.format(summary),
-       Number.isFinite(next)?OAUI.format('已记录的下次运行 {0}',[xHomeTime(next/1000)]):'',
-       observed?.checked_at&&xHomeTime(observed.checked_at)?OAUI.format('Codex 宿主记录 · 最近核对 {0}',[xHomeTime(observed.checked_at)]):'']
-       .filter(Boolean).join(' · '));
-   }).catch(()=>{if(current())OAUI.set($('xHomeScheduleState'),'本号定时记录暂不可读。');});
+     OAUI.set($('xHomeScheduleState'),summary);
+     xHomeWorkTime($('xHomeScheduleNext'),next/1000);
+     xHomeWorkTime($('xHomeScheduleObserved'),observed?.checked_at);
+   };
+   const receipts=xPanelRead('HOME_LOCAL_POSTS',{...target,pending_only:true,include_daily_counts:true,
+     ...(view.receiptRevision?{after_receipt_revision:view.receiptRevision,after_receipt_date:view.receiptDate}:{})}).then(result=>{
+     if(!current())return;
+     if(result.connection_id!==row.connection_id||result.binding_revision!==row.binding_revision)
+       throw Error('X_HOME_BINDING_CHANGED');
+     updateSchedule(result.schedule);xCalendar.sync(result.schedule?.revision);
+     if(result.state==='UNCHANGED'){
+       updatePending();if(xHomeReport)xHomeReportStatus(result.observed_at);
+       return;
+     }
+     if(!Array.isArray(result.attempts))throw Error('X_HOME_RECEIPTS_UNAVAILABLE');
+     view.receiptsReady=true;view.pendingPartial=result.pending_state!=='OBSERVED';
+     if(!view.pendingPartial)view.attempts=result.attempts;
+     else view.attempts=[...new Map([...view.attempts,...result.attempts].map(item=>[item.attempt_id,item])).values()];
+     updatePending();
+     const history=result.history;
+     if(history?.state!=='OBSERVED'||!Array.isArray(history.days)||history.days.length!==7||
+        !history.days.every(day=>/^\d{4}-\d{2}-\d{2}$/.test(day?.date)&&Number.isSafeInteger(day.posted)&&day.posted>=0)){
+       view.receiptRevision=null;
+       paintXHomeReport(xHomeReport,xHomeReport?'读取不完整，显示上次记录。':'本机发帖记录暂不可读。');
+       return;
+     }
+     view.receiptRevision=view.pendingPartial?null:result.receipt_revision;
+     view.receiptDate=result.receipt_date;
+     paintXHomeReport(history,'');
+     xHomeReportStatus(history.observed_at);
+   }).catch(()=>{
+     if(!current())return;
+     view.receiptRevision=null;view.pendingPartial=true;updatePending();updateSchedule(null);
+     paintXHomeReport(xHomeReport,xHomeReport?'读取不完整，显示上次记录。':'本机发帖记录暂不可读。');
+   });
+   void receipts.finally(()=>{
+     if(!current())return;
+     view.busy=false;
+     xHomeWorkTimer=setTimeout(()=>{xHomeWorkTimer=0;syncXHomeWork();},xHomeWorkInterval);
+   });
  }
- let xTodayScope='',xTodayRequest=0,xTodayMidnight=0;
- const xTodayRows=$('xTodayTable').tBodies[0];
- const xTodayStates={RESULT_UNKNOWN:'发帖待核',MEDIA_RESULT_UNKNOWN:'上传待核',SCHEDULE_UNKNOWN:'定时原单待核',
-   SCHEDULE_PENDING:'排期待核',SCHEDULE_RUNNING:'制作中',SCHEDULE_FAILED:'定时未完成',
-   MEDIA_PROCESSING:'素材处理中',MEDIA_UPLOADING:'素材待续传',MEDIA_EXPIRED:'素材已过期',REJECTED:'发帖被拒'};
+ document.addEventListener('visibilitychange',()=>syncXHomeWork(!document.hidden));
+ function syncXHome(){
+   const row=xHomeAccount(),id=xHomeKey(row);
+   xCalendar.select(row);
+   OAUI.set($('xHomeAuthorization'),row?xHomeAuthText[row.authorization?.state]??'OAuth 状态待核验':'');
+   for(const key of ['xHomeTools','xHomeSchedule','xHomeSettings','xHomeRebind','xHomeProfileRefresh'])$(key).disabled=!row;
+   $('xHomeDraft').disabled=!xHomeCanRead(row);
+   if(id===xHomeScope){
+     if(row){
+       xHomeIdentity(row);
+       if(Number.isFinite(row.read_at)&&row.read_at>(xHomeProfileStamp??-Infinity))readXHomeProfile(row);
+     }
+     syncXHomeWork();
+     return;
+   }
+   xHomeScope=id;xHomeProfile=null;xHomeProfileStamp=null;xHomeProfileRead++;xHomeProfileStatus();
+   stopXHomeWork();
+   if(row)xHomeIdentity(row);
+   $('xHomeScheduleNotice').hidden=true;$('xHomePendingNotice').hidden=!row;
+   $('xHomePendingRows').replaceChildren();
+   OAUI.set($('xHomePendingState'),row?'读取中…':'');
+   paintXHomeReport(null,row?'正在读取本机发帖记录…':'');
+   if(row)readXHomeProfile(row);
+   syncXHomeWork();
+ }
+ let xTodayScope='',xTodayRequest=0,xTodayMidnight=0,xTodaySelection='',xTodayResult=null,xTodayNotice='';
+ const xTodayRows=$('xTodayTable').tBodies[0],xTodayPicker=$('xTodayChoose'),xTodayVerify=$('xTodayVerify');
+ const xTodayExpanded=new Set(),xTodayChecks=new Set();
+ const xTodayStates={SUCCEEDED:'发帖回执',RESULT_UNKNOWN:'发帖待核',MEDIA_RESULT_UNKNOWN:'上传待核',
+   SCHEDULE_UNKNOWN:'定时原单待核',SCHEDULE_PENDING:'排期待核',SCHEDULE_RUNNING:'制作中',
+   SCHEDULE_FAILED:'定时未完成',MEDIA_PROCESSING:'素材处理中',MEDIA_UPLOADING:'素材待续传',
+   MEDIA_EXPIRED:'素材已过期',REJECTED:'发帖被拒'};
+ const xTodayReadback={MATCHED:'已核对',PENDING:'待核对',MISMATCH:'未匹配',PARTIAL:'核对不完整',UNAVAILABLE:'暂不可核对'};
+ const xTodayReasons={NO_POST_ID:'原单无帖子 ID',ORIGINAL_APP:'原 App 当前不可用',AUTHORIZATION:'需原账号授权',
+   PERMISSION:'X 拒绝读取权限',CREDITS:'X 额度不足',RATE_LIMITED:'X 限流，请稍后核对',
+   NOT_FOUND:'X 未返回原帖',COST_DISABLED:'本号原帖核对未启用',READ_FAILED:'X 读取失败',
+   RESULT_UNKNOWN:'读取结果待核',INSUFFICIENT_EVIDENCE:'原单证据不足',ID_CONFLICT:'原帖 ID 与其他原单冲突'};
  const xTodayZone='Asia/Shanghai';
  const xTodayISO=new Intl.DateTimeFormat('sv-SE',{timeZone:xTodayZone,dateStyle:'short'});
+ const xTodayTime=new Intl.DateTimeFormat(document.documentElement.lang,{timeZone:xTodayZone,hourCycle:'h23',
+   hour:'2-digit',minute:'2-digit'});
+ const xTodayFullTime=new Intl.DateTimeFormat(document.documentElement.lang,{timeZone:xTodayZone,hourCycle:'h23',
+   month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});
+ const xTodayDatePattern=/^\d{4}-\d{2}-\d{2}$/;
+ const xTodayVisible=()=>ready&&!closed&&isXWorkspace()&&!$('xOverview').hidden;
  function stopXToday(){
    if(!xTodayScope)return;
    xTodayScope='';xTodayRequest++;clearTimeout(xTodayMidnight);
+   xTodaySelection='';xTodayResult=null;xTodayNotice='';xTodayExpanded.clear();
  }
  async function openXTodayOriginal(owner,item){
-   if(!isXWorkspace()||$('xOverview').hidden||
+   if(!xTodayVisible()||
       !rows.some(row=>row.platform_id===xPlatform&&xHomeKey(row)===xHomeKey(owner)))return;
    await openView(xPlatform,{user:true,connection:owner.connection_id,page:'home'});
    if(xHomeKey(xHomeAccount())!==xHomeKey(owner))return;
@@ -1738,91 +1924,205 @@ SCRIPT = r'''
    else xHomeOpenOriginal(owner,{connection_id:owner.connection_id,post_attempt_id:item.attempt_id,
      upload_attempt_id:item.upload_attempt_id,upload_attempt_ids:item.upload_attempt_ids});
  }
- function xTodayPending(cell,owner,value){
-   const items=value.pending.filter(item=>xTodayStates[item.state]);
-   const label=item=>OAUI.format(xTodayStates[item.state]);
-   const add=(parent,item)=>{
-     if(item.state!=='SCHEDULE_PENDING'&&!/^[A-Za-z0-9_-]{1,128}$/.test(item.attempt_id||'')){
-       const note=document.createElement('span');note.textContent=label(item);parent.append(note);return;
-     }
-     const button=document.createElement('button');
-     button.type='button';button.className='quiet';button.textContent=label(item);
-     if(item.attempt_id)button.title=item.attempt_id;
-     button.onclick=event=>{if(event.isTrusted)void openXTodayOriginal(owner,item);};
-     parent.append(button);
-   };
-   if(items.length===1)add(cell,items[0]);
-   else if(items.length){
-     const details=document.createElement('details'),summary=document.createElement('summary');
-     summary.textContent=label(items[0])+' · '+items.length;
-     details.append(summary);
-     for(const item of items)add(details,item);
-     cell.append(details);
-   }else OAUI.set(cell,value.pending_state==='PARTIAL'?'暂无法确认':'无待处理');
-   if(items.length&&value.pending_state==='PARTIAL'){
-     const hint=document.createElement('small');OAUI.set(hint,'部分记录暂不可读');cell.append(hint);
+ function xTodayStamp(parent,value,day){
+   if(!Number.isFinite(value))return;
+   const when=new Date(value*1000);
+   if(!Number.isFinite(when.getTime()))return;
+   const node=document.createElement('time');
+   node.dateTime=when.toISOString();
+   node.title=node.textContent=xTodayFullTime.format(when);
+   if(xTodayISO.format(when)===day)node.textContent=xTodayTime.format(when);
+   parent.append(node);
+ }
+ function xTodayRecord(list,owner,item,day){
+   const row=document.createElement('li'),summary=document.createElement('div'),title=document.createElement('p');
+   OAUI.raw(title,item.text||OAUI.format(item.kind==='article-publish'?'长文发布回执':xTodayStates[item.state]||'原单'));
+   summary.append(title);
+   const source=document.createElement('small');
+   xTodayStamp(source,item.published_at??item.recorded_at,day);
+   if(item.post_id)source.append((source.childNodes.length?' · ':'')+OAUI.format('帖子 ID {0}',[item.post_id]));
+   if(source.childNodes.length)summary.append(source);
+   const status=document.createElement('div'),badge=document.createElement('span');
+   badge.className='x-today-state';badge.dataset.state=item.readback_state||'';
+   OAUI.set(badge,xTodayReadback[item.readback_state]||xTodayStates[item.state]||'待核对');
+   status.append(badge);
+   if(item.readback_reason||Number.isFinite(item.checked_at)){
+     const meta=document.createElement('small');
+     if(item.readback_reason)OAUI.set(meta,xTodayReasons[item.readback_reason]||'暂不可核对');
+     if(meta.textContent&&Number.isFinite(item.checked_at))meta.append(' · ');
+     xTodayStamp(meta,item.checked_at,day);status.append(meta);
    }
+   const key=/^[A-Za-z0-9_-]{1,128}$/.test(item.attempt_id||'');
+   let action=null;
+   if((key&&(!item.kind||item.kind==='post'))||item.state==='SCHEDULE_PENDING'){
+     action=document.createElement('button');action.type='button';action.className='quiet';
+     OAUI.set(action,'查原单');
+     action.onclick=event=>{if(event.isTrusted)void openXTodayOriginal(owner,item);};
+   }else if(key){
+     action=document.createElement('details');
+     const toggle=document.createElement('summary'),reference=document.createElement('small');
+     OAUI.set(toggle,'原单');OAUI.set(reference,'原单编号 {0}',item.attempt_id);
+     action.append(toggle,reference);
+   }
+   row.append(summary,status);if(action)row.append(action);list.append(row);
+ }
+ function xTodayCandidates(result){
+   return result?.accounts.flatMap(owner=>[...owner.posts,...owner.pending].filter(item=>item.can_verify)
+     .map(item=>({connection_id:owner.connection_id,binding_revision:owner.binding_revision,
+       kind:item.kind,attempt_id:item.attempt_id})))||[];
+ }
+ function xTodayControls(){
+   const day=xTodayPicker.value,today=xTodayPicker.max,busy=xTodayChecks.has(day);
+   $('xTodayPrev').disabled=!day;
+   $('xTodayNext').disabled=!day||day>=today;
+   $('xTodayReset').disabled=!day||day===today;
+   xTodayVerify.disabled=!xTodayCandidates(xTodayResult).length||busy;
+   xTodayVerify.setAttribute('aria-busy',String(busy));
+   OAUI.set(xTodayVerify,busy?'正在核对…':'核对当日');
+   OAUI.set($('xTodayTitle'),day===today||!day?'今日运营':'运营记录');
  }
  function paintXToday(result,accounts){
    const accountByKey=new Map(result.accounts.map(row=>[xHomeKey(row),row]));
-   const timeFormat=new Intl.DateTimeFormat(document.documentElement.lang,{timeZone:xTodayZone,hourCycle:'h23',
-     hour:'2-digit',minute:'2-digit'});
-   const laterFormat=new Intl.DateTimeFormat(document.documentElement.lang,{timeZone:xTodayZone,hourCycle:'h23',
-     month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});
    xTodayRows.replaceChildren();
    for(const owner of accounts){
-     const value=accountByKey.get(xHomeKey(owner)),tr=document.createElement('tr');
+     const key=xHomeKey(owner),value=accountByKey.get(key),tr=document.createElement('tr');
      tr.dataset.connection=owner.connection_id;
-     const account=document.createElement('th');account.scope='row';OAUI.raw(account,name(owner));
-     const handle=document.createElement('small');OAUI.raw(handle,owner.username?'@'+owner.username:'');
-     if(owner.username&&name(owner)!==owner.username)account.append(handle);
-     const posted=document.createElement('td'),next=document.createElement('td'),pending=document.createElement('td');
+     const account=document.createElement('th');account.scope='row';
+     const posted=document.createElement('td'),verified=document.createElement('td'),pending=document.createElement('td');
+     const detail=document.createElement('tr');detail.className='x-today-detail';
+     detail.id='xTodayDetail-'+owner.connection_id;
+     const detailCell=document.createElement('td');detailCell.colSpan=4;detail.append(detailCell);
+     const toggle=document.createElement('button');toggle.type='button';toggle.className='x-today-account';
+     toggle.setAttribute('aria-controls',detail.id);
+     const label=document.createElement('span'),handle=document.createElement('small');
+     OAUI.raw(label,(value?'›  ':'')+name(owner));toggle.append(label);
+     if(owner.username&&name(owner)!==owner.username){OAUI.raw(handle,'@'+owner.username);toggle.append(handle);}
      if(!value){
-       for(const cell of [posted,next,pending])OAUI.set(cell,'暂不可读');
+       for(const cell of [posted,verified,pending])OAUI.set(cell,'暂不可读');
+       toggle.disabled=true;
      }else{
-       const known=Number.isSafeInteger(value.posted)&&value.posted>=0;
-       OAUI.set(posted,!known?'暂不可读':value.receipt_state==='PARTIAL'?
-         (value.posted?'至少 {0} 篇':'记录不全'):'{0} 篇',value.posted);
+       const records=[...value.posts,...value.pending];
+       const count=document.createElement('span');count.className='x-today-count';
+       OAUI.set(count,!Number.isSafeInteger(value.posted)?'暂不可读':value.receipt_state==='PARTIAL'?
+         (value.posted?'至少 {0} 篇':'记录不全'):'{0} 篇',value.posted);posted.append(count);
+       const groups=[...new Set(records.map(item=>item.readback_state).filter(state=>xTodayReadback[state]))];
+       if(!groups.length)OAUI.raw(verified,'—');
+       for(const state of groups.sort((a,b)=>Object.keys(xTodayReadback).indexOf(a)-Object.keys(xTodayReadback).indexOf(b))){
+         const line=document.createElement('small');line.className='x-today-state';line.dataset.state=state;
+         OAUI.raw(line,OAUI.format(xTodayReadback[state])+' · '+records.filter(item=>item.readback_state===state).length);
+         verified.append(line);
+       }
+       const pendingCount=value.pending.length;
+       OAUI.set(pending,pendingCount?'{0} 项待处理':value.pending_state==='PARTIAL'?'记录不全':
+         value.schedule_state==='HISTORICAL_UNAVAILABLE'?'—':'无待处理',pendingCount);
        if(value.schedule_state==='OBSERVED'&&Number.isFinite(value.next_run_at)){
-         const when=new Date(value.next_run_at*1000);
-         OAUI.raw(next,(xTodayISO.format(when)===result.date?timeFormat:laterFormat).format(when));
-       }else OAUI.set(next,({NONE:'无排期',UNCONFIRMED:'待核对',UNAVAILABLE:'暂不可读'})[value.schedule_state]||'待核对');
-       xTodayPending(pending,owner,value);
+         const next=document.createElement('small');OAUI.set(next,'下次 ');
+         xTodayStamp(next,value.next_run_at,result.date);pending.append(next);
+       }
+       if(value.schedule_state==='HISTORICAL_UNAVAILABLE')pending.title=OAUI.format('无历史排期记录');
+       const syncExpanded=()=>{
+         const expanded=xTodayExpanded.has(key);
+         detail.hidden=!expanded;toggle.setAttribute('aria-expanded',String(expanded));
+         toggle.dataset.expanded=String(expanded);
+         OAUI.raw(label,(expanded?'⌄  ':'›  ')+name(owner));
+       };
+       syncExpanded();
+       toggle.onclick=event=>{
+         if(!event.isTrusted)return;
+         if(!xTodayExpanded.delete(key))xTodayExpanded.add(key);
+         syncExpanded();
+       };
+       const list=document.createElement('ul');list.className='x-today-records';
+       for(const item of records)xTodayRecord(list,owner,item,result.date);
+       if(list.children.length)detailCell.append(list);
+       else OAUI.set(detailCell,value.receipt_state==='PARTIAL'?'部分记录暂不可读':'当日无本机原单');
      }
-     tr.append(account,posted,next,pending);xTodayRows.append(tr);
+     account.append(toggle);tr.append(account,posted,verified,pending);xTodayRows.append(tr);
+     if(value)xTodayRows.append(detail);
    }
    $('xTodayTable').hidden=!accounts.length;
-   OAUI.set($('xTodayStatus'),accounts.length?'':'尚未绑定运营账号');
-   OAUI.raw($('xTodayDate'),result.date+' · '+OAUI.format('北京时间'));
+   OAUI.set($('xTodayStatus'),accounts.length?xTodayNotice:'尚未绑定运营账号');
+   xTodayNotice='';
  }
  function syncXToday(){
-   if(!ready||closed||!isXWorkspace()||$('xOverview').hidden){stopXToday();return;}
-   const now=Date.now(),date=xTodayISO.format(now);
-   const scope=JSON.stringify([catalogueChanges,navigationEpoch,date]);
+   if(!xTodayVisible()){stopXToday();return;}
+   const now=Date.now(),clockDate=xTodayISO.format(now);
+   const scope=JSON.stringify([catalogueChanges,navigationEpoch,xTodaySelection,clockDate]);
    if(scope===xTodayScope)return;
    xTodayScope=scope;
-   const request=++xTodayRequest,current=()=>request===xTodayRequest&&!closed&&isXWorkspace()&&!$('xOverview').hidden;
+   const request=++xTodayRequest,current=()=>request===xTodayRequest&&xTodayVisible();
    clearTimeout(xTodayMidnight);
-   xTodayMidnight=setTimeout(syncXToday,Date.parse(date+'T00:00:00+08:00')+86401000-now);
-   $('xTodayTable').hidden=true;xTodayRows.replaceChildren();
-   OAUI.raw($('xTodayDate'),date+' · '+OAUI.format('北京时间'));
-   OAUI.set($('xTodayStatus'),'正在读取本机记录…');
-   if(!accountRead)return;
+   xTodayMidnight=setTimeout(syncXToday,Date.parse(clockDate+'T00:00:00+08:00')+86401000-now);
+   xTodayResult=null;xTodayControls();
+   if(!accountRead){OAUI.set($('xTodayStatus'),'正在读取本机记录…');return;}
    if(lastPlatformReads?.[xPlatform]?.state==='FAILED'){
      OAUI.set($('xTodayStatus'),'运营账号暂不可读');return;
    }
    const accounts=rows.filter(row=>row.platform_id===xPlatform&&/^[a-f0-9]{64}$/.test(row.binding_revision||'')
      &&['BOUND_IDLE','ACTION_REQUIRED'].includes(row.state));
-   if(!accounts.length){
-     OAUI.set($('xTodayStatus'),'尚未绑定运营账号');return;
-   }
-   void xPanelRead('TODAY_LOCAL',{}).then(result=>{
+   void xPanelRead('TODAY_LOCAL',{date:xTodaySelection||'TODAY'}).then(result=>{
      if(!current())return;
-     if(result.state!=='OBSERVED'||result.timezone!==xTodayZone||!/^\d{4}-\d{2}-\d{2}$/.test(result.date||'')||
-        !Array.isArray(result.accounts))throw Error('X_TODAY_READ_UNAVAILABLE');
-     paintXToday(result,accounts);
-   }).catch(()=>{if(current())OAUI.set($('xTodayStatus'),'本机运营记录暂不可读');});
+     if(result.state!=='OBSERVED'||result.timezone!==xTodayZone||!xTodayDatePattern.test(result.date||'')||
+        !xTodayDatePattern.test(result.today||'')||!Array.isArray(result.accounts))throw Error('X_TODAY_READ_UNAVAILABLE');
+     xTodayResult=result;xTodayPicker.max=result.today;xTodayPicker.value=result.date;
+     OAUI.raw($('xTodayDate'),result.date+' · '+OAUI.format('北京时间'));
+     paintXToday(result,accounts);xTodayControls();
+   }).catch(()=>{if(current()){
+     $('xTodayTable').hidden=true;
+     OAUI.set($('xTodayStatus'),'本机运营记录暂不可读');
+   }});
  }
+ function selectXToday(day){
+   if(!xTodayVisible())return;
+   const today=xTodayPicker.max||xTodayISO.format(Date.now());
+   if(!xTodayDatePattern.test(day)||day>today){
+     xTodayPicker.value=xTodaySelection||today;
+     OAUI.set($('xTodayStatus'),day>today?'无法查看未来日期':'请选择有效日期');
+     return;
+   }
+   const selected=day===today?'':day;
+   if(selected===xTodaySelection)return;
+   xTodaySelection=selected;xTodayPicker.value=day;xTodayNotice='';
+   $('xTodayTable').hidden=true;
+   OAUI.raw($('xTodayDate'),day+' · '+OAUI.format('北京时间'));
+   OAUI.set($('xTodayStatus'),'正在读取本机记录…');syncXToday();
+ }
+ for(const [id,step] of [['xTodayPrev',-1],['xTodayNext',1]])$(id).onclick=event=>{
+   if(!event.isTrusted||!xTodayPicker.value)return;
+   const day=new Date(xTodayPicker.value+'T00:00:00Z');day.setUTCDate(day.getUTCDate()+step);
+   selectXToday(day.toISOString().slice(0,10));
+ };
+ $('xTodayReset').onclick=event=>{if(event.isTrusted&&xTodayPicker.max)selectXToday(xTodayPicker.max);};
+ xTodayPicker.onchange=()=>selectXToday(xTodayPicker.value);
+ xTodayVerify.onclick=async event=>{
+   if(!event.isTrusted||!xTodayVisible()||!xTodayResult)return;
+   const date=xTodayResult.date,entries=xTodayCandidates(xTodayResult);
+   if(!entries.length||xTodayChecks.has(date))return;
+   const request=xTodayRequest,current=()=>request===xTodayRequest&&xTodayVisible();
+   const request_id=Array.from(crypto.getRandomValues(new Uint8Array(16)), value=>value.toString(16).padStart(2,'0')).join('');
+   xTodayChecks.add(date);xTodayControls();
+   OAUI.set($('xTodayStatus'),'正在核对 {0} 条原单…',entries.length);
+   let completed=0;
+   try{
+     for(const entry of entries){
+       if(!current())break;
+       try{
+         await xPanelRead('OPERATIONS_VERIFY',{...entry,date,request_id,confirm:true});
+         completed++;
+       }catch(error){
+         // Stop on a host failure. The server may have accepted the in-flight read.
+         break;
+       }
+     }
+   }finally{
+     xTodayChecks.delete(date);
+     if(current()){
+       xTodayNotice=completed===entries.length?'核对结束，逐条结果见原单':'核对未全部完成，请查看原单状态';
+       xTodayScope='';syncXToday();
+     }
+     else if(xTodayVisible()&&xTodayResult?.date===date){xTodayScope='';syncXToday();}
+   }
+ };
  var xSpendingWrite=null;
  function syncXSpending(){
    const row=activePlatform==='x'&&xPage==='settings'&&!xBindingOpen?current():null;
@@ -3189,7 +3489,7 @@ SCRIPT = r'''
    document.body.classList.toggle('oa-platform-view',view==='platform');
    document.body.classList.toggle('oa-x-workspace',isXWorkspace());
    const billing=isXWorkspace()&&xPage==='billing';
-   if(billing){$('xHome').hidden=$('xOverview').hidden=true;xOverviewCredits.sync();syncXToday();
+   if(billing){$('xHome').hidden=$('xOverview').hidden=true;syncXHome();xOverviewCredits.sync();syncXToday();
      $('nativeWorkspace').closest('.oa-content').scrollTop=0;}
    xPayer.showBilling(billing);
    if(!isXWorkspace()){
@@ -3604,7 +3904,7 @@ SCRIPT = r'''
    button.onclick=()=>enterStudio(button.dataset.studioPage,{user:true,focus:true});
  $('refresh').addEventListener('click',async()=>{
    if(isXWorkspace()&&!platformConnection)return refresh();
-   if(!isWechat())return refresh();
+   if(!isWechat()){syncXHomeWork(true);return refresh();}
    const fresh=await refreshWechatWorkspace();
    if(fresh&&isWechat()&&!wechatConnection&&openAhoyBoard.readState(wechatPlatform)!=='FAILED')
      wechatOverview.target(rows.filter(item=>item.platform_id===wechatPlatform),true);
@@ -3719,6 +4019,7 @@ def resource():
     from .x_operations_ui import SCRIPT as x_operations_script
     from .x_collections_ui import SCRIPT as x_collections_script
     from .x_management_ui import HOME_HTML as x_home_html, HTML as x_html, SCRIPT as x_script
+    from .x_work_calendar_ui import SCRIPT as x_calendar_script
     from .x_billing_ui import ACCOUNT as x_payer_account, DIALOG as x_payer_dialog, OVERVIEW as x_payer_overview, PAGE as x_payer_page
     from .x_billing_ui import SCRIPT as x_payer_script, STYLE as x_payer_style
     overview='<section id="xOverview" aria-label="X 平台总览" hidden>'
@@ -3738,7 +4039,7 @@ def resource():
         + mark_chrome(native_page_body(LOGO, settings_html(templates=True) + x_html + xhs_html + project_html, x_home_html=x_home_html, capability_html=capability_html))
         + '<style>' + wechat_desk_style + wechat_content_style + wechat_operator_style + wechat_home_style + wechat_recovery_style + pressure_style + result_style + x_payer_style + '</style>' + x_payer_dialog
         + '<style id="jiusera-select-style">' + capability_style + select_style + oa_action_style + '</style>'
-        + '<script>' + pressure_script + WORKSPACE_THEME + locale_script() + platform_branding_script() + oa_action_script + wechat_recovery_script + settings_script(compact=True) + credential_seal_script + wechat_articles_script + wechat_home_script + wechat_overview_script + wechat_operator_script + wechat_desk_script + video_script + frame_script + provider_script + vidmuse_script + audio_script + stats_script + monitor_script + canvas_script + review_script + director_script + character_turntable_script + characters_script + assets_script + ark_assets_script + sources_script + x_operations_script + x_collections_script + x_script + x_payer_script + xhs_script + schedule_script + operating_script + project_script + interaction_script + guide_script + trend_resource('js') + workbench_script + platform_art_script() + douyin_script + openahoy_board_script + writing_rules_script + card_motion_script + studio_resource('js') + model_layout_script + capability_script + profile_script + result_script + SCRIPT + '</script></body></html>')
+        + '<script>' + pressure_script + WORKSPACE_THEME + locale_script() + platform_branding_script() + oa_action_script + wechat_recovery_script + settings_script(compact=True) + credential_seal_script + wechat_articles_script + wechat_home_script + wechat_overview_script + wechat_operator_script + wechat_desk_script + video_script + frame_script + provider_script + vidmuse_script + audio_script + stats_script + monitor_script + canvas_script + review_script + director_script + character_turntable_script + characters_script + assets_script + ark_assets_script + sources_script + x_operations_script + x_collections_script + x_script + x_calendar_script + x_payer_script + xhs_script + schedule_script + operating_script + project_script + interaction_script + guide_script + trend_resource('js') + workbench_script + platform_art_script() + douyin_script + openahoy_board_script + writing_rules_script + card_motion_script + studio_resource('js') + model_layout_script + capability_script + profile_script + result_script + SCRIPT + '</script></body></html>')
     return {'contents': [{'uri': RESOURCE, 'mimeType': MIME, 'text': html,
         '_meta': {'ui': {'csp': {'connectDomains': [], 'resourceDomains': ['https://pbs.twimg.com', 'https://wx.qlogo.cn', 'https://thirdwx.qlogo.cn', 'https://mmbiz.qpic.cn', 'https://mmbiz.qlogo.cn', 'https://cdn1.suno.ai',
                                                                  'https://cdn2.suno.ai', 'https://suno-data-uploads.s3.amazonaws.com', 'https://acemusic.ai'], 'frameDomains': []}},

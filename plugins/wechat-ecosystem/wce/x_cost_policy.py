@@ -450,6 +450,14 @@ def _payer_balance_refresh(platform,payer,mode,request_id,target):
         return {'state':state['last_result'],'next_due_at':_refresh_view(platform,payer,sample)['next_due_at'],**diagnostic}
 
 
+def _payer_label(routes, payer):
+    for route_id, app in routes.items():
+        suffix = ' · ' + route_id[:16]
+        if app['payer'] == payer and app['purpose'] == 'jiusera-app:' + route_id and payer.endswith(suffix):
+            return app.get('name') or payer.removesuffix(suffix)
+    return payer
+
+
 def payer_balance_snapshot(platform, period=None):
     """Project only the selected payer's local balance and original ledger."""
     from . import x_payer_removal
@@ -471,13 +479,13 @@ def payer_balance_snapshot(platform, period=None):
             if not removal or removal['state']=='REMOVED':
                 manual_target={'payer_route':key,'removal_revision':removal['request_id'] if removal else x_payer_removal.NO_REMOVAL}
                 connection=platform.app_access.balance_connection(routes[key],manual_target['removal_revision'],newest)
-        return {'currency':'USD','state':'CURRENT','payer':payer,'balance':newest,
-                'official_today':None,'official_total':None,'refresh':refresh,'history':history,'manual_target':manual_target,
+        return {'currency':'USD','state':'CURRENT','payer':payer,'payer_label':_payer_label(routes,payer),
+                'balance':newest,'official_today':None,'official_total':None,'refresh':refresh,'history':history,'manual_target':manual_target,
                 'balance_connection':connection}
     ledger=billing_directory(platform,period,payer=payer,include_app_balances=False)
     confirmed=[row['estimate_usd'] for group in ledger['groups'] for row in group['accounts'] if row['posts']]
-    return {'currency':'USD','state':'CURRENT','payer':payer,'balance':newest,
-            'period_utc':ledger['period_utc'],'official_today':None,'official_total':ledger['official_total'],
+    return {'currency':'USD','state':'CURRENT','payer':payer,'payer_label':_payer_label(routes,payer),
+            'balance':newest,'period_utc':ledger['period_utc'],'official_today':None,'official_total':ledger['official_total'],
             'refresh':refresh,'history':history,
             'estimate_usd':round(sum(confirmed),3) if confirmed else None}
 
@@ -565,9 +573,11 @@ def billing_directory(platform,period,*,payer=None,include_app_balances=True):
                 if type(text) is not str:continue
                 row['posts']+=1
                 row['estimate_usd']=round(row['estimate_usd']+PUBLISHED_PRICES[post_choice(text)],3)
+    registered_payers=list(dict.fromkeys(row['payer'] for row in registered.values()))
     return {'period_utc':f'{year:04d}-{month:02d}','observed_at':platform.clock(),
             'official_balance':None,'official_total':None,'current_payer':current,
             'explicit_current_route':explicit_route,
             'pending_removals':pending,
-            'registered_payers':list(dict.fromkeys(row['payer'] for row in registered.values())),
+            'registered_payers':registered_payers,
+            'payer_labels':{name:_payer_label(registered,name) for name in registered_payers},
             'groups':list(groups.values())}

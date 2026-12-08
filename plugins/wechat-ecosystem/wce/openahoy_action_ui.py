@@ -83,11 +83,6 @@ body:is([data-workbench=openahoy],[data-workbench=platform],[data-workbench=douy
 @media(max-width:460px){
  body[data-workbench=platform] #xPayerPage{padding-inline-end:8px}
 }
-body[data-workbench=platform] .oa-x-home-nav{--oa-peer-min:126px;inline-size:min(100%,396px)}
-body[data-workbench=platform] .oa-x-home-top{grid-template-columns:minmax(0,1fr) min(56%,396px)}
-@media(max-width:610px){
- body[data-workbench=platform] .oa-x-home-top{grid-template-columns:minmax(0,1fr)}
-}
 body[data-workbench=platform] #wxHomeOperations{
  display:grid;grid-template-columns:repeat(6,minmax(0,1fr));inline-size:min(648px,calc(100vw - 20px));
 }

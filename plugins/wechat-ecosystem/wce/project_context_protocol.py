@@ -5,7 +5,7 @@ from .contracts import WCEError
 from .tools import schema
 from .project_context import ProjectStore, FIELDS, PLATFORMS, require, text
 from .x_operating_config import OperatingConfig
-from . import x_operating_config, x_production, x_reports
+from . import x_operating_config, x_production, x_reports, x_work_calendar
 
 SYNC, READ, UI = 'own.projects.sync', 'own.projects.read', 'wce.ui.projects.action'
 INITIALIZE = 'own.projects.initialize'
@@ -176,7 +176,7 @@ class ProjectContextRouter:
         self.inner._inline_probe_meta = value
 
     def list_tools(self):
-        return self.inner.list_tools() + descriptors() + [x_production_descriptor(), x_operating_config.descriptor(), x_report_descriptor()]
+        return self.inner.list_tools() + descriptors() + [x_production_descriptor(), x_operating_config.descriptor(), x_report_descriptor(), x_work_calendar.descriptor()]
 
     def _scope(self, args):
         platform, cid = args['platform_id'], args['connection_id']
@@ -191,6 +191,9 @@ class ProjectContextRouter:
                 raise WCEError('PROJECT_ACCOUNT_MISMATCH')
 
     def call(self, name, args):
+        if name == x_work_calendar.TOOL:
+            validate(args, x_work_calendar.SPEC)
+            return x_work_calendar.call(self.inner.x, self.projects, self.schedules, args)
         if name==x_operating_config.TOOL:
             return x_operating_config.call(self.inner.x,self.projects,args)
         if name==x_reports.TOOL:

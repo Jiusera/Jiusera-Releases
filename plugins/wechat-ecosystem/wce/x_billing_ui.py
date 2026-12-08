@@ -298,13 +298,11 @@ OVERVIEW = '''
 <span id="xDesktopAddStatus" class="x-desktop-assistive" role="status"></span>'''
 
 ACCOUNT = '''
-<button id="xPayerProfile" type="button">'''+icon('person')+'''本号资料</button>
-<button id="xPayerReport" type="button">'''+icon('analytics')+'''七天运营报表</button>
 <button id="xPayerActivity" type="button">'''+icon('bell')+'''账号通知</button>
 <button id="xPayerFollowers" type="button">'''+icon('list')+'''粉丝名单</button>'''
 
 SCRIPT = r'''
-function OAXPayer(call,current,openLink,refresh,balanceChanged,{openBilling,backToOverview,authorizationVisible}){
+function OAXPayer(call,current,openLink,refresh,balanceChanged,{openBilling,backToOverview,authorizationVisible,profileUpdated}){
  const $=id=>document.getElementById(id),dialog=$('xPayerDialog'),page=$('xPayerPage'),
        pageBody=$('xPayerPageContent'),pageStatus=$('xPayerPageStatus'),pageTitle=$('xPayerPageTitle'),retry=$('xPayerPageRetry');
  const modal={body:$('xPayerContent'),footer:$('xPayerFooter'),state:$('xPayerStatus'),title:$('xPayerTitle')};
@@ -373,6 +371,7 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,{openBilling,back
  const remember=(key,value)=>{try{localStorage.setItem(key,JSON.stringify(value));}catch{}};
  const errors={X_COST_OPTION_DISABLED:'本号对应费用开关已关闭。',X_PHONE_RELAY_NOT_READY:'官网扫码回调尚未就绪。',X_PHONE_ROUTE_UNAVAILABLE:'App 尚未分配。',
    X_PAYER_SELECTION_REQUIRED:'请先在开发者账单选择当前开发者账户。',
+   X_PROFILE_RESULT_UNKNOWN:'本次资料读取结果未确认，仍显示上次资料。',
    X_PAYER_SELECTION_CHANGED:'当前开发者账户已变化，请重开账单再选择。',
    X_PAYER_AUTHORIZATION_REQUIRED:'本号还未授权当前开发者账户的 App。请在该运营账号处重新绑定。',
    X_PAYER_BALANCE_APP_REQUIRED:'请先在开发者账单选择已开启余额读取的 App。',
@@ -630,28 +629,28 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,{openBilling,back
    if(document.hidden)clearTimeout(authTimer);
    else if(authorization)void authRequest('status');
  });
- async function profile(target){
-  if(!target)return;
-  const token=show('本号资料','profile',[],[back()]);
-  function paint(record){
-   if(token!==revision||!same(target,selected()))return;
-   const p=record.profile||{},readAt=stamp(p.read_at);
-   const rows=[['名称',p.name],['账号',p.username?'@'+p.username:null],['X 用户 ID',p.id],['简介',p.description],
-              ['创建时间',p.created_at],['粉丝数',p.followers_count],['关注数',p.following_count],['帖子数',p.post_count]];
-   const cells=rows.map(([name,value])=>make('p',name+' · '+(value??'未知')));
-   if(/^https:\/\/pbs\.twimg\.com\/profile_images\/[A-Za-z0-9_./-]+$/.test(p.profile_image_url||'')){
-    const img=make('img');img.src=p.profile_image_url;img.alt='本号头像';img.width=44;img.height=44;cells.unshift(img);
-   }
-   body.replaceChildren(...cells,make('small','来源 X 本号资料 · 上次核到 '+readAt));
-  }
-  try{paint(await safe('COST_PROFILE_SNAPSHOT',target));}catch(error){failure(token,error);}
-  if(token!==revision)return;
-  footer.replaceChildren(back(),button('粉丝名单',()=>followers(target)),button('手动核对资料',()=>{
-   if(!same(target,selected()))return;
-   promptPaid('核对本号资料','一次读取账号资料和粉丝总数。X 可能对 /users/me 计费，费用归原 App。',async()=>{
-    await safe('COST_PROFILE_READ',{...target,request_id:id(),confirm:true});await refresh();return profile(target);
-   },()=>profile(target));
-  }));
+ function verifyHomeProfile(){
+   const target=selected();
+   if(!target||$('xHome').hidden)return;
+   const opener=$('xHomeProfileRefresh');
+   const backToProfile=()=>{
+    close();
+    if(same(target,selected())&&!$('xHome').hidden)opener.focus({preventScroll:true});
+   };
+   const key=promptPaid('核对本号资料','一次读取账号资料和粉丝总数。X 可能对 /users/me 计费，费用归原 App。',async()=>{
+    if(key!==revision||!same(target,selected())||$('xHome').hidden)return;
+    const result=await safe('COST_PROFILE_READ',{...target,request_id:id(),confirm:true});
+    const showing=key===revision&&same(target,selected())&&!$('xHome').hidden;
+    if(result.state!=='OBSERVED'||!same(target,result)){
+     if(showing)throw Error('X_PROFILE_RESULT_UNKNOWN');
+     return;
+    }
+    if(showing){
+     if(!profileUpdated(target,result.profile))throw Error('X_PROFILE_RESULT_UNKNOWN');
+     backToProfile();
+    }
+    await refresh();
+   },backToProfile);
  }
  function promptPaid(title,text,act,after,confirmation='确认本次读取'){
   const key=show(title,'confirm',[make('p',text)],[button('返回',after),
@@ -659,6 +658,7 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,{openBilling,back
     e.currentTarget.disabled=true;
     try{await act();}catch(error){failure(key,error);}
    },'primary')]);
+   return key;
  }
  function authorizeFollowers(target){
   promptPaid('补授粉丝名单读取权限','在 X 官方为本号和原 App 新增 follows.read。返回时只做一次可能计费的同号身份核验，本次不读取名单。',async()=>{
@@ -690,7 +690,7 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,{openBilling,back
 
  async function followers(target,previous_request){
   if(!target||!same(target,selected()))return;
-  const goBack=()=>profile(target);
+  const goBack=close;
   const key=show('粉丝名单','followers',[make('p','正在读取本机设置…')],[button('返回',goBack)]);
   try{
    const value=await safe('COST_FOLLOWERS_QUOTE',target);
@@ -1281,7 +1281,8 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,{openBilling,back
   const currentApp=assigned.length===1?assigned[0]:null;
   for(const payer of data.registered_payers||[]){
    if(payer===data.current_payer)continue;
-   const opt=make('option',payer);opt.value=payer;select.append(opt);
+   const opt=make('option',Object.hasOwn(data.payer_labels||{},payer)?data.payer_labels[payer]:payer);
+   opt.value=payer;select.append(opt);
   }
   const hasOptions=select.options.length>0;
   const save=button('确认设为当前',async e=>{
@@ -1296,7 +1297,7 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,{openBilling,back
   });
   const token=show('选择当前开发者账户','payer',[
    make('p','更换后，使用旧 App 的运营号需重新授权。原回执仍归原 App。'),
-   ...(currentApp?[make('p','当前 App：'+currentApp.name+' · '+data.current_payer)]:[]),
+   ...(currentApp?[make('p','当前 App：'+currentApp.name)]:[]),
    ...(hasOptions?[labelled('开发者账户',select)]:[])
   ],[...billBack(),button('登记新开发者账户',()=>setup(data.current_payer)),
      ...(currentApp?[confirmCurrent]:[]),...(hasOptions?[save]:[])]);
@@ -1619,9 +1620,8 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,{openBilling,back
  bind('xPayerBind',()=>authorizeAccount());
  bind('xPayerRebind',()=>{const target=selected();if(target)return authorizeAccount(target);});
  bind('xAccountCostSettings',()=>{const target=selected();if(target)return policy(target,close);});
- bind('xPayerBilling',billing);bind('xPayerProfile',()=>profile(selected()));bind('xPayerFollowers',()=>followers(selected()));
+ bind('xPayerBilling',billing);bind('xHomeProfileRefresh',verifyHomeProfile);bind('xPayerFollowers',()=>followers(selected()));
  bind('xPayerAllProfiles',allProfiles);
- bind('xPayerReport',()=>reportPanel(selected()));
  bind('xPayerActivity',()=>notificationPanel(selected()));
  return {auto,billing,billingCredential,authorizeAccount,showBilling,focusBilling:()=>pageTitle.focus({preventScroll:true}),bindDeveloper,
   syncBalance(target){
