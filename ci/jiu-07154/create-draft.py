@@ -2,7 +2,7 @@
 import base64, hashlib, json, os, pathlib, subprocess, sys, urllib.error, urllib.parse, urllib.request
 
 repo='Jiusera/Jiusera-Releases'
-assert os.environ['GITHUB_REPOSITORY']==repo and os.environ['GITHUB_REF']=='refs/heads/codex/jiu-release-07154-draft'
+assert os.environ['GITHUB_REPOSITORY']==repo and os.environ['GITHUB_REF']=='refs/heads/codex/jiu-release-07154-resume'
 token=os.environ['GITHUB_TOKEN']
 base='https://api.github.com/repos/'+repo
 source='02505ed2c50f233a18cc9671af3dffe663a1b705'
