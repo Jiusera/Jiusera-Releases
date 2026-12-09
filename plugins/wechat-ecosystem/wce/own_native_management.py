@@ -3728,6 +3728,14 @@ SCRIPT = r'''
    lunifyHandoffs.set(request,sent);
    return sent;
  }
+ function lunifySunoReviewText(selection) {
+   return '使用 $wechat-ecosystem:lunify-music-production 整理这一个本机参考轨的新歌制作稿。'+
+     '先调用 own.music.production action=studio_suno_review 读取分析与原稿。结合客户要求与实际听感，用英文 Style、编排建议、'+
+     '带段落标签的演唱输入及必要 Exclude 写制作稿。保留原歌词、客户原文和原参考音轨，禁止传原音、复制旋律或发起生成/下载/分轨。'+
+     '用同一参考范围、draft_id 和读取到的 revision 调 own.music.production action=studio_suno_review_save 回填 proposal，'+
+     '字段为 style、arrangement、singing_lyrics、negative_style、settings；只回填这些，等待我在 Studio 审阅并另行点击确认。\n'+
+     JSON.stringify(selection);
+ }
  const lunifyNavigation={
    cardContext,
    canStartProduction:lunifyCanHandoff,
@@ -3735,6 +3743,10 @@ SCRIPT = r'''
    openMV:openLunifyMV,
    sendMV:sendChatRequest,
    startProduction:lunifyProductionRequest,
+   reviewSuno:selection=>sendChatRequest(lunifySunoReviewText(selection)),
+   sunoReviewText:lunifySunoReviewText,
+   canOpenOfficial:()=>!!hostCapabilities.openLinks,
+   openOfficial:openXLink,
    openHome:()=>openView('l-unify-home',{user:true,focus:true}),
    openSongs:musicProject=>openView('l-unify-songs',{user:true,focus:true,musicProject}),
    openStudio:(musicSelection,musicFeature)=>openView('l-unify',{user:true,focus:true,musicSelection,musicFeature}),

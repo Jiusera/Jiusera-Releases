@@ -122,6 +122,7 @@ ${clipStyles}</style>
           <button id="show-lyrics" type="button" aria-controls="lyrics" aria-pressed="true">歌词</button>
           <button id="show-clip" type="button" aria-controls="clip-details" aria-pressed="false">片段</button>
           <button id="show-analysis" type="button" aria-controls="track-analysis" aria-pressed="false">分析</button>
+          <button id="show-stems" type="button" aria-controls="track-analysis" aria-pressed="false" hidden>分轨</button>
         </div>
         ${analysisPanel}
         <section id="lyrics"><button id="imw-captions" type="button">歌词与字幕</button><p id="lyric-text"></p></section>
@@ -364,6 +365,7 @@ class Studio extends HTMLElement {
     this.$("show-lyrics").onclick = () => this.showInspector("lyrics");
     this.$("show-clip").onclick = () => this.showInspector("clip");
     this.$("show-analysis").onclick = () => this.showInspector("analysis");
+    this.$("show-stems").onclick = () => this.trackAnalysis.openArchived();
     this.trackAnalysis = mountTrackAnalysis(this, this.studioCall, () => json("/catalog"), fetch);
     new ResizeObserver(() => {
       this.drawRuler();
@@ -769,6 +771,9 @@ class Studio extends HTMLElement {
     const versions = this.$("version");
     versions.replaceChildren(...(this.song?.versions ?? []).map(item => new Option(this.takeLabel(this.song, item), item.id)));
     versions.disabled = !this.song;
+    const take = this.version;
+    this.$("show-stems").hidden = !(take?.provider === "suno" && take.productionRequest &&
+      take.providerClip && !take.sourceVersion && !take.pending && !take.mastered);
     versions.value = this.version?.id ?? "";
   }
 
@@ -1522,8 +1527,12 @@ class Studio extends HTMLElement {
 
   showInspector(tab) {
     const showingClip = tab === "clip" && !!this.selected && !!this.clip(this.selected, this.selectedPart);
-    const showingAnalysis = tab === "analysis";
-    this.$("show-analysis").setAttribute("aria-pressed", String(showingAnalysis));
+    const showingStems = tab === "stems";
+    const stemTab = this.$("show-stems");
+    if (!showingStems && stemTab.getAttribute("aria-pressed") === "true") this.trackAnalysis?.clear();
+    stemTab.setAttribute("aria-pressed", String(showingStems));
+    const showingAnalysis = tab === "analysis" || showingStems;
+    this.$("show-analysis").setAttribute("aria-pressed", String(tab === "analysis"));
     this.$("track-analysis").hidden = !showingAnalysis;
     if (!showingAnalysis) this.trackAnalysis?.pause();
     this.$("show-lyrics").setAttribute("aria-pressed", String(!showingClip && !showingAnalysis));
@@ -2265,6 +2274,7 @@ globalThis.OAStudio = {
     studio.cardContext = navigation?.cardContext;
     studio.studioCall = call;
     studio.analysisSettings = navigation?.openAnalysisModels;
+    studio.sunoNavigation = navigation;
     studio.homeTarget = selection;
     studio.homeFeature = homeFeature;
     studio.dataset.decodeRate = "48000";

@@ -4,6 +4,20 @@
   function connectStudio(callTool) {
     call = callTool;
   }
+  async function stageStudioAudio(callTool, project, file2, progress) {
+    if (!/\.(mp3|wav)$/i.test(file2.name)) throw Error("track_import_format");
+    if (file2.size < 1 || file2.size > 128 * 1024 * 1024) throw Error("track_import_size");
+    const args = { project, import_id: crypto.randomUUID().replaceAll("-", ""), name: file2.name, size: file2.size };
+    for (let offset = 0; offset < file2.size; ) {
+      progress?.(offset);
+      const data = new Uint8Array(await file2.slice(offset, offset + 384 * 1024).arrayBuffer());
+      const encoded = typeof data.toBase64 === "function" ? data.toBase64() : btoa(Array.from(data, (value) => String.fromCharCode(value)).join(""));
+      const reply = await callTool({ action: "track_import_chunk", ...args, offset, bytes: encoded });
+      if (reply.error || reply.offset !== offset + data.length) throw Error(reply.error || "track_import_incomplete");
+      offset = reply.offset;
+    }
+    return args;
+  }
   function response(value) {
     return new Response(JSON.stringify(value), {
       status: value?.status ?? 200,
@@ -3189,8 +3203,8 @@
         move("directorMonitor", "imw-video");
         move("dmCut", "imw-timeline");
         move("dmCutMusicLane", "imw-archived-score");
-        const fields = document.querySelector("#dmCutSettings > .dc-music");
-        if (fields) move(fields, "imw-archived-score-settings");
+        const fields2 = document.querySelector("#dmCutSettings > .dc-music");
+        if (fields2) move(fields2, "imw-archived-score-settings");
         if (audioTab?.getAttribute("aria-pressed") === "true") audioTab.click();
         audioTab?.addEventListener("click", openTrackSettings, true);
         const archived = document.getElementById("dmCutMusicLane");
@@ -3496,7 +3510,7 @@
     }) {
       this.stop();
       const rate = profile.sampleRate, analysis = profile.analysis;
-      const chunkSize2 = Math.min(MAX_CHUNK, Math.round(rate / 3));
+      const chunkSize = Math.min(MAX_CHUNK, Math.round(rate / 3));
       if (!Number.isSafeInteger(from) || !Number.isSafeInteger(end) || from < 0 || from >= end || end > profile.frames || loop !== null && (!Number.isSafeInteger(loop) || loop < 0 || loop > from || end - loop < rate / 4)) {
         throw Error("studio_monitor_range");
       }
@@ -3525,7 +3539,7 @@
       const next = async () => {
         if (!active()) return;
         const start = run.cursor;
-        const n = Math.min(chunkSize2, end - start);
+        const n = Math.min(chunkSize, end - start);
         let buffer = run.token ? null : run.loopBlocks?.get(start);
         if (!buffer) {
           if (!run.token && !await open()) return;
@@ -3542,7 +3556,7 @@
           if (!active()) return;
           if (packet.bypass !== desired || packet.eof !== (start + n === profile.frames)) throw Error("studio_monitor_invalid");
           buffer = decode(context, packet, start, n, rate);
-          if (run.loopBlocks && desired === run.bypass && start >= loop && (start - loop) % chunkSize2 === 0)
+          if (run.loopBlocks && desired === run.bypass && start >= loop && (start - loop) % chunkSize === 0)
             run.loopBlocks.set(start, buffer);
         }
         if (run.firstTime === null) run.firstTime = context.currentTime + 0.06;
@@ -3660,7 +3674,7 @@
   }
 
   // assets/studio/studio.css
-  var studio_default = '/* Neutral workbench surfaces frame the track colors and playhead. */\n:host {\n  --canvas: var(--wb-surface);\n  --panel: var(--surface);\n  --layer: var(--soft);\n  --raised: var(--oa-fill);\n  --grid-major: color-mix(in srgb,var(--ink) 16%,transparent);\n  --grid-beat: color-mix(in srgb,var(--ink) 8%,transparent);\n  --grid-detail: color-mix(in srgb,var(--ink) 4%,transparent);\n  --accent: var(--oa-selected-ink);\n  --selected: var(--oa-selection);\n  --head: var(--oa-focus);\n  --loop: color-mix(in srgb,var(--selected) 68%,transparent);\n  --focus: var(--oa-focus);\n  --clip-ink: var(--wb-ink);\n  --head-surface: var(--canvas);\n  --relief-light: var(--lus-highlight);\n  --relief-shadow: var(--lus-shade);\n  --soft-raise: var(--lus-raised);\n  --soft-inset: var(--lus-inset);\n  --depth: var(--lus-floating);\n  --wave-peak-alpha: var(--lus-wave-peak-alpha,.78);\n  --wave-rms-alpha: var(--lus-wave-rms-alpha,.96);\n  --track-height: 108px;\n  --imw-video-row-height:100px;\n  --track-action-height: 39px;\n  --audio-ruler-height: 34px;\n  --ruler-height: var(--audio-ruler-height);\n  font: 12px/1.45 system-ui, sans-serif;\n  color: var(--ink);\n}\n*, *::before, *::after { box-sizing: border-box; }\n[hidden], .mobile { display: none !important; }\n.studio { height: 100%; min-height: 0; display: flex; flex-direction: column; background: var(--canvas); }\n.toolbar, .toolbar-end, .current-take, .songs-heading, .editor-footer { display:flex; align-items:center; min-width:0; }\n.toolbar { min-height: 46px; gap: 12px; padding: 5px 12px; background: var(--panel); box-shadow:var(--soft-raise); z-index:6; }\n.toolbar-end { margin-left:auto; gap:9px; flex:none; }\n.field { display:flex; align-items:center; gap:5px; color:var(--muted); white-space:nowrap; min-width:0; }\n.current-take { gap:7px; padding-inline-start:12px; border-inline-start:1px solid var(--line); }\n#song-title { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font-weight:680; }\n#version { min-width:0; max-width:min(25vw,164px); }\n#project { max-width:min(28vw,184px); }\n#tempo { color:var(--muted); font:11px ui-monospace,monospace; white-space:nowrap; }\nbutton,select {\n  color:var(--ink); font:inherit; background:var(--raised); border:1px solid transparent;\n  border-radius:7px; min-height:28px; padding:3px 8px;\n  box-shadow:var(--soft-raise);\n}\nselect { max-width:100%; min-width:0; box-shadow:var(--soft-inset); }\nbutton { cursor:pointer; }\n#cut-quiet,#undo-cut { white-space:nowrap; }\nbutton:where(:hover:not(:disabled)):not(:where(.clip,.track-name,.song,.song-cover,.trim-handle)),\nselect:where(:hover:not(:disabled)) { color:var(--accent); background:var(--oa-hover); }\n:is(button,summary,a[download]):is(:active,[data-jiu-pressed]):not(:disabled,[aria-disabled=true],.clip,.trim-handle) {\n  background-color:var(--lus-press-fill); box-shadow:var(--soft-inset);\n}\nbutton:disabled { opacity:.6; cursor:default; }\nbutton:focus-visible,summary:focus-visible,select:focus-visible,.ruler:not([data-pointer-seek]):has(input:focus-visible) {\n  outline:2px solid var(--focus); outline-offset:-2px;\n}\n.body { display:grid; grid-template-columns:minmax(0,1fr) clamp(230px,23%,288px); flex:1; min-height:0; position:relative; }\n.editor { position:relative; display:flex; min-width:0; min-height:0; flex-direction:column; }\n.arrangement {\n  display:grid; grid-template-columns:clamp(112px,16%,159px) minmax(0,1fr);\n  position:relative; isolation:isolate; flex:1; min-height:0; overflow:auto; scrollbar-width:thin;\n}\n.track-head,.track-row {\n  --action-space:0px;\n  height:calc(var(--track-height) + var(--action-space));\n}\n:is(.track-head,.track-row)[data-expanded] { --action-space:var(--track-action-height); }\n.track-head {\n  --head-ink:var(--ink);\n  --key-light:color-mix(in srgb,var(--canvas) 93%,white);\n  --key-shade:color-mix(in srgb,var(--canvas) 73%,black);\n  --key-up:-1px -1px 3px var(--key-light),2px 2px 4px var(--key-shade);\n  --key-down:inset 1px 1px 3px var(--key-shade),inset -1px -1px 2px var(--key-light);\n  position:relative; color:var(--head-ink);\n  display:grid; grid-template-columns:minmax(0,1fr) auto;\n  grid-template-rows:var(--track-height) auto; align-items:center;\n  padding-inline:5px; column-gap:6px;\n}\n.track-list { position:relative; z-index:2; background:var(--canvas); }\n.track-heading,.track-name { display:flex; align-items:center; width:100%; text-align:start; }\n.track-heading {\n  justify-content:space-between; height:var(--ruler-height); padding-inline:10px;\n  color:var(--muted); font-size:10px; background:var(--canvas);\n}\n.track-name {\n  grid-column:1; min-width:0; height:calc(var(--track-height) - 16px); min-height:0; gap:4px; padding-inline:7px;\n  border:0; border-radius:7px; background:var(--canvas); color:inherit;\n  box-shadow:var(--key-up); outline-offset:-2px;\n}\n.track-name[data-selected] {box-shadow:var(--key-down);color:var(--accent)}\n.track-name[data-selected] .track-label {font-weight:750}\n.track-head:not(:has(.track-monitor-controls)) .track-name {grid-column:1/-1}\n.track-monitor-controls {\n  grid-column:2; display:flex; flex-direction:column; position:relative; align-items:center; gap:5px;\n}\n.track-monitor-controls button {\n  width:27px; height:26px; min-height:24px; padding:0; border-radius:6px;\n  border:0; color:var(--ink); font:650 11px/1 system-ui,sans-serif;\n  background:var(--canvas); box-shadow:var(--key-up);\n}\n.track-monitor-controls button[aria-pressed="true"] {\n  color:var(--accent); background:var(--canvas); box-shadow:var(--key-down); font-weight:800;\n}\n.track-head :is(.track-name,.track-monitor-controls button):is(:active,[data-jiu-pressed]):not(:disabled,[aria-disabled=true]) {\n  background-color:var(--lus-press-fill); box-shadow:var(--key-down);\n}\n.track-monitor-controls button:focus-visible {outline:2px solid var(--focus);outline-offset:1px}\n.track-head[data-monitor-inherited] [data-track-monitor="mute"] {border:1px dashed currentColor}\n.track-monitor-status {position:absolute;inset:100% 0 auto auto;white-space:nowrap;color:var(--ink);font-size:9px}\n.track-row[data-monitor-muted] .clip canvas { opacity:.45; }\n#monitor-route {\n  flex:none; padding:3px 10px; background:var(--layer); color:var(--ink);\n  border-bottom:1px solid var(--line); font-size:11px;\n}\n.track-name:focus-visible { outline-color:var(--focus); }\n.track-name:hover .track-chevron,.track-name[aria-expanded=true] .track-chevron { opacity:1; }\n.track-label { min-width:0; font-size:12px; font-weight:650; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }\n.track-offline { font-size:9px; color:var(--muted); white-space:nowrap; order:1; }\n#load-progress {\n  display:flex; align-items:center; gap:8px; padding:4px 10px; min-height:25px;\n  flex:none; background:var(--layer); color:var(--muted); font-size:11px;\n}\n#load-meter {\n  width:clamp(42px,15vw,126px); height:7px; margin-inline-start:auto;\n  accent-color:var(--accent);\n}\n.track-chevron {\n  width:6px; height:6px; flex:none; margin-inline-start:auto; margin-inline-end:2px; order:2;\n  border:solid currentColor; border-width:0 1.5px 1.5px 0;\n  transform:rotate(45deg) translateY(-2px); opacity:.63;\n}\n.track-name[aria-expanded=true] .track-chevron { transform:rotate(225deg) translateY(-1px); }\n.timeline { position:relative; z-index:1; min-width:0; margin-inline:4px; overflow:auto hidden; scrollbar-width:thin; }\n.lane {\n  --beat-ink:transparent; --detail-ink:transparent;\n  position:relative; min-height:100%; isolation:isolate;\n  background-image:\n    linear-gradient(to right,var(--grid-major) 1px,transparent 1px),\n    linear-gradient(to right,var(--beat-ink) 1px,transparent 1px),\n    linear-gradient(to right,var(--detail-ink) 1px,transparent 1px);\n  background-size:var(--major-step,20%) 100%,var(--beat-step,100%) 100%,var(--detail-step,100%) 100%;\n}\n.lane[data-beat] { --beat-ink:var(--grid-beat); }\n.lane[data-detail] { --detail-ink:var(--grid-detail); }\n.ruler {\n  height:var(--ruler-height); position:relative; cursor:crosshair; color:var(--ink);\n  font:600 11px ui-monospace,monospace; border-bottom:1px solid var(--line);\n  background:var(--layer);\n}\n.ruler span { position:absolute; top:7px; padding-inline-start:5px; pointer-events:none; }\n.ruler input { position:absolute; width:1px; height:1px; padding:0; opacity:0; inset:0; pointer-events:none; }\n.track-row { position:relative; }\n.track-actions {\n  grid-column:1/-1; align-self:start; display:flex; flex-wrap:wrap; align-items:flex-start; gap:4px; padding-inline:12px;\n}\n.track-actions button {\n  min-height:25px; padding-inline:5px; border:0; font-size:10px;\n  color:var(--head-ink);\n}\n.track-actions button:focus-visible { outline-color:var(--focus); }\n#loop-band { position:absolute; z-index:0; inset-block:0; pointer-events:none; background:var(--loop); border-inline:1px solid color-mix(in srgb,var(--head) 55%,transparent); }\n#loop-band::before { content:""; display:block; height:2px; background:var(--head); }\n.playhead { pointer-events:none; position:absolute; z-index:4; inset-block:0; width:1px; background:var(--head); }\n:host([data-playhead-snap]) .playhead {width:2px;box-shadow:0 0 7px var(--head)}\n.playhead::before {\n  content:""; width:9px; height:8px; position:absolute; top:0; left:-4px;\n  background:var(--head); clip-path:polygon(0 0,100% 0,50% 100%);\n}\n.editor-footer {\n  position:absolute; inset:auto 0 var(--wb-dock,70px); z-index:3;\n  min-height:0; gap:7px; padding:0 9px; color:var(--muted); font-size:10px;\n  pointer-events:none;\n}\n.editor-footer slot { display:block; margin-inline-start:auto; flex:none; pointer-events:auto; }\n.editor-footer button { min-height:24px; padding-inline:5px; font-size:10px; pointer-events:auto; }\n#status { min-width:0; }\n#status:not(:empty) { background:var(--panel); padding:3px 6px; border-radius:5px; }\n#empty {\n  position:absolute; inset:0; padding:var(--ruler-height) 12px 0 100px; z-index:3; display:grid;\n  place-content:center; justify-items:center; pointer-events:none; color:var(--muted);\n}\n#empty button { pointer-events:auto; }\naside {\n  min-height:0; overflow:auto; background:var(--layer); border-inline-start:1px solid var(--line);\n  scrollbar-width:thin; padding-bottom:var(--wb-dock,70px);\n}\n.songs-heading {\n  min-height:42px; gap:7px; padding:5px 12px; position:sticky; top:0; z-index:1; background:var(--layer);\n}\n.songs-heading h2 { font-size:12px; margin:0; font-weight:720; }\n.songs-heading span { font-size:10px; color:var(--muted); }\n#songs-refresh { margin-inline-start:auto; min-width:28px; padding-inline:0; font-size:16px; line-height:1; }\n#playlist-status { margin:0 12px 8px; color:var(--muted); }\n#song-list { padding:5px 11px 12px; display:grid; gap:10px; }\n.song-card {\n  display:grid; grid-template-columns:50px minmax(0,1fr); align-items:center; gap:6px 10px;\n  padding:8px; border-radius:11px; background:var(--panel); box-shadow:var(--soft-raise);\n}\n.song-card[data-current] { background:var(--selected); box-shadow:var(--soft-inset); }\n.song-more { display:none; }\n@media (any-pointer:coarse), (hover:none) {\n  .song-card:has(> .song-more) {\n    grid-template-columns:50px minmax(0,1fr) auto;\n    -webkit-touch-callout:none; user-select:none;\n  }\n  .song-more { display:block; grid-area:1 / 3; min-width:44px; min-height:44px; padding:0; }\n}\n.song { display:grid; gap:2px; text-align:start; min-width:0; padding:0; border:0; background:none; box-shadow:none; }\n.song:not([aria-pressed="true"]):hover .song-name { color:var(--accent); }\n.song-card .song:active { box-shadow:none; }\n.song[aria-pressed="true"] .song-name { color:var(--accent); }\n.song-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; }\n.song-source,.song-version { display:block; color:var(--muted); font-size:10px; line-height:1.3; }\n.song-cover {\n  display:grid; place-items:center; position:relative; border:0; width:50px; height:50px;\n  border-radius:8px; padding:0; overflow:hidden;\n}\n.song-cover-art {\n  display:grid; place-items:center; position:absolute; inset:0; border-radius:inherit; pointer-events:none;\n}\n@media (any-hover:hover) and (any-pointer:fine) and (prefers-reduced-motion:no-preference) {\n  .song-cover:has(>.song-cover-art.jiu-card-motion-part) {\n    overflow:visible; background:transparent; box-shadow:none;\n  }\n  .song-cover-art.jiu-card-motion-part { overflow:hidden; background:var(--raised); box-shadow:var(--soft-raise); }\n  .song-cover:disabled .song-cover-art.jiu-card-motion-part { box-shadow:var(--soft-inset); }\n}\n.song-cover img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }\n.song-icon {\n  position:relative; display:grid; place-items:center; width:25px; height:25px; font-size:10px;\n  border-radius:50%; color:var(--ink); background:var(--raised); box-shadow:var(--soft-inset);\n}\n.song-cover:has(img) .song-icon {\n  color:var(--oa-action-ink); background:color-mix(in srgb,var(--oa-action) 92%,transparent); box-shadow:none;\n}\n.song-cover[aria-pressed="true"] .song-icon { background:var(--selected); color:var(--accent); }\n.song-cover:is(:active,[data-jiu-pressed]):not(:disabled,[aria-disabled=true]) .song-icon {\n  background-color:var(--lus-press-fill); color:var(--accent); box-shadow:var(--soft-inset);\n}\n.song-cover:focus-visible { outline-offset:-2px; z-index:1; }\n.song-cover:disabled { box-shadow:var(--soft-inset); }\n.adopt-take { grid-column:2; justify-self:start; font-size:10px; min-height:24px; }\n#inspector {\n  margin:1px 11px 10px; padding-top:8px; border-radius:11px; background:var(--panel); box-shadow:var(--soft-inset);\n}\n.inspector-switch { display:flex; gap:8px; margin-inline:10px; }\n.inspector-switch button { min-height:27px; padding-inline:9px; color:var(--muted); }\n.inspector-switch button[aria-pressed="true"] {\n  color:var(--accent); background:var(--selected); box-shadow:var(--soft-inset); font-weight:650;\n}\n#lyrics,#clip-details { padding:11px 12px; }\n#lyrics p { margin:0; color:var(--muted); line-height:1.8; white-space:pre-line; }\n#clip-details strong { font-size:12px; }\n#clip-details dl { margin:8px 0 0; display:grid; gap:1px; }\n#clip-details dl div { display:grid; grid-template-columns:max-content 1fr; gap:7px; border-bottom:1px solid var(--line); padding:4px 0; }\n#clip-details dt { color:var(--muted); }\n#clip-details dd { margin:0; text-align:end; font:10px ui-monospace,monospace; white-space:nowrap; }\n@media (max-width:680px) {\n  :host { --track-height:96px; --imw-video-row-height:88px; --track-action-height:65px; --audio-ruler-height:32px; }\n  .mobile { display:inline-flex!important; align-items:center; }\n  .body { display:block; }\n  .editor { height:100%; padding-block-end:calc(var(--wb-dock,70px) + 28px); }\n  .arrangement { grid-template-columns:112px minmax(0,1fr); }\n  .toolbar { display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:5px; padding-inline:7px; }\n  .field { gap:3px; font-size:10px; }\n  .current-take { padding-inline-start:5px; gap:4px; flex-wrap:wrap; }\n  #song-title { font-size:10px; }\n  #project,#version,.toolbar-end select { font-size:10px; padding-inline:3px; }\n  .toolbar-end { gap:4px; }\n  .toolbar-end #tempo { display:none; }\n  .zoom span { display:none; }\n  #songs-toggle,#cut-quiet,#undo-cut { padding-inline:4px; }\n  #cut-quiet,#undo-cut { font-size:10px; }\n  .track-heading,.track-name { padding-inline:7px; gap:4px; }\n  .track-head { padding-inline:4px; column-gap:5px; }\n  .track-actions { display:grid; grid-template-columns:1fr; gap:3px; padding-inline:8px; }\n  .track-chevron { width:5px; height:5px; margin-inline-end:0; }\n  .track-label { font-size:11px; }\n  aside { position:absolute; inset:0 0 0 auto; width:min(292px,84%); z-index:5; display:none; box-shadow:var(--depth); }\n  aside.open { display:block; }\n}\n@media (max-width:380px) {\n  .current-take { border:0; padding:0; }\n  .toolbar .field:first-child { font-size:0; }\n  .toolbar-end { gap:3px; }\n}\n\n@media (prefers-reduced-motion:no-preference) {\n  :is(button,summary,a[download]):not(.clip,.trim-handle), .song-icon {\n    transition:background-color 100ms ease-out,color 100ms ease-out;\n  }\n}\n\n.clip-menu {\n  min-width:150px; position:fixed; z-index:10000; padding:5px;\n  background:var(--panel); border:1px solid var(--line); border-radius:8px;\n  box-shadow:var(--depth);\n}\n.clip-menu button {\n  display:block; width:100%; text-align:left; border:0; background:none; box-shadow:none;\n  min-height:29px; white-space:nowrap;\n}\n.clip-menu button:hover,.clip-menu button:focus-visible { box-shadow:var(--soft-inset); }\n.studio[data-track-edit] .body { grid-template-columns:minmax(0,1fr); }\n.studio[data-track-edit] #songs,.studio[data-track-edit] #songs-toggle,\n.studio[data-track-edit] #cut-quiet,.studio[data-track-edit] #undo-cut { display:none!important; }\n.arrangement.single-track { flex:0 0 auto; max-height:180px; }\n.track-editor { flex:1; min-height:0; overflow:auto; padding:8px 14px 90px; }\n.track-editor-header,.track-tools,.track-form,.vocal-result { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }\n.track-editor-header { margin-bottom:12px; padding-bottom:7px; border-bottom:1px solid var(--line); }\n.track-editor-header h2 { margin:0; font-size:15px; }\n.track-tools { margin-left:auto; }\n.track-tools [aria-pressed=true] { box-shadow:var(--soft-inset); color:var(--accent); }\n.track-pane { min-width:0; }\n.track-pane input { width:100%; min-width:0; font:inherit; color:var(--ink); background:var(--raised); border:1px solid var(--line); border-radius:7px; padding:4px 6px; box-shadow:var(--soft-inset); }\n.track-form input { display:inline-block; width:70px; }\n.track-pane a { color:var(--ink); padding:4px; }\n.track-form label { color:var(--muted); }\n#track-score-preview { overflow:auto; margin-top:10px; background:var(--layer); border:1px solid var(--line); }\n#track-note-roll { display:block; height:180px; min-width:100%; color:var(--head); border-color:var(--line); }\n#track-editor-status { color:var(--muted); min-height:18px; margin:8px 0 0; }\n.vocal-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr)); gap:8px; align-items:start; }\n.vocal-fields fieldset { min-width:0; border:1px solid var(--line); border-radius:6px; display:grid; grid-template-columns:1fr 1fr; gap:6px; }\n.vocal-fields label { color:var(--muted); }\n.vocal-fields button { justify-self:start; grid-column:1/-1; }\n.vocal-result { margin-top:12px; }\n.vocal-result audio { display:block; max-width:100%; height:32px; }\n.vocal-commands { grid-column:1/-1; display:flex; align-items:center; flex-wrap:wrap; gap:5px; }\n.vocal-commands:empty { display:none; }\n.vocal-commands button[aria-pressed=true],#track-solo[aria-pressed=true] { box-shadow:var(--soft-inset); color:var(--accent); }\n#track-score-preview { background:none; border:0; }\n#track-score-layout { margin-block:8px; }\n#track-roll-scroll { overflow:auto; border:1px solid var(--line); background:var(--layer); }\n#track-notation { overflow:auto; padding-bottom:6px; }\n#track-notation .score { width:max-content; min-width:100%; margin:0 0 12px; padding:18px 20px 9px; background:#fcfbf8; color:#252525; }\n#track-notation .canvas { position:relative; margin-inline:auto; }\n#track-notation .score-title { text-align:center; font-size:19px; font-weight:700; }\n#track-notation .score-head { font-size:12px; margin:8px 18px 4px; }\n#track-notation .meta-tempo { margin-left:10px; }\n#track-notation [class^="el-"],#track-notation .slur-layer { position:absolute; color:#252525; }\n#track-notation .el-num { display:grid; place-items:center; font:18px Georgia,serif; }\n#track-notation .el-ul { height:1px; background:#252525; }\n#track-notation .el-dot { background:#252525; border-radius:50%; }\n#track-notation .el-bar { width:1px; background:#252525; }\n#track-notation .el-cursor { display:none; }\n#track-notation .score-pageno { text-align:center; color:#72716f; font-size:11px; }\n\n#download-master { color:var(--accent); font:inherit; font-size:12px; white-space:nowrap; }\n\n#master-settings { position:relative; }\n#master-settings > summary { cursor:pointer; white-space:nowrap; font-size:12px; }\n.master-popover { position:absolute; top:calc(100% + 8px); right:0; width:min(340px,84vw);\n  box-sizing:border-box; padding:12px; background:var(--panel); color:var(--ink); border:1px solid var(--line);\n  border-radius:10px; box-shadow:var(--soft-raise); }\n#master-values { margin:0; padding:0; border:0; display:grid; gap:6px 12px; grid-template-columns:repeat(2,minmax(0,1fr)); }\n#master-values label { display:flex; flex-direction:column; font-size:11px; gap:3px; }\n#master-values input, #master-values select { box-sizing:border-box; min-width:0; width:100%; max-width:100%;\n  height:28px; font:inherit; color:inherit; background:var(--panel); border:1px solid var(--line); border-radius:4px; }\n#master-values input[type=checkbox] { width:18px; align-self:flex-start; }\n#master-saved { display:block; margin-top:5px; }\n@media (max-width:600px) {\n  .toolbar { position:relative; }\n  #master-settings { position:static; }\n  .master-popover { left:8px; right:8px; width:auto; top:calc(100% + 4px); }\n}\n\n#master-delivery-info {font-size:12px;line-height:1.45;margin-bottom:8px;}\n#master-aac-player {width:100%;height:32px;}\n#download-aac {color:var(--accent);font-size:12px;white-space:nowrap;}\n\n#master-audition {display:flex;align-items:center;gap:6px;flex-wrap:wrap}\n#master-audition[hidden]{display:none}\n#master-bypass[aria-pressed=true]{font-weight:700;outline:2px solid currentColor}\n\n@media (max-width:680px) {\n  .toolbar { position:relative; grid-template-columns:minmax(0,max-content) minmax(0,1fr); gap:3px 5px; padding-block:3px }\n  .toolbar-end {\n    grid-column:1/-1;justify-self:stretch;margin:0;min-width:0;flex-wrap:wrap;\n    padding-top:2px;border-top:1px solid var(--line)\n  }\n  .current-take { flex-wrap:nowrap }\n  #song-title { flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap }\n  #version { max-width:54% }\n  #master-settings > summary { padding:5px 1px }\n  .master-popover { max-height:calc(100dvh - 220px);overflow:auto;overscroll-behavior:contain }\n}\n@media (min-width:360px) and (max-width:680px) {\n  #songs-toggle {\n    position:absolute; inset-inline-end:0;\n    inset-block-start:calc((28px - var(--lus-heading-height)) / 2 - 28px);\n    min-inline-size:30px; justify-content:center;\n  }\n}\n@media (max-width:430px) {\n  .master-settings-name { display:none; }\n}\n\n/* Picture and sound share the same horizontal viewport and fit-to-work scale. */\n#imw-screen,#imw-lane-labels,#imw-cut-lanes,#imw-inspect,#imw-captions,\n#imw-add-track,#imw-score-settings { display:none; }\n:host([data-imw-video]) #imw-score-settings {display:inline-flex}\n/* Keep a zero-height native arrangement in the audio grid column as the video scale reference. */\n#imw-audio-fit {display:none}\n:host([data-imw-video]) #imw-audio-fit {\n  display:grid;grid-area:1/1;align-self:start;height:0;visibility:hidden;overflow:hidden;pointer-events:none\n}\n:host([data-imw-video]) .editor {grid-column:1/-1;grid-row:1}\n@media(max-width:680px) {\n  :host([data-imw-video]) .body {display:grid;grid-template-columns:minmax(0,1fr)}\n}\n:host([data-imw-video]) .editor {\n  height:100%;padding:0 0 calc(var(--wb-dock,70px) + 5px);overflow:hidden;\n}\n:host([data-imw-video]) #imw-screen {\n  display:flex;flex:1 1 0;position:relative;width:100%;min-width:0;min-height:80px;overflow:hidden;\n}\n:host([data-imw-video]) #track-scroll-panel {\n  flex:0 1 auto; min-height:1.5em;max-height:62%; overflow:auto; align-content:start;\n  grid-template-columns:var(--imw-label-width) minmax(0,1fr);\n}\n/* Keep the original track-list column and timeline gutter in both modes. */\n:host([data-imw-video]) #lane {min-height:0;overflow:hidden}\n:host([data-imw-video]) #regions {position:relative;}\n:host([data-imw-video]) :is(#loop-band,#empty,#monitor-route,\n  #cut-quiet,#undo-cut,#master-settings,#output-master,.zoom,#tempo,.editor-footer) {display:none!important}\n:host([data-imw-video]) .track-list {z-index:1;min-width:0;}\n:host([data-imw-video]) #imw-lane-labels {display:block}\n:host([data-imw-video]) #imw-cut-lanes {display:block}\n:host([data-imw-video]) #playhead{z-index:3;pointer-events:none}\n:host([data-imw-video]) [data-track-row]:not([data-imw-track]),\n:host([data-imw-video]) .track-head[data-track-row]:not([data-imw-current]) {display:none}\n:host([data-imw-video]:not([data-imw-stems])) #imw-lane-labels::before {\n  content:"";display:block;height:var(--track-height)\n}\n#imw-empty-tracks {height:var(--track-height);margin:0;padding:0 10px;align-content:center;color:var(--muted);font-size:11px}\n:host([data-imw-video][data-imw-stems]) #regions {\n  display:grid;grid-template-rows:repeat(var(--imw-parts),minmax(0,1fr));height:var(--track-height)\n}\n:host([data-imw-video]) #regions .track-row[data-imw-track] {height:100%;min-height:0}\n:host([data-imw-video]) .track-head[data-imw-current] {height:var(--track-height)}\n:host([data-imw-video]) .track-head[data-imw-current][data-expanded] {grid-template-rows:minmax(0,1fr) auto}\n:host([data-imw-video]) .track-head[data-imw-current][data-expanded] .track-name {height:calc(100% - 5px)}\n:host([data-imw-video]) .track-head[data-imw-current][data-expanded] .track-monitor-controls {grid-area:1 / 2 / span 2}\n:host([data-imw-video]) .track-head[data-imw-current][data-expanded] .track-actions {\n  display:flex;grid-column:1;grid-row:2;flex-wrap:nowrap;gap:2px;padding:0 0 3px\n}\n:host([data-imw-video]) .track-head[data-imw-current][data-expanded] .track-actions button {\n  flex:1 1 0;min-width:0;min-height:19px;padding:1px;font-size:9px\n}\n:host([data-imw-compact]) #regions .track-row {box-shadow:inset 0 -1px color-mix(in srgb,var(--line) 55%,transparent)}\n:host([data-imw-compact]) #regions .clip-group {top:min(2px,5%);height:max(1px,90%);--clip-radius:min(6px,45%)}\n:host([data-imw-compact]) #regions .clip {min-height:0}\n:host([data-imw-compact]) #regions .clip canvas {top:4%;height:92%}\n:host([data-imw-compact]) #regions .trim-handle {inset-block:0}\n:host([data-imw-compact]) #regions .trim-handle::before {height:min(80%,13px)}\n:host([data-imw-compact]) #regions .clip-group[data-tight] .trim-handle.head {inset-block:0 50%}\n:host([data-imw-compact]) #regions .clip-group[data-tight] .trim-handle.tail {inset-block:50% 0}\n:host([data-imw-compact]) #regions .clip::after {bottom:0}\n:host([data-imw-dense]) #regions .track-row {box-shadow:none}\n:host([data-imw-dense]) #regions .clip-group {\n  top:0;height:100%;--clip-radius:0;border:0;box-shadow:none\n}\n:host([data-imw-dense]) #regions .clip-group::after,\n:host([data-imw-dense]) #regions .clip canvas,\n:host([data-imw-dense]) #regions .clip::after {display:none}\n:host([data-imw-dense]) #regions .clip:not(:disabled) {\n  top:0;height:calc(100% - 1px);border:0;border-radius:0;box-shadow:none;background:var(--tone)\n}\n:host([data-imw-dense]) #regions .track-row[data-monitor-muted] .clip:not(:disabled) {opacity:.45}\n:host([data-imw-dense]) #regions .clip-group:is([data-selected],:focus-within) .clip:not(:disabled) {\n  box-shadow:inset 0 0 0 1px var(--ink)\n}\n:host([data-imw-dense]) #regions .trim-handle::before {height:100%}\n:is(#imw-frame-rate-field,#imw-frame-zoom-field) {display:none}\n:host([data-imw-video]) :is(#imw-frame-rate-field,#imw-frame-zoom-field) {display:inline-flex;align-items:center;gap:5px}\n:host([data-imw-video]) {--ruler-height:40px}\n:host([data-imw-video]) .track-heading,:host([data-imw-video]) .ruler {height:var(--ruler-height)}\n:host([data-ruler-format=timecode]) {--audio-ruler-height:40px}\n:host([data-imw-video]) .ruler {overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;}\n:host([data-ruler-format=timecode]) .ruler #ticks span {top:2px;line-height:17px;white-space:nowrap}\n#ruler-scales {display:flex;align-items:center;justify-content:center;gap:5px;width:100%}\n#ruler-scales button {\n  display:grid;place-items:center;flex:0 0 24px;width:24px;height:24px;min-height:0;padding:0;\n  border:0;border-radius:50%;color:var(--ink);background:var(--canvas);box-shadow:var(--soft-raise);\n}\n#ruler-scales button[aria-pressed=true] {\n  color:var(--accent);background:var(--selected);box-shadow:var(--soft-inset);\n}\n#ruler-scales button:focus-visible {outline:2px solid var(--focus);outline-offset:1px}\n#ruler-scales button:is(:active,[data-jiu-pressed]) {box-shadow:var(--soft-inset)}\n#ruler-scales svg {width:15px;height:15px}\n\n:host([data-imw-video]) #imw-add-track:not([hidden]) {display:block;max-width:calc(100% - 8px);margin:4px;min-height:24px;font-size:10px;}\n:host([data-imw-video]) #imw-captions {display:inline-flex;margin-bottom:6px}\n:host([data-imw-video]) .toolbar #imw-video-toggle {background:var(--selected);color:var(--accent);box-shadow:var(--soft-inset);}\n:host([data-imw-video]) #songs {\n  display:none;position:absolute;z-index:8;inset:0 0 0 auto;width:min(300px,86%);box-shadow:var(--depth)\n}\n:host([data-imw-video]) #songs.open {display:block}\n:host([data-imw-video]) :is(#songs-toggle,#songs-close) {display:inline-flex!important}\n@media(max-width:760px) {\n  :host([data-imw-video]) #imw-inspect {display:inline-flex}\n}\n#imw-original-track {display:none}\n:host([data-imw-video]) #imw-original-track:not([hidden]) {display:block}\n#imw-original-track .clip svg {position:absolute;inset:6px 0;width:100%;height:calc(100% - 12px);color:var(--tone)}\n#imw-original-track[data-monitor-muted] .clip svg {opacity:.45}\n\n:host([data-imw-video]) .studio[data-track-edit] #track-editor:not([hidden]) {\n  position:absolute;z-index:6;inset:0 0 auto;max-height:55%;overflow:auto;background:var(--panel)\n}\n\n#imw-project {display:none}\n:host([data-imw-video]) #audio-project-field,\n:host([data-imw-video]:not([data-imw-song])) :is(.current-take,#songs-toggle,#songs) {display:none!important}\n:host([data-imw-video]) #imw-project {\n  display:block;max-width:min(45vw,300px);min-width:0;text-overflow:ellipsis;white-space:nowrap;overflow:hidden\n}\n\n/* The workstation settings live above the dock and take no row from the timeline. */\n#imw-settings {\n  position:fixed; inset:auto max(var(--wb-tool-gutter,16px),env(safe-area-inset-right)) calc(var(--wb-dock,70px) + 8px) auto;\n  margin:0; padding:14px; width:min(330px,calc(100vw - 32px)); max-height:calc(100dvh - var(--wb-dock,70px) - 54px);\n  overflow:auto; overscroll-behavior:contain; border:1px solid var(--line); border-radius:12px;\n  background:var(--panel); color:var(--ink); box-shadow:var(--depth);\n}\n#imw-settings:popover-open {display:grid;gap:12px}\n.imw-settings-heading,.imw-settings-actions {display:flex;align-items:center;gap:8px}\n.imw-settings-heading {justify-content:space-between}\n.imw-settings-heading button {width:26px;padding:0;font-size:18px}\n.imw-settings-actions {flex-wrap:wrap}\n#imw-settings .current-take {padding:0;border:0}\n#imw-settings :is(#project,#version) {max-width:100%;min-width:0}\n#imw-settings #audio-project-field select {flex:1}\n#imw-settings #songs-toggle {position:static}\n#imw-settings #master-settings {flex-basis:100%;position:static}\n#imw-settings .master-popover {position:static;width:100%;max-height:none;overflow:visible;box-shadow:none}\n@media(max-width:680px) {#imw-settings{inset-inline-end:max(8px,env(safe-area-inset-right))}}\n\n#imw-opening {display:none}\n:host([data-imw-opening]:not([data-imw-video])) #imw-screen {display:grid;place-items:center;min-height:20dvh;color:var(--muted)}\n:host([data-imw-opening]:not([data-imw-video])) #imw-opening {display:block}\n\n/* The picture lane retains its position and identity above the time ruler. */\n#imw-video-header,.track-list #imw-lane-labels {padding:0}\n:host(:not([data-imw-video])) #imw-video-header .track-head,\n#imw-folded-video {height:calc(var(--track-height) / 2);min-height:0}\n:host(:not([data-imw-video])) #imw-video-header .track-head {grid-template-rows:1fr}\n:host(:not([data-imw-video])) #imw-video-header .track-name {grid-column:1/-1;height:calc(var(--track-height) / 2 - 8px)}\n:host(:not([data-imw-video])) #imw-video-header .track-monitor-controls {display:none}\n#imw-folded-video {\n  display:block;position:relative;width:100%;border:0;border-radius:0;background:transparent;\n  color:var(--muted);font-size:10px;text-align:left;padding:0 9px;box-shadow:none\n}\n#imw-folded-video:hover,#imw-folded-video:focus-visible {background:var(--selected);color:var(--accent)}\n#imw-folded-video:is(:active,[data-jiu-pressed]):not(:disabled,[aria-disabled=true]) {background-color:var(--lus-press-fill)}\n:host([data-imw-video]) #imw-folded-video {display:none}\n:host([data-imw-video]) #imw-video-label {--track-height:var(--imw-video-row-height)}\n:host([data-imw-empty-video]) #imw-folded-video {display:block;height:var(--imw-video-row-height)}\n#imw-picture-lane {position:relative;}\n#imw-video-header .track-head .track-label {font-size:12px}\n\n#imw-picture-lane,#imw-video-header {height:calc(var(--track-height) / 2);overflow:clip}\n:host([data-imw-video]) :is(#imw-picture-lane,#imw-video-header) {height:var(--imw-video-row-height,var(--track-height))}\n\n:host([data-imw-video][data-frame-zoom]) #lane {width:var(--frame-zoom-width)!important}\n.frame-marks {display:none;position:absolute;top:20px;height:18px;overflow:hidden;pointer-events:none}\n:host([data-ruler-format=timecode]) .frame-marks {display:block;border-top:1px solid var(--line)}\n.frame-marks path {fill:none;stroke:var(--muted);stroke-width:1;shape-rendering:crispEdges}\n#lane {cursor:crosshair}\n:host([data-command-grab]) {\n  --clip-cursor:grab; --clip-active-cursor:grabbing; --clip-edge-cursor:ew-resize;\n}\n#timeline-selection {position:absolute;z-index:4;pointer-events:none;overflow:hidden;white-space:nowrap;\n  box-sizing:border-box;border-inline:1px solid var(--focus);border-block:1px solid color-mix(in srgb,var(--focus) 55%,transparent);\n  background:color-mix(in srgb,var(--focus) 22%,transparent);color:var(--ink);padding-inline:3px;\n  font:600 10px/16px ui-monospace,monospace}\n@supports (backdrop-filter:hue-rotate(120deg)) {\n  #timeline-selection {\n    background:color-mix(in srgb,var(--focus) 16%,transparent);\n    backdrop-filter:hue-rotate(120deg) saturate(1.45) contrast(1.08);\n  }\n}\n#timeline-selection[data-video-range]::before {\n  content:"";position:absolute;inset-inline:0;top:var(--selection-video-y);\n  height:calc(var(--selection-video-height) - 2px);box-sizing:border-box;\n  border:1px solid #ffdc91;border-inline-width:3px;\n  box-shadow:inset 0 0 0 1px #241a14;\n  background:linear-gradient(180deg,#20150836,transparent 32%,transparent 68%,#20150836),#ffd47b27;\n}\n#timeline-selection[data-video-range] > span {\n  position:relative;color:#fff8e7;text-shadow:0 1px 2px #17110b,0 0 3px #17110b;\n}\n#timeline-selection[hidden] {display:none}\n\n/* Until the shared disclosure animation settles, fading heads occupy their own original track positions. */\n:host([data-imw-track-motion]) .track-head[data-imw-track]:not([data-imw-current]),\n:host([data-imw-track-motion]) .track-head[data-imw-track] {display:grid;overflow:clip;min-height:0}\n\n/* Blend compact insets into the audio layout on the same timeline as the panel. */\n:host([data-imw-track-motion][data-imw-compact]) #regions .clip-group {\n  --compact-top:min(2px,5%); --compact-height:max(1px,90%);\n  top:calc(var(--compact-top) * (1 - var(--lus-imw-fold)) + 6px * var(--lus-imw-fold));\n  height:calc(var(--compact-height) * (1 - var(--lus-imw-fold)) + (var(--track-height) - 12px) * var(--lus-imw-fold));\n}\n:host([data-imw-track-motion][data-imw-dense]) #regions .clip-group {\n  --compact-top:0px; --compact-height:100%;\n}\n:host([data-imw-track-motion][data-imw-compact]) #regions .clip canvas {\n  top:calc(4% * (1 - var(--lus-imw-fold)) + 8px * var(--lus-imw-fold));\n  height:calc(92% * (1 - var(--lus-imw-fold)) + (100% - 16px) * var(--lus-imw-fold));\n}\n:host([data-imw-track-motion][data-imw-dense]) #regions .clip canvas {display:block}\n\n#detached-lanes {position:relative}\n.detached-wave,.detached-wave svg {position:absolute;inset:7% 0;width:100%;height:86%;pointer-events:none;color:var(--tone)}\n.detached-wave svg {inset:0;height:100%}\n.detached-row[data-monitor-muted] .detached-wave {opacity:.45}\n.detached-head .track-actions {padding-inline:4px}\n.detached-head .track-actions label {display:inline-flex;align-items:center;gap:4px;min-width:0;max-width:100%;font-size:10px}\n.detached-head .track-actions input {width:60px;max-width:100%;accent-color:var(--tone)}\n:host([data-detached-audio]) :is(#empty,#imw-empty-tracks) {display:none!important}\n:host([data-detached-audio][data-imw-video]:not([data-imw-stems])) #imw-lane-labels::before {display:none}\n:host([data-detached-audio]) .arrangement.single-track {max-height:none;flex:1}\n\n.editor[data-audio-drop] .arrangement { outline:2px dashed var(--focus); outline-offset:-4px; }\n#empty #track-import { margin-block-end:6px; }\n.editor:has(#empty:not([hidden])) #track-import-more,\n:host([data-imw-video]) #track-import-more { display:none; }\n@media (min-width:900px) {\n  .arrangement:has(.track-analyze) { grid-template-columns:clamp(159px,18%,183px) minmax(0,1fr); }\n}\n.track-head:has(.track-analyze) { grid-template-columns:minmax(0,1fr) auto auto; }\n.track-head .track-analyze {\n  grid-column:2; grid-row:1; align-self:center; padding-inline:5px;\n  min-height:26px; color:var(--accent); font-size:11px;\n}\n.track-head:has(.track-analyze) .track-monitor-controls { grid-column:3; }\n#track-analysis { padding:11px 12px; display:grid; gap:9px; }\n#track-analysis[hidden], #track-analysis [hidden] { display:none; }\n#track-analysis :is(p,ul,ol) { margin:0; line-height:1.55; overflow-wrap:anywhere; }\n#track-analysis ul { padding-inline-start:18px; }\n#track-analysis ol { list-style:none; padding:0; display:grid; gap:5px; }\n#track-analysis ol li { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:start; gap:7px; }\n#track-analysis ol button { color:var(--accent); font-variant-numeric:tabular-nums; padding-inline:5px; }\n#track-analysis-status { color:var(--muted); }\n#track-analysis-name { overflow-wrap:anywhere; }\n#track-analysis-source { display:block; width:100%; height:34px; }\n#track-analysis-prompt, #track-analysis-prompt label { display:grid; gap:6px; }\n#track-analysis-prompt textarea {\n  box-sizing:border-box; min-width:0; width:100%; resize:vertical;\n  font:inherit; color:var(--ink); background:var(--layer); border:1px solid var(--line);\n  border-radius:6px; padding:6px;\n}\n@media (max-width:680px) {\n  .track-head .track-analyze { padding-inline:3px; font-size:10px; }\n  .track-head:has(.track-analyze) .track-monitor-controls button { width:21px; }\n}\n';
+  var studio_default = '/* Neutral workbench surfaces frame the track colors and playhead. */\n:host {\n  --canvas: var(--wb-surface);\n  --panel: var(--surface);\n  --layer: var(--soft);\n  --raised: var(--oa-fill);\n  --grid-major: color-mix(in srgb,var(--ink) 16%,transparent);\n  --grid-beat: color-mix(in srgb,var(--ink) 8%,transparent);\n  --grid-detail: color-mix(in srgb,var(--ink) 4%,transparent);\n  --accent: var(--oa-selected-ink);\n  --selected: var(--oa-selection);\n  --head: var(--oa-focus);\n  --loop: color-mix(in srgb,var(--selected) 68%,transparent);\n  --focus: var(--oa-focus);\n  --clip-ink: var(--wb-ink);\n  --head-surface: var(--canvas);\n  --relief-light: var(--lus-highlight);\n  --relief-shadow: var(--lus-shade);\n  --soft-raise: var(--lus-raised);\n  --soft-inset: var(--lus-inset);\n  --depth: var(--lus-floating);\n  --wave-peak-alpha: var(--lus-wave-peak-alpha,.78);\n  --wave-rms-alpha: var(--lus-wave-rms-alpha,.96);\n  --track-height: 108px;\n  --imw-video-row-height:100px;\n  --track-action-height: 39px;\n  --audio-ruler-height: 34px;\n  --ruler-height: var(--audio-ruler-height);\n  font: 12px/1.45 system-ui, sans-serif;\n  color: var(--ink);\n}\n*, *::before, *::after { box-sizing: border-box; }\n[hidden], .mobile { display: none !important; }\n.studio { height: 100%; min-height: 0; display: flex; flex-direction: column; background: var(--canvas); }\n.toolbar, .toolbar-end, .current-take, .songs-heading, .editor-footer { display:flex; align-items:center; min-width:0; }\n.toolbar { min-height: 46px; gap: 12px; padding: 5px 12px; background: var(--panel); box-shadow:var(--soft-raise); z-index:6; }\n.toolbar-end { margin-left:auto; gap:9px; flex:none; }\n.field { display:flex; align-items:center; gap:5px; color:var(--muted); white-space:nowrap; min-width:0; }\n.current-take { gap:7px; padding-inline-start:12px; border-inline-start:1px solid var(--line); }\n#song-title { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font-weight:680; }\n#version { min-width:0; max-width:min(25vw,164px); }\n#project { max-width:min(28vw,184px); }\n#tempo { color:var(--muted); font:11px ui-monospace,monospace; white-space:nowrap; }\nbutton,select {\n  color:var(--ink); font:inherit; background:var(--raised); border:1px solid transparent;\n  border-radius:7px; min-height:28px; padding:3px 8px;\n  box-shadow:var(--soft-raise);\n}\nselect { max-width:100%; min-width:0; box-shadow:var(--soft-inset); }\nbutton { cursor:pointer; }\n#cut-quiet,#undo-cut { white-space:nowrap; }\nbutton:where(:hover:not(:disabled)):not(:where(.clip,.track-name,.song,.song-cover,.trim-handle)),\nselect:where(:hover:not(:disabled)) { color:var(--accent); background:var(--oa-hover); }\n:is(button,summary,a[download]):is(:active,[data-jiu-pressed]):not(:disabled,[aria-disabled=true],.clip,.trim-handle) {\n  background-color:var(--lus-press-fill); box-shadow:var(--soft-inset);\n}\nbutton:disabled { opacity:.6; cursor:default; }\nbutton:focus-visible,summary:focus-visible,select:focus-visible,.ruler:not([data-pointer-seek]):has(input:focus-visible) {\n  outline:2px solid var(--focus); outline-offset:-2px;\n}\n.body { display:grid; grid-template-columns:minmax(0,1fr) clamp(230px,23%,288px); flex:1; min-height:0; position:relative; }\n.editor { position:relative; display:flex; min-width:0; min-height:0; flex-direction:column; }\n.arrangement {\n  display:grid; grid-template-columns:clamp(112px,16%,159px) minmax(0,1fr);\n  position:relative; isolation:isolate; flex:1; min-height:0; overflow:auto; scrollbar-width:thin;\n}\n.track-head,.track-row {\n  --action-space:0px;\n  height:calc(var(--track-height) + var(--action-space));\n}\n:is(.track-head,.track-row)[data-expanded] { --action-space:var(--track-action-height); }\n.track-head {\n  --head-ink:var(--ink);\n  --key-light:color-mix(in srgb,var(--canvas) 93%,white);\n  --key-shade:color-mix(in srgb,var(--canvas) 73%,black);\n  --key-up:-1px -1px 3px var(--key-light),2px 2px 4px var(--key-shade);\n  --key-down:inset 1px 1px 3px var(--key-shade),inset -1px -1px 2px var(--key-light);\n  position:relative; color:var(--head-ink);\n  display:grid; grid-template-columns:minmax(0,1fr) auto;\n  grid-template-rows:var(--track-height) auto; align-items:center;\n  padding-inline:5px; column-gap:6px;\n}\n.track-list { position:relative; z-index:2; background:var(--canvas); }\n.track-heading,.track-name { display:flex; align-items:center; width:100%; text-align:start; }\n.track-heading {\n  justify-content:space-between; height:var(--ruler-height); padding-inline:10px;\n  color:var(--muted); font-size:10px; background:var(--canvas);\n}\n.track-name {\n  grid-column:1; min-width:0; height:calc(var(--track-height) - 16px); min-height:0; gap:4px; padding-inline:7px;\n  border:0; border-radius:7px; background:var(--canvas); color:inherit;\n  box-shadow:var(--key-up); outline-offset:-2px;\n}\n.track-name[data-selected] {box-shadow:var(--key-down);color:var(--accent)}\n.track-name[data-selected] .track-label {font-weight:750}\n.track-head:not(:has(.track-monitor-controls)) .track-name {grid-column:1/-1}\n.track-monitor-controls {\n  grid-column:2; display:flex; flex-direction:column; position:relative; align-items:center; gap:5px;\n}\n.track-monitor-controls button {\n  width:27px; height:26px; min-height:24px; padding:0; border-radius:6px;\n  border:0; color:var(--ink); font:650 11px/1 system-ui,sans-serif;\n  background:var(--canvas); box-shadow:var(--key-up);\n}\n.track-monitor-controls button[aria-pressed="true"] {\n  color:var(--accent); background:var(--canvas); box-shadow:var(--key-down); font-weight:800;\n}\n.track-head :is(.track-name,.track-monitor-controls button):is(:active,[data-jiu-pressed]):not(:disabled,[aria-disabled=true]) {\n  background-color:var(--lus-press-fill); box-shadow:var(--key-down);\n}\n.track-monitor-controls button:focus-visible {outline:2px solid var(--focus);outline-offset:1px}\n.track-head[data-monitor-inherited] [data-track-monitor="mute"] {border:1px dashed currentColor}\n.track-monitor-status {position:absolute;inset:100% 0 auto auto;white-space:nowrap;color:var(--ink);font-size:9px}\n.track-row[data-monitor-muted] .clip canvas { opacity:.45; }\n#monitor-route {\n  flex:none; padding:3px 10px; background:var(--layer); color:var(--ink);\n  border-bottom:1px solid var(--line); font-size:11px;\n}\n.track-name:focus-visible { outline-color:var(--focus); }\n.track-name:hover .track-chevron,.track-name[aria-expanded=true] .track-chevron { opacity:1; }\n.track-label { min-width:0; font-size:12px; font-weight:650; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }\n.track-offline { font-size:9px; color:var(--muted); white-space:nowrap; order:1; }\n#load-progress {\n  display:flex; align-items:center; gap:8px; padding:4px 10px; min-height:25px;\n  flex:none; background:var(--layer); color:var(--muted); font-size:11px;\n}\n#load-meter {\n  width:clamp(42px,15vw,126px); height:7px; margin-inline-start:auto;\n  accent-color:var(--accent);\n}\n.track-chevron {\n  width:6px; height:6px; flex:none; margin-inline-start:auto; margin-inline-end:2px; order:2;\n  border:solid currentColor; border-width:0 1.5px 1.5px 0;\n  transform:rotate(45deg) translateY(-2px); opacity:.63;\n}\n.track-name[aria-expanded=true] .track-chevron { transform:rotate(225deg) translateY(-1px); }\n.timeline { position:relative; z-index:1; min-width:0; margin-inline:4px; overflow:auto hidden; scrollbar-width:thin; }\n.lane {\n  --beat-ink:transparent; --detail-ink:transparent;\n  position:relative; min-height:100%; isolation:isolate;\n  background-image:\n    linear-gradient(to right,var(--grid-major) 1px,transparent 1px),\n    linear-gradient(to right,var(--beat-ink) 1px,transparent 1px),\n    linear-gradient(to right,var(--detail-ink) 1px,transparent 1px);\n  background-size:var(--major-step,20%) 100%,var(--beat-step,100%) 100%,var(--detail-step,100%) 100%;\n}\n.lane[data-beat] { --beat-ink:var(--grid-beat); }\n.lane[data-detail] { --detail-ink:var(--grid-detail); }\n.ruler {\n  height:var(--ruler-height); position:relative; cursor:crosshair; color:var(--ink);\n  font:600 11px ui-monospace,monospace; border-bottom:1px solid var(--line);\n  background:var(--layer);\n}\n.ruler span { position:absolute; top:7px; padding-inline-start:5px; pointer-events:none; }\n.ruler input { position:absolute; width:1px; height:1px; padding:0; opacity:0; inset:0; pointer-events:none; }\n.track-row { position:relative; }\n.track-actions {\n  grid-column:1/-1; align-self:start; display:flex; flex-wrap:wrap; align-items:flex-start; gap:4px; padding-inline:12px;\n}\n.track-actions button {\n  min-height:25px; padding-inline:5px; border:0; font-size:10px;\n  color:var(--head-ink);\n}\n.track-actions button:focus-visible { outline-color:var(--focus); }\n#loop-band { position:absolute; z-index:0; inset-block:0; pointer-events:none; background:var(--loop); border-inline:1px solid color-mix(in srgb,var(--head) 55%,transparent); }\n#loop-band::before { content:""; display:block; height:2px; background:var(--head); }\n.playhead { pointer-events:none; position:absolute; z-index:4; inset-block:0; width:1px; background:var(--head); }\n:host([data-playhead-snap]) .playhead {width:2px;box-shadow:0 0 7px var(--head)}\n.playhead::before {\n  content:""; width:9px; height:8px; position:absolute; top:0; left:-4px;\n  background:var(--head); clip-path:polygon(0 0,100% 0,50% 100%);\n}\n.editor-footer {\n  position:absolute; inset:auto 0 var(--wb-dock,70px); z-index:3;\n  min-height:0; gap:7px; padding:0 9px; color:var(--muted); font-size:10px;\n  pointer-events:none;\n}\n.editor-footer slot { display:block; margin-inline-start:auto; flex:none; pointer-events:auto; }\n.editor-footer button { min-height:24px; padding-inline:5px; font-size:10px; pointer-events:auto; }\n#status { min-width:0; }\n#status:not(:empty) { background:var(--panel); padding:3px 6px; border-radius:5px; }\n#empty {\n  position:absolute; inset:0; padding:var(--ruler-height) 12px 0 100px; z-index:3; display:grid;\n  place-content:center; justify-items:center; pointer-events:none; color:var(--muted);\n}\n#empty button { pointer-events:auto; }\naside {\n  min-height:0; overflow:auto; background:var(--layer); border-inline-start:1px solid var(--line);\n  scrollbar-width:thin; padding-bottom:var(--wb-dock,70px);\n}\n.songs-heading {\n  min-height:42px; gap:7px; padding:5px 12px; position:sticky; top:0; z-index:1; background:var(--layer);\n}\n.songs-heading h2 { font-size:12px; margin:0; font-weight:720; }\n.songs-heading span { font-size:10px; color:var(--muted); }\n#songs-refresh { margin-inline-start:auto; min-width:28px; padding-inline:0; font-size:16px; line-height:1; }\n#playlist-status { margin:0 12px 8px; color:var(--muted); }\n#song-list { padding:5px 11px 12px; display:grid; gap:10px; }\n.song-card {\n  display:grid; grid-template-columns:50px minmax(0,1fr); align-items:center; gap:6px 10px;\n  padding:8px; border-radius:11px; background:var(--panel); box-shadow:var(--soft-raise);\n}\n.song-card[data-current] { background:var(--selected); box-shadow:var(--soft-inset); }\n.song-more { display:none; }\n@media (any-pointer:coarse), (hover:none) {\n  .song-card:has(> .song-more) {\n    grid-template-columns:50px minmax(0,1fr) auto;\n    -webkit-touch-callout:none; user-select:none;\n  }\n  .song-more { display:block; grid-area:1 / 3; min-width:44px; min-height:44px; padding:0; }\n}\n.song { display:grid; gap:2px; text-align:start; min-width:0; padding:0; border:0; background:none; box-shadow:none; }\n.song:not([aria-pressed="true"]):hover .song-name { color:var(--accent); }\n.song-card .song:active { box-shadow:none; }\n.song[aria-pressed="true"] .song-name { color:var(--accent); }\n.song-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; }\n.song-source,.song-version { display:block; color:var(--muted); font-size:10px; line-height:1.3; }\n.song-cover {\n  display:grid; place-items:center; position:relative; border:0; width:50px; height:50px;\n  border-radius:8px; padding:0; overflow:hidden;\n}\n.song-cover-art {\n  display:grid; place-items:center; position:absolute; inset:0; border-radius:inherit; pointer-events:none;\n}\n@media (any-hover:hover) and (any-pointer:fine) and (prefers-reduced-motion:no-preference) {\n  .song-cover:has(>.song-cover-art.jiu-card-motion-part) {\n    overflow:visible; background:transparent; box-shadow:none;\n  }\n  .song-cover-art.jiu-card-motion-part { overflow:hidden; background:var(--raised); box-shadow:var(--soft-raise); }\n  .song-cover:disabled .song-cover-art.jiu-card-motion-part { box-shadow:var(--soft-inset); }\n}\n.song-cover img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }\n.song-icon {\n  position:relative; display:grid; place-items:center; width:25px; height:25px; font-size:10px;\n  border-radius:50%; color:var(--ink); background:var(--raised); box-shadow:var(--soft-inset);\n}\n.song-cover:has(img) .song-icon {\n  color:var(--oa-action-ink); background:color-mix(in srgb,var(--oa-action) 92%,transparent); box-shadow:none;\n}\n.song-cover[aria-pressed="true"] .song-icon { background:var(--selected); color:var(--accent); }\n.song-cover:is(:active,[data-jiu-pressed]):not(:disabled,[aria-disabled=true]) .song-icon {\n  background-color:var(--lus-press-fill); color:var(--accent); box-shadow:var(--soft-inset);\n}\n.song-cover:focus-visible { outline-offset:-2px; z-index:1; }\n.song-cover:disabled { box-shadow:var(--soft-inset); }\n.adopt-take { grid-column:2; justify-self:start; font-size:10px; min-height:24px; }\n#inspector {\n  margin:1px 11px 10px; padding-top:8px; border-radius:11px; background:var(--panel); box-shadow:var(--soft-inset);\n}\n.inspector-switch { display:flex; flex-wrap:wrap; gap:8px; margin-inline:10px; }\n.inspector-switch button { min-height:27px; padding-inline:9px; color:var(--muted); }\n.inspector-switch button[aria-pressed="true"] {\n  color:var(--accent); background:var(--selected); box-shadow:var(--soft-inset); font-weight:650;\n}\n#lyrics,#clip-details { padding:11px 12px; }\n#lyrics p { margin:0; color:var(--muted); line-height:1.8; white-space:pre-line; }\n#clip-details strong { font-size:12px; }\n#clip-details dl { margin:8px 0 0; display:grid; gap:1px; }\n#clip-details dl div { display:grid; grid-template-columns:max-content 1fr; gap:7px; border-bottom:1px solid var(--line); padding:4px 0; }\n#clip-details dt { color:var(--muted); }\n#clip-details dd { margin:0; text-align:end; font:10px ui-monospace,monospace; white-space:nowrap; }\n@media (max-width:680px) {\n  :host { --track-height:96px; --imw-video-row-height:88px; --track-action-height:65px; --audio-ruler-height:32px; }\n  .mobile { display:inline-flex!important; align-items:center; }\n  .body { display:block; }\n  .editor { height:100%; padding-block-end:calc(var(--wb-dock,70px) + 28px); }\n  .arrangement { grid-template-columns:112px minmax(0,1fr); }\n  .toolbar { display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:5px; padding-inline:7px; }\n  .field { gap:3px; font-size:10px; }\n  .current-take { padding-inline-start:5px; gap:4px; flex-wrap:wrap; }\n  #song-title { font-size:10px; }\n  #project,#version,.toolbar-end select { font-size:10px; padding-inline:3px; }\n  .toolbar-end { gap:4px; }\n  .toolbar-end #tempo { display:none; }\n  .zoom span { display:none; }\n  #songs-toggle,#cut-quiet,#undo-cut { padding-inline:4px; }\n  #cut-quiet,#undo-cut { font-size:10px; }\n  .track-heading,.track-name { padding-inline:7px; gap:4px; }\n  .track-head { padding-inline:4px; column-gap:5px; }\n  .track-actions { display:grid; grid-template-columns:1fr; gap:3px; padding-inline:8px; }\n  .track-chevron { width:5px; height:5px; margin-inline-end:0; }\n  .track-label { font-size:11px; }\n  aside { position:absolute; inset:0 0 0 auto; width:min(292px,84%); z-index:5; display:none; box-shadow:var(--depth); }\n  aside.open { display:block; }\n}\n@media (max-width:380px) {\n  .current-take { border:0; padding:0; }\n  .toolbar .field:first-child { font-size:0; }\n  .toolbar-end { gap:3px; }\n}\n\n@media (prefers-reduced-motion:no-preference) {\n  :is(button,summary,a[download]):not(.clip,.trim-handle), .song-icon {\n    transition:background-color 100ms ease-out,color 100ms ease-out;\n  }\n}\n\n.clip-menu {\n  min-width:150px; position:fixed; z-index:10000; padding:5px;\n  background:var(--panel); border:1px solid var(--line); border-radius:8px;\n  box-shadow:var(--depth);\n}\n.clip-menu button {\n  display:block; width:100%; text-align:left; border:0; background:none; box-shadow:none;\n  min-height:29px; white-space:nowrap;\n}\n.clip-menu button:hover,.clip-menu button:focus-visible { box-shadow:var(--soft-inset); }\n.studio[data-track-edit] .body { grid-template-columns:minmax(0,1fr); }\n.studio[data-track-edit] #songs,.studio[data-track-edit] #songs-toggle,\n.studio[data-track-edit] #cut-quiet,.studio[data-track-edit] #undo-cut { display:none!important; }\n.arrangement.single-track { flex:0 0 auto; max-height:180px; }\n.track-editor { flex:1; min-height:0; overflow:auto; padding:8px 14px 90px; }\n.track-editor-header,.track-tools,.track-form,.vocal-result { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }\n.track-editor-header { margin-bottom:12px; padding-bottom:7px; border-bottom:1px solid var(--line); }\n.track-editor-header h2 { margin:0; font-size:15px; }\n.track-tools { margin-left:auto; }\n.track-tools [aria-pressed=true] { box-shadow:var(--soft-inset); color:var(--accent); }\n.track-pane { min-width:0; }\n.track-pane input { width:100%; min-width:0; font:inherit; color:var(--ink); background:var(--raised); border:1px solid var(--line); border-radius:7px; padding:4px 6px; box-shadow:var(--soft-inset); }\n.track-form input { display:inline-block; width:70px; }\n.track-pane a { color:var(--ink); padding:4px; }\n.track-form label { color:var(--muted); }\n#track-score-preview { overflow:auto; margin-top:10px; background:var(--layer); border:1px solid var(--line); }\n#track-note-roll { display:block; height:180px; min-width:100%; color:var(--head); border-color:var(--line); }\n#track-editor-status { color:var(--muted); min-height:18px; margin:8px 0 0; }\n.vocal-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr)); gap:8px; align-items:start; }\n.vocal-fields fieldset { min-width:0; border:1px solid var(--line); border-radius:6px; display:grid; grid-template-columns:1fr 1fr; gap:6px; }\n.vocal-fields label { color:var(--muted); }\n.vocal-fields button { justify-self:start; grid-column:1/-1; }\n.vocal-result { margin-top:12px; }\n.vocal-result audio { display:block; max-width:100%; height:32px; }\n.vocal-commands { grid-column:1/-1; display:flex; align-items:center; flex-wrap:wrap; gap:5px; }\n.vocal-commands:empty { display:none; }\n.vocal-commands button[aria-pressed=true],#track-solo[aria-pressed=true] { box-shadow:var(--soft-inset); color:var(--accent); }\n#track-score-preview { background:none; border:0; }\n#track-score-layout { margin-block:8px; }\n#track-roll-scroll { overflow:auto; border:1px solid var(--line); background:var(--layer); }\n#track-notation { overflow:auto; padding-bottom:6px; }\n#track-notation .score { width:max-content; min-width:100%; margin:0 0 12px; padding:18px 20px 9px; background:#fcfbf8; color:#252525; }\n#track-notation .canvas { position:relative; margin-inline:auto; }\n#track-notation .score-title { text-align:center; font-size:19px; font-weight:700; }\n#track-notation .score-head { font-size:12px; margin:8px 18px 4px; }\n#track-notation .meta-tempo { margin-left:10px; }\n#track-notation [class^="el-"],#track-notation .slur-layer { position:absolute; color:#252525; }\n#track-notation .el-num { display:grid; place-items:center; font:18px Georgia,serif; }\n#track-notation .el-ul { height:1px; background:#252525; }\n#track-notation .el-dot { background:#252525; border-radius:50%; }\n#track-notation .el-bar { width:1px; background:#252525; }\n#track-notation .el-cursor { display:none; }\n#track-notation .score-pageno { text-align:center; color:#72716f; font-size:11px; }\n\n#download-master { color:var(--accent); font:inherit; font-size:12px; white-space:nowrap; }\n\n#master-settings { position:relative; }\n#master-settings > summary { cursor:pointer; white-space:nowrap; font-size:12px; }\n.master-popover { position:absolute; top:calc(100% + 8px); right:0; width:min(340px,84vw);\n  box-sizing:border-box; padding:12px; background:var(--panel); color:var(--ink); border:1px solid var(--line);\n  border-radius:10px; box-shadow:var(--soft-raise); }\n#master-values { margin:0; padding:0; border:0; display:grid; gap:6px 12px; grid-template-columns:repeat(2,minmax(0,1fr)); }\n#master-values label { display:flex; flex-direction:column; font-size:11px; gap:3px; }\n#master-values input, #master-values select { box-sizing:border-box; min-width:0; width:100%; max-width:100%;\n  height:28px; font:inherit; color:inherit; background:var(--panel); border:1px solid var(--line); border-radius:4px; }\n#master-values input[type=checkbox] { width:18px; align-self:flex-start; }\n#master-saved { display:block; margin-top:5px; }\n@media (max-width:600px) {\n  .toolbar { position:relative; }\n  #master-settings { position:static; }\n  .master-popover { left:8px; right:8px; width:auto; top:calc(100% + 4px); }\n}\n\n#master-delivery-info {font-size:12px;line-height:1.45;margin-bottom:8px;}\n#master-aac-player {width:100%;height:32px;}\n#download-aac {color:var(--accent);font-size:12px;white-space:nowrap;}\n\n#master-audition {display:flex;align-items:center;gap:6px;flex-wrap:wrap}\n#master-audition[hidden]{display:none}\n#master-bypass[aria-pressed=true]{font-weight:700;outline:2px solid currentColor}\n\n@media (max-width:680px) {\n  .toolbar { position:relative; grid-template-columns:minmax(0,max-content) minmax(0,1fr); gap:3px 5px; padding-block:3px }\n  .toolbar-end {\n    grid-column:1/-1;justify-self:stretch;margin:0;min-width:0;flex-wrap:wrap;\n    padding-top:2px;border-top:1px solid var(--line)\n  }\n  .current-take { flex-wrap:nowrap }\n  #song-title { flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap }\n  #version { max-width:54% }\n  #master-settings > summary { padding:5px 1px }\n  .master-popover { max-height:calc(100dvh - 220px);overflow:auto;overscroll-behavior:contain }\n}\n@media (min-width:360px) and (max-width:680px) {\n  #songs-toggle {\n    position:absolute; inset-inline-end:0;\n    inset-block-start:calc((28px - var(--lus-heading-height)) / 2 - 28px);\n    min-inline-size:30px; justify-content:center;\n  }\n}\n@media (max-width:430px) {\n  .master-settings-name { display:none; }\n}\n\n/* Picture and sound share the same horizontal viewport and fit-to-work scale. */\n#imw-screen,#imw-lane-labels,#imw-cut-lanes,#imw-inspect,#imw-captions,\n#imw-add-track,#imw-score-settings { display:none; }\n:host([data-imw-video]) #imw-score-settings {display:inline-flex}\n/* Keep a zero-height native arrangement in the audio grid column as the video scale reference. */\n#imw-audio-fit {display:none}\n:host([data-imw-video]) #imw-audio-fit {\n  display:grid;grid-area:1/1;align-self:start;height:0;visibility:hidden;overflow:hidden;pointer-events:none\n}\n:host([data-imw-video]) .editor {grid-column:1/-1;grid-row:1}\n@media(max-width:680px) {\n  :host([data-imw-video]) .body {display:grid;grid-template-columns:minmax(0,1fr)}\n}\n:host([data-imw-video]) .editor {\n  height:100%;padding:0 0 calc(var(--wb-dock,70px) + 5px);overflow:hidden;\n}\n:host([data-imw-video]) #imw-screen {\n  display:flex;flex:1 1 0;position:relative;width:100%;min-width:0;min-height:80px;overflow:hidden;\n}\n:host([data-imw-video]) #track-scroll-panel {\n  flex:0 1 auto; min-height:1.5em;max-height:62%; overflow:auto; align-content:start;\n  grid-template-columns:var(--imw-label-width) minmax(0,1fr);\n}\n/* Keep the original track-list column and timeline gutter in both modes. */\n:host([data-imw-video]) #lane {min-height:0;overflow:hidden}\n:host([data-imw-video]) #regions {position:relative;}\n:host([data-imw-video]) :is(#loop-band,#empty,#monitor-route,\n  #cut-quiet,#undo-cut,#master-settings,#output-master,.zoom,#tempo,.editor-footer) {display:none!important}\n:host([data-imw-video]) .track-list {z-index:1;min-width:0;}\n:host([data-imw-video]) #imw-lane-labels {display:block}\n:host([data-imw-video]) #imw-cut-lanes {display:block}\n:host([data-imw-video]) #playhead{z-index:3;pointer-events:none}\n:host([data-imw-video]) [data-track-row]:not([data-imw-track]),\n:host([data-imw-video]) .track-head[data-track-row]:not([data-imw-current]) {display:none}\n:host([data-imw-video]:not([data-imw-stems])) #imw-lane-labels::before {\n  content:"";display:block;height:var(--track-height)\n}\n#imw-empty-tracks {height:var(--track-height);margin:0;padding:0 10px;align-content:center;color:var(--muted);font-size:11px}\n:host([data-imw-video][data-imw-stems]) #regions {\n  display:grid;grid-template-rows:repeat(var(--imw-parts),minmax(0,1fr));height:var(--track-height)\n}\n:host([data-imw-video]) #regions .track-row[data-imw-track] {height:100%;min-height:0}\n:host([data-imw-video]) .track-head[data-imw-current] {height:var(--track-height)}\n:host([data-imw-video]) .track-head[data-imw-current][data-expanded] {grid-template-rows:minmax(0,1fr) auto}\n:host([data-imw-video]) .track-head[data-imw-current][data-expanded] .track-name {height:calc(100% - 5px)}\n:host([data-imw-video]) .track-head[data-imw-current][data-expanded] .track-monitor-controls {grid-area:1 / 2 / span 2}\n:host([data-imw-video]) .track-head[data-imw-current][data-expanded] .track-actions {\n  display:flex;grid-column:1;grid-row:2;flex-wrap:nowrap;gap:2px;padding:0 0 3px\n}\n:host([data-imw-video]) .track-head[data-imw-current][data-expanded] .track-actions button {\n  flex:1 1 0;min-width:0;min-height:19px;padding:1px;font-size:9px\n}\n:host([data-imw-compact]) #regions .track-row {box-shadow:inset 0 -1px color-mix(in srgb,var(--line) 55%,transparent)}\n:host([data-imw-compact]) #regions .clip-group {top:min(2px,5%);height:max(1px,90%);--clip-radius:min(6px,45%)}\n:host([data-imw-compact]) #regions .clip {min-height:0}\n:host([data-imw-compact]) #regions .clip canvas {top:4%;height:92%}\n:host([data-imw-compact]) #regions .trim-handle {inset-block:0}\n:host([data-imw-compact]) #regions .trim-handle::before {height:min(80%,13px)}\n:host([data-imw-compact]) #regions .clip-group[data-tight] .trim-handle.head {inset-block:0 50%}\n:host([data-imw-compact]) #regions .clip-group[data-tight] .trim-handle.tail {inset-block:50% 0}\n:host([data-imw-compact]) #regions .clip::after {bottom:0}\n:host([data-imw-dense]) #regions .track-row {box-shadow:none}\n:host([data-imw-dense]) #regions .clip-group {\n  top:0;height:100%;--clip-radius:0;border:0;box-shadow:none\n}\n:host([data-imw-dense]) #regions .clip-group::after,\n:host([data-imw-dense]) #regions .clip canvas,\n:host([data-imw-dense]) #regions .clip::after {display:none}\n:host([data-imw-dense]) #regions .clip:not(:disabled) {\n  top:0;height:calc(100% - 1px);border:0;border-radius:0;box-shadow:none;background:var(--tone)\n}\n:host([data-imw-dense]) #regions .track-row[data-monitor-muted] .clip:not(:disabled) {opacity:.45}\n:host([data-imw-dense]) #regions .clip-group:is([data-selected],:focus-within) .clip:not(:disabled) {\n  box-shadow:inset 0 0 0 1px var(--ink)\n}\n:host([data-imw-dense]) #regions .trim-handle::before {height:100%}\n:is(#imw-frame-rate-field,#imw-frame-zoom-field) {display:none}\n:host([data-imw-video]) :is(#imw-frame-rate-field,#imw-frame-zoom-field) {display:inline-flex;align-items:center;gap:5px}\n:host([data-imw-video]) {--ruler-height:40px}\n:host([data-imw-video]) .track-heading,:host([data-imw-video]) .ruler {height:var(--ruler-height)}\n:host([data-ruler-format=timecode]) {--audio-ruler-height:40px}\n:host([data-imw-video]) .ruler {overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;}\n:host([data-ruler-format=timecode]) .ruler #ticks span {top:2px;line-height:17px;white-space:nowrap}\n#ruler-scales {display:flex;align-items:center;justify-content:center;gap:5px;width:100%}\n#ruler-scales button {\n  display:grid;place-items:center;flex:0 0 24px;width:24px;height:24px;min-height:0;padding:0;\n  border:0;border-radius:50%;color:var(--ink);background:var(--canvas);box-shadow:var(--soft-raise);\n}\n#ruler-scales button[aria-pressed=true] {\n  color:var(--accent);background:var(--selected);box-shadow:var(--soft-inset);\n}\n#ruler-scales button:focus-visible {outline:2px solid var(--focus);outline-offset:1px}\n#ruler-scales button:is(:active,[data-jiu-pressed]) {box-shadow:var(--soft-inset)}\n#ruler-scales svg {width:15px;height:15px}\n\n:host([data-imw-video]) #imw-add-track:not([hidden]) {display:block;max-width:calc(100% - 8px);margin:4px;min-height:24px;font-size:10px;}\n:host([data-imw-video]) #imw-captions {display:inline-flex;margin-bottom:6px}\n:host([data-imw-video]) .toolbar #imw-video-toggle {background:var(--selected);color:var(--accent);box-shadow:var(--soft-inset);}\n:host([data-imw-video]) #songs {\n  display:none;position:absolute;z-index:8;inset:0 0 0 auto;width:min(300px,86%);box-shadow:var(--depth)\n}\n:host([data-imw-video]) #songs.open {display:block}\n:host([data-imw-video]) :is(#songs-toggle,#songs-close) {display:inline-flex!important}\n@media(max-width:760px) {\n  :host([data-imw-video]) #imw-inspect {display:inline-flex}\n}\n#imw-original-track {display:none}\n:host([data-imw-video]) #imw-original-track:not([hidden]) {display:block}\n#imw-original-track .clip svg {position:absolute;inset:6px 0;width:100%;height:calc(100% - 12px);color:var(--tone)}\n#imw-original-track[data-monitor-muted] .clip svg {opacity:.45}\n\n:host([data-imw-video]) .studio[data-track-edit] #track-editor:not([hidden]) {\n  position:absolute;z-index:6;inset:0 0 auto;max-height:55%;overflow:auto;background:var(--panel)\n}\n\n#imw-project {display:none}\n:host([data-imw-video]) #audio-project-field,\n:host([data-imw-video]:not([data-imw-song])) :is(.current-take,#songs-toggle,#songs) {display:none!important}\n:host([data-imw-video]) #imw-project {\n  display:block;max-width:min(45vw,300px);min-width:0;text-overflow:ellipsis;white-space:nowrap;overflow:hidden\n}\n\n/* The workstation settings live above the dock and take no row from the timeline. */\n#imw-settings {\n  position:fixed; inset:auto max(var(--wb-tool-gutter,16px),env(safe-area-inset-right)) calc(var(--wb-dock,70px) + 8px) auto;\n  margin:0; padding:14px; width:min(330px,calc(100vw - 32px)); max-height:calc(100dvh - var(--wb-dock,70px) - 54px);\n  overflow:auto; overscroll-behavior:contain; border:1px solid var(--line); border-radius:12px;\n  background:var(--panel); color:var(--ink); box-shadow:var(--depth);\n}\n#imw-settings:popover-open {display:grid;gap:12px}\n.imw-settings-heading,.imw-settings-actions {display:flex;align-items:center;gap:8px}\n.imw-settings-heading {justify-content:space-between}\n.imw-settings-heading button {width:26px;padding:0;font-size:18px}\n.imw-settings-actions {flex-wrap:wrap}\n#imw-settings .current-take {padding:0;border:0}\n#imw-settings :is(#project,#version) {max-width:100%;min-width:0}\n#imw-settings #audio-project-field select {flex:1}\n#imw-settings #songs-toggle {position:static}\n#imw-settings #master-settings {flex-basis:100%;position:static}\n#imw-settings .master-popover {position:static;width:100%;max-height:none;overflow:visible;box-shadow:none}\n@media(max-width:680px) {#imw-settings{inset-inline-end:max(8px,env(safe-area-inset-right))}}\n\n#imw-opening {display:none}\n:host([data-imw-opening]:not([data-imw-video])) #imw-screen {display:grid;place-items:center;min-height:20dvh;color:var(--muted)}\n:host([data-imw-opening]:not([data-imw-video])) #imw-opening {display:block}\n\n/* The picture lane retains its position and identity above the time ruler. */\n#imw-video-header,.track-list #imw-lane-labels {padding:0}\n:host(:not([data-imw-video])) #imw-video-header .track-head,\n#imw-folded-video {height:calc(var(--track-height) / 2);min-height:0}\n:host(:not([data-imw-video])) #imw-video-header .track-head {grid-template-rows:1fr}\n:host(:not([data-imw-video])) #imw-video-header .track-name {grid-column:1/-1;height:calc(var(--track-height) / 2 - 8px)}\n:host(:not([data-imw-video])) #imw-video-header .track-monitor-controls {display:none}\n#imw-folded-video {\n  display:block;position:relative;width:100%;border:0;border-radius:0;background:transparent;\n  color:var(--muted);font-size:10px;text-align:left;padding:0 9px;box-shadow:none\n}\n#imw-folded-video:hover,#imw-folded-video:focus-visible {background:var(--selected);color:var(--accent)}\n#imw-folded-video:is(:active,[data-jiu-pressed]):not(:disabled,[aria-disabled=true]) {background-color:var(--lus-press-fill)}\n:host([data-imw-video]) #imw-folded-video {display:none}\n:host([data-imw-video]) #imw-video-label {--track-height:var(--imw-video-row-height)}\n:host([data-imw-empty-video]) #imw-folded-video {display:block;height:var(--imw-video-row-height)}\n#imw-picture-lane {position:relative;}\n#imw-video-header .track-head .track-label {font-size:12px}\n\n#imw-picture-lane,#imw-video-header {height:calc(var(--track-height) / 2);overflow:clip}\n:host([data-imw-video]) :is(#imw-picture-lane,#imw-video-header) {height:var(--imw-video-row-height,var(--track-height))}\n\n:host([data-imw-video][data-frame-zoom]) #lane {width:var(--frame-zoom-width)!important}\n.frame-marks {display:none;position:absolute;top:20px;height:18px;overflow:hidden;pointer-events:none}\n:host([data-ruler-format=timecode]) .frame-marks {display:block;border-top:1px solid var(--line)}\n.frame-marks path {fill:none;stroke:var(--muted);stroke-width:1;shape-rendering:crispEdges}\n#lane {cursor:crosshair}\n:host([data-command-grab]) {\n  --clip-cursor:grab; --clip-active-cursor:grabbing; --clip-edge-cursor:ew-resize;\n}\n#timeline-selection {position:absolute;z-index:4;pointer-events:none;overflow:hidden;white-space:nowrap;\n  box-sizing:border-box;border-inline:1px solid var(--focus);border-block:1px solid color-mix(in srgb,var(--focus) 55%,transparent);\n  background:color-mix(in srgb,var(--focus) 22%,transparent);color:var(--ink);padding-inline:3px;\n  font:600 10px/16px ui-monospace,monospace}\n@supports (backdrop-filter:hue-rotate(120deg)) {\n  #timeline-selection {\n    background:color-mix(in srgb,var(--focus) 16%,transparent);\n    backdrop-filter:hue-rotate(120deg) saturate(1.45) contrast(1.08);\n  }\n}\n#timeline-selection[data-video-range]::before {\n  content:"";position:absolute;inset-inline:0;top:var(--selection-video-y);\n  height:calc(var(--selection-video-height) - 2px);box-sizing:border-box;\n  border:1px solid #ffdc91;border-inline-width:3px;\n  box-shadow:inset 0 0 0 1px #241a14;\n  background:linear-gradient(180deg,#20150836,transparent 32%,transparent 68%,#20150836),#ffd47b27;\n}\n#timeline-selection[data-video-range] > span {\n  position:relative;color:#fff8e7;text-shadow:0 1px 2px #17110b,0 0 3px #17110b;\n}\n#timeline-selection[hidden] {display:none}\n\n/* Until the shared disclosure animation settles, fading heads occupy their own original track positions. */\n:host([data-imw-track-motion]) .track-head[data-imw-track]:not([data-imw-current]),\n:host([data-imw-track-motion]) .track-head[data-imw-track] {display:grid;overflow:clip;min-height:0}\n\n/* Blend compact insets into the audio layout on the same timeline as the panel. */\n:host([data-imw-track-motion][data-imw-compact]) #regions .clip-group {\n  --compact-top:min(2px,5%); --compact-height:max(1px,90%);\n  top:calc(var(--compact-top) * (1 - var(--lus-imw-fold)) + 6px * var(--lus-imw-fold));\n  height:calc(var(--compact-height) * (1 - var(--lus-imw-fold)) + (var(--track-height) - 12px) * var(--lus-imw-fold));\n}\n:host([data-imw-track-motion][data-imw-dense]) #regions .clip-group {\n  --compact-top:0px; --compact-height:100%;\n}\n:host([data-imw-track-motion][data-imw-compact]) #regions .clip canvas {\n  top:calc(4% * (1 - var(--lus-imw-fold)) + 8px * var(--lus-imw-fold));\n  height:calc(92% * (1 - var(--lus-imw-fold)) + (100% - 16px) * var(--lus-imw-fold));\n}\n:host([data-imw-track-motion][data-imw-dense]) #regions .clip canvas {display:block}\n\n#detached-lanes {position:relative}\n.detached-wave,.detached-wave svg {position:absolute;inset:7% 0;width:100%;height:86%;pointer-events:none;color:var(--tone)}\n.detached-wave svg {inset:0;height:100%}\n.detached-row[data-monitor-muted] .detached-wave {opacity:.45}\n.detached-head .track-actions {padding-inline:4px}\n.detached-head .track-actions label {display:inline-flex;align-items:center;gap:4px;min-width:0;max-width:100%;font-size:10px}\n.detached-head .track-actions input {width:60px;max-width:100%;accent-color:var(--tone)}\n:host([data-detached-audio]) :is(#empty,#imw-empty-tracks) {display:none!important}\n:host([data-detached-audio][data-imw-video]:not([data-imw-stems])) #imw-lane-labels::before {display:none}\n:host([data-detached-audio]) .arrangement.single-track {max-height:none;flex:1}\n\n.editor[data-audio-drop] .arrangement { outline:2px dashed var(--focus); outline-offset:-4px; }\n#empty #track-import { margin-block-end:6px; }\n.editor:has(#empty:not([hidden])) #track-import-more,\n:host([data-imw-video]) #track-import-more { display:none; }\n@media (min-width:900px) {\n  .arrangement:has(.track-analyze) { grid-template-columns:clamp(159px,18%,183px) minmax(0,1fr); }\n}\n.track-head:has(.track-analyze) { grid-template-columns:minmax(0,1fr) auto auto; }\n.track-head .track-analyze {\n  grid-column:2; grid-row:1; align-self:center; padding-inline:5px;\n  min-height:26px; color:var(--accent); font-size:11px;\n}\n.track-head:has(.track-analyze) .track-monitor-controls { grid-column:3; }\n#track-analysis { padding:11px 12px; display:grid; gap:9px; }\n#track-analysis[hidden], #track-analysis [hidden] { display:none; }\n#track-analysis :is(p,ul,ol) { margin:0; line-height:1.55; overflow-wrap:anywhere; }\n#track-analysis ul { padding-inline-start:18px; }\n#track-analysis ol { list-style:none; padding:0; display:grid; gap:5px; }\n#track-analysis ol li { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:start; gap:7px; }\n#track-analysis ol button { color:var(--accent); font-variant-numeric:tabular-nums; padding-inline:5px; }\n#track-analysis-status { color:var(--muted); }\n#track-analysis-name { overflow-wrap:anywhere; }\n#track-analysis-source { display:block; width:100%; height:34px; }\n#track-analysis-prompt, #track-analysis-prompt label { display:grid; gap:6px; }\n#track-analysis-prompt textarea {\n  box-sizing:border-box; min-width:0; width:100%; resize:vertical;\n  font:inherit; color:var(--ink); background:var(--layer); border:1px solid var(--line);\n  border-radius:6px; padding:6px;\n}\n@media (max-width:680px) {\n  .track-head .track-analyze { padding-inline:3px; font-size:10px; }\n  .track-head:has(.track-analyze) .track-monitor-controls button { width:21px; }\n}\n\n#suno-roundtrip { display:grid; gap:9px; padding-block-start:10px; border-top:1px solid var(--line); }\n#suno-roundtrip :is(details,section):not([hidden]) { min-width:0; }\n#suno-draft-editor[open], #suno-settings[open], #suno-split, #suno-confirm { display:grid; gap:7px; }\n#suno-roundtrip label { display:grid; gap:4px; color:var(--muted); }\n#suno-roundtrip :is(input,select,textarea) {\n  width:100%; min-width:0; color:var(--ink); background:var(--layer); border:1px solid var(--line);\n  border-radius:6px; font:inherit; padding:5px;\n}\n#suno-roundtrip textarea { resize:vertical; }\n.suno-actions { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }\n.suno-candidate { display:grid; gap:5px; padding:8px 0; border-top:1px solid var(--line); overflow-wrap:anywhere; }\n.suno-candidate a { color:var(--accent); padding:4px; }\n.suno-version { color:var(--muted); }\n#suno-status:empty,#suno-split-status:empty,.suno-actions:not(:has(:not([hidden]))) { display:none; }\n#suno-confirm { background:var(--layer); border:1px solid var(--line); border-radius:7px; padding:8px; }\n#suno-confirm button { justify-self:start; }\n#suno-split-results li>button { display:block; margin-block:4px; }\n#suno-split-results { display:grid; gap:4px; justify-items:start; }\n';
 
   // assets/studio/studio-clips.css
   var studio_clips_default = '.clip-group {\n  position:absolute; top:6px; height:calc(var(--track-height) - 12px); z-index:1;\n  --clip-radius:min(10px,50%);\n}\n.clip-group:not(.offline)::after {\n  content:""; position:absolute; inset:0; pointer-events:none;\n  border-radius:var(--clip-radius);\n  box-shadow:inset 2px 3px 7px var(--relief-shadow),inset -2px -3px 6px var(--relief-light);\n}\n.clip-group[data-loading] {\n  background:color-mix(in srgb,var(--canvas) 96%,var(--ink));\n  border-radius:var(--clip-radius);\n}\n.clip:disabled:has(canvas[data-wave]) { opacity:1; }\n.clip {\n  position:absolute; inset:0;\n  width:100%; height:100%; padding:0; cursor:var(--clip-cursor,crosshair);\n  color:var(--clip-ink); background:transparent; box-shadow:none;\n  border:0; border-radius:var(--clip-radius); overflow:hidden; touch-action:none;\n}\n:host([data-paint-only]) .clip:disabled { opacity:1; cursor:default; }\n.clip-silence { position:absolute; inset-block:0; pointer-events:none; }\n.clip-silence.head { left:0; width:var(--silence-head,0%); }\n.clip-silence.tail { right:0; width:var(--silence-tail,0%); }\n.clip:active { cursor:var(--clip-active-cursor,crosshair); }\n.clip:is(:active,[data-jiu-pressed]):not(:disabled,[aria-disabled=true]) {\n  box-shadow:inset 0 0 0 1px var(--focus,var(--oa-focus));\n}\n.clip canvas {\n  position:absolute; top:8px; left:var(--silence-head,0%);\n  width:calc(100% - var(--silence-head,0%) - var(--silence-tail,0%));\n  height:calc(100% - 16px); color:var(--tone); background:transparent; pointer-events:none;\n}\n.clip-group[data-selected] { z-index:2; }\n.clip-group[data-tight] .clip { min-width:1px; }\n.clip-group[data-tight] .trim-handle.head { inset-block:2px 50%; }\n.clip-group[data-tight] .trim-handle.tail { inset-block:50% 2px; }\n.clip:focus-visible { outline:none; }\n.clip-group[data-selected] > .clip::after,.clip:focus-visible::after {\n  content:""; position:absolute; inset-inline:0; bottom:4px; margin-inline:auto;\n  width:min(16px,36%); height:2px; background:var(--focus); border-radius:1px;\n}\n.clip:focus-visible::after { height:3px; }\n.clip-group.offline .clip {\n  color:var(--muted); opacity:1; border:1px dashed var(--muted);\n  background:repeating-linear-gradient(135deg,var(--panel) 0 6px,var(--layer) 6px 10px);\n}\n.trim-handle {\n  position:absolute; inset-block:2px; z-index:1; min-height:0; width:14px; padding:0;\n  border:0; background:transparent; border-radius:3px; touch-action:none; cursor:var(--clip-edge-cursor,crosshair); color:var(--clip-ink);\n  box-shadow:none!important;\n}\n.trim-handle.head { left:-7px; }\n.trim-handle.tail { right:-7px; }\n.trim-handle::before {\n  content:""; position:absolute; top:50%; left:50%; transform:translate(-50%,-50%);\n  height:13px; width:2px; background:currentColor; border-radius:1px; opacity:0;\n}\n.clip-group:is(:hover,:focus-within,[data-selected]) .trim-handle::before { opacity:1; }\n.trim-handle:disabled { visibility:hidden; }\n.trim-handle:focus-visible { outline:none; }\n.trim-handle:focus-visible::before { width:3px; height:17px; }\n.trim-handle:is(:active,[data-jiu-pressed]):not(:disabled,[aria-disabled=true])::before {\n  width:3px; height:17px; opacity:1;\n}\n@media (hover:none) {\n  .trim-handle::before { opacity:.42; }\n}\n';
@@ -3996,11 +4010,11 @@
       }
       const scope = { project: project.id, song: song.id, version: version.id };
       const fieldset = studio.$("master-values");
-      const settings = selectedSettings(studio), snapshot = audibleState(studio);
+      const settings2 = selectedSettings(studio), snapshot = audibleState(studio);
       fieldset.disabled = true;
       studio.$("master-rate").disabled = true;
       studio.status("\u6B63\u5728\u5206\u6790 " + version.tracks.length + " \u8F68\u7F16\u6392\u7684 Stereo Out\u2026");
-      const request = await studioAction({ action: "start_analysis", ...scope, revision: draft.revision, rate, settings });
+      const request = await studioAction({ action: "start_analysis", ...scope, revision: draft.revision, rate, settings: settings2 });
       const result = await finishJob(studio, session, scope, request);
       if (!result || session !== studio.load || snapshot !== audibleState(studio)) return;
       const resume = studio.playing;
@@ -6083,9 +6097,479 @@
     };
   }
 
+  // assets/studio/suno-roundtrip.mjs
+  var sunoRoundtripPanel = `<section id="suno-roundtrip" aria-label="\u65B0\u6B4C\u5236\u4F5C" hidden>
+  <details id="suno-draft-editor" open>
+    <summary>\u65B0\u6B4C\u5236\u4F5C\u7A3F</summary>
+    <label>\u6B4C\u540D<input id="suno-title" maxlength="240"></label>
+    <label>\u65B0\u6B4C\u539F\u6B4C\u8BCD<textarea id="suno-lyrics" rows="5" maxlength="8192"></textarea></label>
+    <label>\u5BA2\u6237\u8981\u6C42<textarea id="suno-brief" rows="3" maxlength="8192"></textarea></label>
+    <label>Style<textarea id="suno-style" rows="3" maxlength="8192"></textarea></label>
+    <label>\u7F16\u6392\u5EFA\u8BAE<textarea id="suno-arrangement" rows="3" maxlength="8192"></textarea></label>
+    <label>\u6F14\u5531\u8F93\u5165<textarea id="suno-singing_lyrics" rows="5" maxlength="8192"></textarea></label>
+    <label>Exclude<textarea id="suno-negative_style" rows="2" maxlength="8192"></textarea></label>
+    <details id="suno-settings">
+      <summary>\u751F\u6210\u8BBE\u7F6E</summary>
+      <label>\u6A21\u578B<input id="suno-model" maxlength="96" placeholder="\u8D26\u53F7\u9ED8\u8BA4"></label>
+      <label>\u6F14\u5531\u58F0\u7EBF<select id="suno-vocal_gender"><option value="">\u8D26\u53F7\u9ED8\u8BA4</option><option value="female">\u5973\u58F0</option><option value="male">\u7537\u58F0</option></select></label>
+      <label>\u76EE\u6807\u65F6\u957F\uFF08\u79D2\uFF09<input id="suno-duration" type="number" min="15" max="360" placeholder="\u7531\u6A21\u578B\u51B3\u5B9A"></label>
+    </details>
+    <div class="suno-actions">
+      <button id="suno-save" type="button">\u4FDD\u5B58\u5236\u4F5C\u7A3F</button>
+      <button id="suno-review" type="button">\u7528\u97F3\u4E50\u5236\u4F5C Skill \u6574\u7406</button>
+    </div>
+    <textarea id="suno-handoff" rows="4" aria-label="\u97F3\u4E50\u5236\u4F5C Skill \u4EA4\u63A5" readonly hidden></textarea>
+  </details>
+  <div class="suno-actions">
+    <button id="suno-account" type="button">\u6838\u5BF9 Suno \u8D26\u53F7</button>
+    <button id="suno-generate" type="button">\u5BA1\u9605\u5E76\u751F\u6210</button>
+  </div>
+  <p id="suno-status" role="status"></p>
+  <section id="suno-confirm" hidden>
+    <strong id="suno-confirm-copy"></strong>
+    <p id="suno-confirm-detail"></p>
+    <div class="suno-actions">
+      <button id="suno-confirm-yes" type="button">\u786E\u8BA4\u5E76\u63D0\u4EA4</button>
+      <button id="suno-confirm-no" type="button">\u53D6\u6D88</button>
+    </div>
+  </section>
+  <div class="suno-actions">
+    <button id="suno-refresh" type="button" hidden>\u5237\u65B0\u539F\u5019\u9009</button>
+    <button id="suno-free" type="button" hidden>\u68C0\u67E5\u514D\u8D39 MP3</button>
+  </div>
+  <input id="suno-local-file" type="file" accept=".mp3,.wav,audio/mpeg,audio/wav" hidden>
+  <div id="suno-candidates" aria-label="Suno \u5019\u9009"></div>
+  <section id="suno-split" hidden aria-label="\u6240\u9009\u5019\u9009\u5206\u8F68">
+    <label>\u5206\u8F68\u6A21\u5F0F<select id="suno-split-mode"><option value="two">\u4EBA\u58F0\u4E0E\u4F34\u594F</option><option value="twelve">\u5341\u4E8C\u7C7B\u5206\u8F68</option></select></label>
+    <div class="suno-actions">
+      <button id="suno-split-start" type="button">\u5BA1\u9605\u5206\u8F68\u8D39\u7528</button>
+      <button id="suno-split-refresh" type="button" hidden>\u67E5\u539F\u5206\u8F68\u7EC4</button>
+      <button id="suno-split-files" type="button" hidden>\u53D6\u56DE\u53EF\u514D\u8D39\u4FDD\u5B58\u7684\u8F68</button>
+    </div>
+    <p id="suno-split-status" role="status"></p>
+    <div id="suno-split-results"></div>
+  </section>
+</section>`;
+  var fields = ["title", "lyrics", "brief", "style", "arrangement", "singing_lyrics", "negative_style"];
+  var settings = ["model", "vocal_gender", "duration"];
+  var downloadNames = {
+    ready: "\u5DF2\u4FDD\u5B58\u672C\u673A\u97F3\u9891",
+    requires_credit: "\u5B98\u65B9\u9700\u6708\u5EA6\u4E0B\u8F7D\u6B21\u6570 \xB7 \u672A\u81EA\u52A8\u4FDD\u5B58",
+    processing: "\u6587\u4EF6\u51C6\u5907\u4E2D",
+    unavailable: "\u514D\u8D39\u6587\u4EF6\u6682\u4E0D\u53EF\u53D6\u5F97"
+  };
+  var clipStates = { pending: "\u751F\u6210\u4E2D", streaming: "\u53EF\u8BD5\u542C \xB7 \u4ECD\u5728\u751F\u6210", complete: "\u751F\u6210\u5B8C\u6210", error: "\u751F\u6210\u5931\u8D25" };
+  var splitStates = {
+    pending: "\u5206\u8F68\u8FDB\u884C\u4E2D",
+    complete: "\u5206\u8F68\u751F\u6210\u5B8C\u6210",
+    partial: "\u90E8\u5206\u5206\u8F68\u751F\u6210\u6210\u529F",
+    error: "\u5206\u8F68\u751F\u6210\u5931\u8D25",
+    submit_unknown: "\u63D0\u4EA4\u7ED3\u679C\u4E0E\u8D39\u7528\u672A\u77E5 \xB7 \u539F\u8BF7\u6C42\u5DF2\u4FDD\u7559"
+  };
+  var reasons = {
+    SUNO_CODEX_AUTH_REQUIRED: "\u8BF7\u5728\u539F Codex Suno \u8FDE\u63A5\u5B8C\u6210\u767B\u5F55\u540E\u518D\u6838\u5BF9\u3002",
+    SUNO_CODEX_ACCOUNT_CHANGED: "\u5F53\u524D Suno \u8D26\u53F7\u5DF2\u53D8\u5316\u3002\u8BF7\u6062\u590D\u539F\u8D26\u53F7\u540E\u7EE7\u7EED\u3002",
+    SUNO_CODEX_TOOL_UNAVAILABLE: "\u5F53\u524D Suno \u8FDE\u63A5\u7F3A\u5C11\u8FD9\u9879\u5B98\u65B9\u80FD\u529B\u3002",
+    music_reference_draft_changed: "\u5236\u4F5C\u7A3F\u5DF2\u66F4\u65B0\uFF0C\u8BF7\u5148\u8BFB\u53D6\u6700\u65B0\u7248\u672C\u3002",
+    music_suno_form_incomplete: "\u8BF7\u586B\u6B4C\u540D\u3001\u539F\u6B4C\u8BCD\u3001Style \u548C\u6F14\u5531\u8F93\u5165\u3002",
+    music_suno_confirmation_required: "\u8BF7\u6838\u5BF9 Suno \u8D26\u53F7\u5E76\u91CD\u65B0\u5BA1\u9605\u672C\u6B21\u5236\u4F5C\u7A3F\u3002",
+    music_suno_original_account_missing: "\u539F\u751F\u4EA7\u8BB0\u5F55\u7F3A\u5C11 Suno \u8D26\u53F7\uFF0C\u6682\u4E0D\u80FD\u53D1\u8D77\u5206\u8F68\u3002",
+    music_suno_source_required: "\u6B64\u7248\u672C\u6CA1\u6709\u53EF\u6838\u5BF9\u7684 Suno \u539F\u6DF7\u97F3\u56DE\u6267\u3002",
+    music_suno_take_changed: "\u5F53\u524D\u5019\u9009\u5DF2\u5207\u6362\uFF0C\u8BF7\u5728\u539F\u5019\u9009\u91CD\u65B0\u9009\u62E9\u6587\u4EF6\u3002",
+    music_stem_group_unknown: "\u5206\u8F68\u7EC4\u5DF2\u53D8\u5316\uFF0C\u8BF7\u8BFB\u53D6\u539F\u5206\u8F68\u7EC4\u540E\u518D\u9009\u62E9\u6587\u4EF6\u3002",
+    track_import_format: "\u8BF7\u9009\u62E9 MP3 \u6216 WAV\u3002",
+    track_import_size: "\u5355\u4E2A\u97F3\u9891\u6700\u591A\u53EF\u5BFC\u5165 128 MB\u3002",
+    track_import_duration: "\u97F3\u8F68\u4E0D\u80FD\u8D85\u8FC7 20 \u5206\u949F\u3002",
+    track_import_invalid: "\u65E0\u6CD5\u8BFB\u53D6\u8FD9\u4E2A\u97F3\u9891\u6587\u4EF6\u3002"
+  };
+  function mountSunoRoundtrip(studio, navigation, readCatalog) {
+    const $ = studio.$;
+    const panel = $("suno-roundtrip");
+    const localFile = $("suno-local-file");
+    let target, data, stamp, dirty, busy, timer, confirmation, refreshBudget, reviewPending, localTarget;
+    const out = (text) => {
+      $("suno-status").textContent = text;
+    };
+    const getFields = () => Object.fromEntries(fields.map((key) => [key, $("suno-" + key).value]));
+    const getSettings = () => Object.fromEntries(settings.map((key) => [key, $("suno-" + key).value]).filter(([, value]) => value !== "").map(([key, value]) => [key, key === "duration" ? Number(value) : value]));
+    const busyWith = () => busy || data?.activity;
+    const finishReview = () => {
+      reviewPending = false;
+      $("suno-handoff").hidden = true;
+    };
+    const node2 = (tag, text, attrs = {}) => Object.assign(document.createElement(tag), { textContent: text }, attrs);
+    const button3 = (text, run, attrs = {}) => node2("button", text, { type: "button", onclick: run, ...attrs });
+    function closeConfirm() {
+      if (!confirmation) return;
+      const prior = confirmation.trigger;
+      confirmation = null;
+      $("suno-confirm").hidden = true;
+      if (!prior.disabled && !panel.hidden) prior.focus();
+    }
+    function confirm(trigger, title, detail, run) {
+      confirmation = { trigger, run };
+      $("suno-confirm-copy").textContent = title;
+      $("suno-confirm-detail").textContent = detail;
+      $("suno-confirm").hidden = false;
+      $("suno-confirm-no").focus();
+    }
+    async function rpc(action, extra = {}, expected = target) {
+      if (!expected) return null;
+      if (!expected.asset) action = action === "suno_draft" ? "suno_archived_state" : action.replace(/^suno_/, "suno_archived_");
+      const reply = await studio.studioCall({ action, ...expected, ...extra });
+      if (target !== expected) return null;
+      if (reply.error) throw Error(reply.error);
+      return reply;
+    }
+    function writeFields(row) {
+      stamp = row.revision;
+      for (const key of fields) $("suno-" + key).value = row.form[key] ?? "";
+      for (const key of settings) $("suno-" + key).value = row.form.settings[key] ?? "";
+      dirty = false;
+    }
+    async function openVersion(song, version) {
+      const expected = target;
+      if (!expected) return;
+      try {
+        const projects = await readCatalog();
+        if (target !== expected) return;
+        if (!projects.find((item) => item.id === expected.project)?.songs.some((item) => item.id === song && item.versions.some((take) => take.id === version))) throw Error();
+        studio.projects = projects;
+        studio.projectOptions();
+        await studio.change(expected.project, song, version, true);
+      } catch {
+        if (target === expected) out("\u8BE5\u7248\u672C\u5DF2\u8BB0\u5F55\uFF0C\u5237\u65B0\u9879\u76EE\u6B4C\u5355\u540E\u53EF\u518D\u6B21\u6253\u5F00\u3002");
+      }
+    }
+    function chooseLocal(action, extra) {
+      if (busyWith() || !target) return;
+      localTarget = { reference: target, draft_id: data.id, action, extra };
+      localFile.value = "";
+      localFile.click();
+    }
+    localFile.onchange = async () => {
+      const file2 = localFile.files[0];
+      const selection2 = localTarget;
+      localTarget = null;
+      localFile.value = "";
+      if (!file2 || !selection2 || selection2.reference !== target || busyWith()) return;
+      const { reference, draft_id, action, extra } = selection2;
+      busy = true;
+      render(data);
+      out("\u6B63\u5728\u5BFC\u5165\u672C\u673A\u97F3\u9891\u2026");
+      try {
+        const { project, ...uploaded } = await stageStudioAudio(async (args) => {
+          if (target !== reference) throw Error();
+          return studio.studioCall(args);
+        }, reference.project, file2);
+        const next = await rpc(action, { draft_id, ...extra, ...uploaded }, reference);
+        if (next) {
+          busy = false;
+          render(next);
+          out("\u672C\u673A\u97F3\u9891\u5DF2\u5F52\u5165\u539F\u5DE5\u7A0B\u3002");
+          watch();
+        }
+      } catch (error) {
+        if (target === reference) {
+          busy = false;
+          render(data);
+          out(reasons[error.message] || "\u672C\u673A\u672A\u786E\u8BA4\u5BFC\u5165\uFF0C\u8BF7\u6838\u5BF9\u539F\u5019\u9009\u6216\u5206\u8F68\u540E\u518D\u8BD5\u3002");
+        }
+      }
+    };
+    function paintCandidates(row) {
+      const area = $("suno-candidates");
+      const active = area.getRootNode().activeElement?.dataset?.sunoFocus;
+      area.replaceChildren(...Object.values(row.clips).sort((a, b) => a.position - b.position).map((clip) => {
+        const section = node2("section", "");
+        section.className = "suno-candidate";
+        const title = node2("strong", `\u5019\u9009 ${clip.position === 1 ? "A" : "B"} \xB7 ${clip.title || row.form.title}`);
+        const states = [
+          clipStates[clip.state],
+          clip.download ? downloadNames[clip.download] : "",
+          clip.state === "complete" && !clip.download ? "\u672A\u68C0\u67E5\u514D\u8D39 MP3" : ""
+        ].filter(Boolean);
+        section.append(title, node2("small", states.join(" \xB7 ")));
+        if (clip.version_id)
+          section.append(node2("small", "\u7248\u672C " + clip.version_id, { className: "suno-version" }));
+        const actions = node2("div", "", { className: "suno-actions" });
+        if (clip.version) actions.append(button3(
+          "\u6253\u5F00\u5DE5\u7A0B\u97F3\u8F68",
+          () => void openVersion(row.song, clip.version),
+          { title: "\u64AD\u653E\u5DF2\u4FDD\u5B58\u7684\u672C\u673A\u97F3\u9891" }
+        ));
+        if (clip.song_url || clip.song_page) {
+          const href = clip.song_url || clip.song_page;
+          const link = node2("a", clip.song_url ? "\u5B98\u65B9\u8BD5\u542C" : "\u6253\u5F00 Suno \u66F2\u76EE", { href, target: "_blank", rel: "noopener noreferrer" });
+          if (navigation?.openOfficial && navigation.canOpenOfficial?.()) link.onclick = (event) => {
+            event.preventDefault();
+            void navigation.openOfficial(href).catch(() => out("\u5F53\u524D\u5BBF\u4E3B\u672A\u6253\u5F00\u5B98\u65B9\u7F51\u9875\u3002"));
+          };
+          actions.append(link);
+        }
+        if (clip.state === "complete") {
+          if (!clip.version) actions.append(button3(
+            "\u5BFC\u5165\u672C\u673A\u97F3\u9891",
+            () => chooseLocal("suno_local_mix", { clip: clip.id }),
+            {
+              disabled: !!busyWith(),
+              title: "\u9009\u62E9\u5DF2\u5408\u6CD5\u53D6\u5F97\u7684\u6B64\u5019\u9009\u97F3\u9891"
+            }
+          ));
+          const selected = row.selected === clip.id;
+          const select = button3(
+            selected ? "\u5DF2\u9009\u4E2D" : "\u9009\u62E9\u6B64\u5019\u9009",
+            () => {
+              closeConfirm();
+              void invoke("suno_select", { clip: clip.id });
+            },
+            { disabled: !!busyWith() }
+          );
+          select.dataset.sunoFocus = clip.id;
+          select.setAttribute("aria-pressed", String(selected));
+          actions.append(select);
+        }
+        section.append(actions);
+        return section;
+      }));
+      const focus = active && [...area.querySelectorAll("button")].find((b) => b.dataset.sunoFocus === active && !b.disabled);
+      if (focus) focus.focus({ preventScroll: true });
+    }
+    function paintSplit(row) {
+      const selected = row.clips[row.selected];
+      const mode = $("suno-split-mode").value;
+      const split = row.splits[row.selected]?.[mode];
+      $("suno-split").hidden = selected?.state !== "complete";
+      $("suno-split-start").hidden = Boolean(split?.group || split?.state === "submit_unknown");
+      $("suno-split-refresh").hidden = !split?.group;
+      $("suno-split-files").hidden = !split?.stems?.some((stem) => stem.state === "complete" && !stem.attempt && stem.download !== "requires_credit");
+      $("suno-split-status").textContent = splitStates[split?.state] || "";
+      const results = [];
+      for (const take of [1, 2]) {
+        const stems = split?.stems?.filter((stem) => stem.take === take) ?? [];
+        if (!stems.length) continue;
+        const title = node2("strong", "\u5206\u8F68 Take " + take);
+        const list = node2("ul", "");
+        list.append(...stems.map((stem) => {
+          const line = node2("li", stem.part + " \xB7 " + (stem.attempt ? "\u672C\u673A\u5DF2\u4FDD\u5B58" : downloadNames[stem.download] || clipStates[stem.state] || ""));
+          if (!stem.attempt && stem.state === "complete") {
+            line.append(button3(
+              "\u5BFC\u5165\u672C\u673A\u97F3\u9891",
+              () => chooseLocal(
+                "suno_split_local_file",
+                { clip: selected.id, mode, group: split.group, stem_clip: stem.clip, take }
+              ),
+              { disabled: !!busyWith(), title: `\u9009\u62E9\u5DF2\u5408\u6CD5\u53D6\u5F97\u7684 Take ${take} \xB7 ${stem.part} \u97F3\u9891` }
+            ));
+          }
+          return line;
+        }));
+        results.push(title, list);
+        if (split.versions?.[take]) results.push(button3("\u6253\u5F00\u5206\u8F68 Take " + take, () => void openVersion(row.song, split.versions[take])));
+      }
+      $("suno-split-results").replaceChildren(...results);
+    }
+    function render(row, { updateForm = false } = {}) {
+      if (!row) return;
+      const before = data;
+      data = row;
+      if (updateForm || !dirty && (!before || before.revision !== row.revision)) writeFields(row);
+      const locked = row.state !== "draft";
+      $("suno-draft-editor").hidden = row.archived === true;
+      if (locked && before?.state === "draft") $("suno-draft-editor").open = false;
+      const working = Boolean(busyWith());
+      for (const key of [...fields, ...settings]) $("suno-" + key).disabled = locked || working;
+      $("suno-save").disabled = $("suno-review").disabled = locked || working;
+      $("suno-account").hidden = locked;
+      $("suno-account").disabled = working;
+      $("suno-account").textContent = row.account ? "\u5DF2\u6838\u5BF9 @" + row.account : "\u6838\u5BF9 Suno \u8D26\u53F7";
+      $("suno-generate").hidden = locked;
+      $("suno-generate").disabled = working || !row.account;
+      $("suno-refresh").hidden = row.archived || row.state !== "submitted";
+      $("suno-free").hidden = !Object.values(row.clips).some((clip) => clip.state === "complete" && clip.download !== "ready" && clip.download !== "requires_credit");
+      for (const id of ["suno-refresh", "suno-free", "suno-split-start", "suno-split-refresh", "suno-split-files"])
+        $(id).disabled = working;
+      out(row.reason ? reasons[row.reason] || "\u539F\u8BF7\u6C42\u72B6\u6001\u5DF2\u4FDD\u7559 \xB7 " + row.reason : working ? "\u6B63\u5728\u5904\u7406\u539F\u4EFB\u52A1\u2026" : row.state === "submit_unknown" ? "Suno \u63D0\u4EA4\u7ED3\u679C\u4E0E\u8D39\u7528\u672A\u77E5 \xB7 \u539F\u8BF7\u6C42\u5DF2\u4FDD\u7559" : !locked && row.reviewed ? "Skill \u5236\u4F5C\u7A3F\u5DF2\u56DE\u586B\uFF0C\u53EF\u5BA1\u9605\u548C\u8C03\u6574\u3002" : reviewPending ? "\u5DF2\u4EA4\u7ED9\u5F53\u524D Codex \u5BF9\u8BDD\uFF0C\u7B49\u5F85\u5236\u4F5C\u7A3F\u5B9E\u9645\u56DE\u586B\u3002" : "");
+      $("suno-candidates").hidden = row.archived === true;
+      if (!row.archived) paintCandidates(row);
+      paintSplit(row);
+    }
+    function watch() {
+      clearTimeout(timer);
+      if (!target || panel.hidden || $("track-analysis").hidden || document.hidden || studio.closest("#wbMusic").hidden) return;
+      const canRefresh = () => refreshBudget > 0 && data?.state === "submitted" && Object.values(data.clips).some((clip) => ["pending", "streaming"].includes(clip.state));
+      if (data?.activity || reviewPending || canRefresh()) {
+        timer = setTimeout(async () => {
+          try {
+            const next = await rpc("suno_draft");
+            if (!next) return;
+            if (next.reviewed) finishReview();
+            render(next);
+            if (!next.activity && canRefresh() && !busy) {
+              refreshBudget--;
+              void invoke("suno_refresh");
+            } else watch();
+          } catch {
+            out("\u672C\u673A\u72B6\u6001\u6682\u65F6\u4E0D\u53EF\u8BFB\uFF0C\u53EF\u91CD\u5F00\u539F\u4EFB\u52A1\u3002");
+          }
+        }, reviewPending ? 2500 : data?.activity ? 750 : 4e3);
+      }
+    }
+    async function act(action, extra = {}) {
+      const tag = target;
+      if (!tag || busyWith()) return null;
+      busy = true;
+      try {
+        const next = await rpc(action, { draft_id: data.id, ...extra }, tag);
+        if (tag !== target || !next) return null;
+        return next;
+      } catch (error) {
+        if (tag === target) out(reasons[error.message] || "\u539F\u64CD\u4F5C\u672A\u83B7\u786E\u8BA4\uFF0C\u8BF7\u5148\u6838\u5BF9\u539F\u72B6\u6001\u3002");
+        return null;
+      } finally {
+        if (tag === target) busy = false;
+      }
+    }
+    async function invoke(action, extra = {}) {
+      const next = await act(action, extra);
+      if (next) {
+        if (action === "suno_generate") refreshBudget = 16;
+        render(next);
+        watch();
+      }
+      return next;
+    }
+    async function save() {
+      if (!data || data.activity) return null;
+      if (!dirty && data.revision) return data;
+      const form = { ...getFields(), settings: getSettings() };
+      if (!form.singing_lyrics.trim() && form.lyrics.trim()) form.singing_lyrics = form.lyrics;
+      const next = await act("suno_save", { revision: stamp, form });
+      if (next) render(next, { updateForm: true });
+      return next;
+    }
+    for (const key of [...fields, ...settings]) $("suno-" + key).oninput = () => {
+      dirty = true;
+      closeConfirm();
+    };
+    $("suno-save").onclick = async () => {
+      if (await save()) out("\u5236\u4F5C\u7A3F\u5DF2\u4FDD\u5B58\u3002");
+    };
+    $("suno-review").onclick = async () => {
+      const tag = target;
+      const current = await save();
+      if (!current || tag !== target) return;
+      try {
+        if (!navigation?.canStartProduction?.()) throw Error();
+        await navigation.reviewSuno({ ...tag, draft_id: current.id });
+        if (tag !== target) return;
+        reviewPending = true;
+        render(current);
+        watch();
+      } catch {
+        if (tag !== target) return;
+        const copy = $("suno-handoff");
+        copy.value = navigation?.sunoReviewText?.({ ...tag, draft_id: current.id }) || "$wechat-ecosystem:lunify-music-production " + JSON.stringify({ action: "studio_suno_review", ...tag, draft_id: current.id });
+        copy.hidden = false;
+        copy.focus();
+        copy.select();
+        out("\u6B64\u5BBF\u4E3B\u672A\u786E\u8BA4\u4EA4\u63A5\uFF0C\u53EF\u590D\u5236\u5230\u5F53\u524D Codex \u5BF9\u8BDD\u3002");
+      }
+    };
+    $("suno-account").onclick = async () => {
+      if (await save()) void invoke("suno_account");
+    };
+    $("suno-generate").onclick = async (event) => {
+      const trigger = event.currentTarget;
+      const current = await save();
+      if (!current) return;
+      if (!["title", "lyrics", "style", "singing_lyrics"].every((key) => current.form[key].trim())) {
+        out(reasons.music_suno_form_incomplete);
+        return;
+      }
+      confirm(
+        trigger,
+        `\u7528 @${current.account} \u751F\u6210\u300A${current.form.title}\u300B\uFF1F`,
+        "\u6309\u5236\u4F5C\u7A3F\u63D0\u4EA4\u4E00\u8F6E Custom\uFF0C\u901A\u5E38\u8FD4\u56DE\u4E24\u4E2A\u5019\u9009\uFF0C\u4F7F\u7528\u8BE5\u8D26\u53F7\u7684\u751F\u6210\u989D\u5EA6\u3002\u53C2\u8003\u8F68\u97F3\u9891\u7559\u5728\u672C\u673A\u3002",
+        () => void invoke("suno_generate", { revision: current.revision, account: current.account, confirm: true })
+      );
+    };
+    $("suno-confirm-no").onclick = closeConfirm;
+    $("suno-confirm").onkeydown = (event) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        closeConfirm();
+      }
+    };
+    $("suno-confirm-yes").onclick = () => {
+      const run = confirmation?.run;
+      closeConfirm();
+      run?.();
+    };
+    $("suno-refresh").onclick = () => void invoke("suno_refresh");
+    $("suno-free").onclick = () => void invoke("suno_free_files");
+    $("suno-split-mode").onchange = () => {
+      closeConfirm();
+      if (data) paintSplit(data);
+    };
+    $("suno-split-start").onclick = (event) => {
+      const clip = data.clips[data.selected];
+      if (!clip) return;
+      const mode = $("suno-split-mode").value;
+      const label = mode === "two" ? "\u4EBA\u58F0\u4E0E\u4F34\u594F \xB7 \u4E24\u7EC4\u5171 10 \u751F\u6210\u989D\u5EA6" : "\u5341\u4E8C\u7C7B\u5206\u8F68 \xB7 \u4E24\u7EC4\u5171 50 \u751F\u6210\u989D\u5EA6";
+      const source = data.archived ? `${studio.version?.name || "\u5F53\u524D\u7248\u672C"} \xB7 @${data.account}` : `\u5019\u9009 ${clip.position === 1 ? "A" : "B"}`;
+      confirm(
+        event.currentTarget,
+        `\u4E3A${data.archived ? " " : ""}${source} \u5206\u8F68\uFF1F`,
+        label + "\u3002\u5206\u8F68\u6587\u4EF6\u53EA\u67E5\u5B98\u65B9\u514D\u8D39\u4E0B\u8F7D\uFF0C\u4E5F\u53EF\u5BFC\u5165\u5DF2\u5408\u6CD5\u53D6\u5F97\u7684\u672C\u673A\u97F3\u9891\u3002",
+        () => void invoke("suno_split", { clip: clip.id, mode, confirm: true })
+      );
+    };
+    $("suno-split-refresh").onclick = () => void invoke("suno_split_refresh", { clip: data.selected, mode: $("suno-split-mode").value });
+    $("suno-split-files").onclick = () => void invoke("suno_split_files", { clip: data.selected, mode: $("suno-split-mode").value });
+    function clear() {
+      target = data = localTarget = null;
+      dirty = busy = false;
+      refreshBudget = 0;
+      panel.hidden = true;
+      clearTimeout(timer);
+      closeConfirm();
+      finishReview();
+    }
+    return { clear, async attach(reference, expand = false) {
+      const key = { project: reference.project, song: reference.song, version: reference.version };
+      if (reference.asset) key.asset = reference.asset;
+      if (target && key.asset === target.asset && Object.keys(key).every((field) => key[field] === target[field]) && data) {
+        if (expand) {
+          panel.hidden = false;
+          watch();
+        }
+        return;
+      }
+      clear();
+      target = key;
+      panel.setAttribute("aria-label", key.asset ? "\u65B0\u6B4C\u5236\u4F5C" : "\u539F\u5019\u9009\u5206\u8F68");
+      $("suno-draft-editor").hidden = $("suno-split").hidden = $("suno-candidates").hidden = !key.asset;
+      for (const id of ["suno-account", "suno-generate", "suno-refresh", "suno-free"]) $(id).hidden = true;
+      out("");
+      try {
+        const next = await rpc("suno_draft");
+        if (!next) return;
+        panel.hidden = !expand && !next.revision;
+        $("suno-draft-editor").open = next.state === "draft";
+        render(next, { updateForm: true });
+        watch();
+      } catch (error) {
+        if (key === target && expand) {
+          panel.hidden = false;
+          out(reasons[error.message] || (key.asset ? "\u53C2\u8003\u8F68\u5206\u6790\u5C1A\u672A\u53EF\u7528\u3002" : "\u539F\u5019\u9009\u6682\u65F6\u4E0D\u53EF\u8BFB\u3002"));
+        }
+      }
+    } };
+  }
+
   // assets/studio/track-analysis.mjs
-  var chunkSize = 384 * 1024;
-  var maxSize = 128 * 1024 * 1024;
   var importPicker = `<button id="track-import" type="button">\u5BFC\u5165\u97F3\u9891</button>
   <input id="track-import-file" type="file" accept=".mp3,.wav,audio/mpeg,audio/wav" multiple hidden>`;
   var analysisPanel = `<section id="track-analysis" aria-label="\u97F3\u8F68\u5206\u6790" hidden>
@@ -6103,6 +6587,7 @@
     <label>\u7F16\u6392\u63D0\u793A\u8BCD<textarea id="track-analysis-arrangement" rows="5"></textarea></label>
     <button id="track-analysis-copy" type="button">\u590D\u5236\u63D0\u793A\u8BCD</button>
   </section>
+  ${sunoRoundtripPanel}
 </section>`;
   var messages = {
     key_required: "\u5F53\u524D\u65B9\u821F\u8FDE\u63A5\u4E0D\u53EF\u7528\u3002\u8BF7\u68C0\u67E5\u5317\u4EAC\u533A\u57DF\u7684\u73B0\u6709\u8FDE\u63A5\uFF0C\u7136\u540E\u518D\u70B9\u5206\u6790\u3002",
@@ -6127,6 +6612,7 @@
     const input = $("track-import-file");
     const area = studio.shadowRoot.querySelector(".editor");
     const audio = $("track-analysis-source");
+    const roundtrip = mountSunoRoundtrip(studio, studio.sunoNavigation, readCatalog);
     let selection2, timer, sourceURL, sourceRequest, importing;
     const matches = (item) => item === selection2 && studio.project?.id === item.project && studio.song?.id === item.song && studio.version?.id === item.version;
     const parts = ["summary", "details", "moments", "suno", "prompt", "source", "settings", "resume"];
@@ -6135,6 +6621,7 @@
     };
     const clear = () => {
       selection2 = null;
+      roundtrip.clear();
       clearTimeout(timer);
       sourceRequest?.abort();
       audio.pause();
@@ -6161,17 +6648,9 @@
       try {
         for (const file2 of files) {
           try {
-            if (!/\.(mp3|wav)$/i.test(file2.name)) throw Error("track_import_format");
-            if (file2.size < 1 || file2.size > maxSize) throw Error("track_import_size");
-            const args = { project, import_id: crypto.randomUUID().replaceAll("-", ""), name: file2.name, size: file2.size };
-            for (let offset = 0; offset < file2.size; ) {
+            const args = await stageStudioAudio(call2, project, file2, (offset) => {
               if (studio.project?.id === project) studio.status(`\u6B63\u5728\u5BFC\u5165 ${file2.name} \xB7 ${Math.floor(100 * offset / file2.size)}%`);
-              const data = new Uint8Array(await file2.slice(offset, offset + chunkSize).arrayBuffer());
-              const encoded = typeof data.toBase64 === "function" ? data.toBase64() : btoa(Array.from(data, (value) => String.fromCharCode(value)).join(""));
-              const reply2 = await call2({ action: "track_import_chunk", ...args, offset, bytes: encoded });
-              if (reply2.error || reply2.offset !== offset + data.length) throw Error(reply2.error);
-              offset = reply2.offset;
-            }
+            });
             const reply = await call2({ action: "track_import_commit", ...args });
             if (reply.state !== "ready") throw Error(reply.error);
             last = reply;
@@ -6282,6 +6761,7 @@
       }));
       moments.hidden = !moments.children.length;
       $("track-analysis-suno").hidden = false;
+      void roundtrip.attach(item);
       $("track-analysis-suno").onclick = () => {
         const section = $("track-analysis-prompt");
         if (section.hidden) {
@@ -6289,6 +6769,7 @@
           $("track-analysis-arrangement").value = output.arrangement;
         }
         section.hidden = false;
+        void roundtrip.attach(item, true);
         $("track-analysis-style").focus();
       };
     }
@@ -6321,16 +6802,22 @@ ${$("track-analysis-arrangement").value}`);
         $("track-analysis-status").textContent = "\u526A\u8D34\u677F\u4E0D\u53EF\u7528\uFF0C\u53EF\u9009\u62E9\u6587\u672C\u624B\u52A8\u590D\u5236\u3002";
       }
     };
-    return { clear, open(track) {
+    return { clear, openArchived() {
+      clear();
+      $("track-analysis-name").textContent = studio.version.name;
+      $("track-analysis-status").textContent = "";
+      studio.showInspector("stems");
+      void roundtrip.attach({ project: studio.project.id, song: studio.song.id, version: studio.version.id }, true);
+      if (matchMedia("(max-width: 680px)").matches) studio.drawer(true);
+    }, open(track) {
+      studio.showInspector("analysis");
       if (selection2 && matches(selection2) && selection2.asset === track.id) {
-        studio.showInspector("analysis");
         if (!timer && ["key_required", "idle"].includes(selection2.state)) void read(selection2, "track_analysis_start");
       } else {
         clear();
         selection2 = { project: studio.project.id, song: studio.song.id, version: studio.version.id, asset: track.id, track };
         $("track-analysis-name").textContent = track.name;
         $("track-analysis-status").textContent = "\u6B63\u5728\u51C6\u5907\u672C\u8F68\u539F\u97F3\u2026";
-        studio.showInspector("analysis");
         void read(selection2, "track_analysis_start");
       }
       if (matchMedia("(max-width: 680px)").matches) studio.drawer(true);
@@ -6438,6 +6925,7 @@ ${studio_clips_default}</style>
           <button id="show-lyrics" type="button" aria-controls="lyrics" aria-pressed="true">\u6B4C\u8BCD</button>
           <button id="show-clip" type="button" aria-controls="clip-details" aria-pressed="false">\u7247\u6BB5</button>
           <button id="show-analysis" type="button" aria-controls="track-analysis" aria-pressed="false">\u5206\u6790</button>
+          <button id="show-stems" type="button" aria-controls="track-analysis" aria-pressed="false" hidden>\u5206\u8F68</button>
         </div>
         ${analysisPanel}
         <section id="lyrics"><button id="imw-captions" type="button">\u6B4C\u8BCD\u4E0E\u5B57\u5E55</button><p id="lyric-text"></p></section>
@@ -6587,18 +7075,18 @@ ${studio_clips_default}</style>
       this.imw = mountVideoView(this);
       this.timelineSelection = mountTimelineSelection(this);
       this.detachedTracks = mountDetachedTracks(this);
-      const settings = this.$("imw-settings");
+      const settings2 = this.$("imw-settings");
       const settingsToggle = document.getElementById("imw-settings-toggle");
-      if (settingsToggle) settingsToggle.onclick = () => settings.togglePopover();
-      settings.addEventListener("toggle", () => {
-        settingsToggle?.setAttribute("aria-expanded", String(settings.matches(":popover-open")));
+      if (settingsToggle) settingsToggle.onclick = () => settings2.togglePopover();
+      settings2.addEventListener("toggle", () => {
+        settingsToggle?.setAttribute("aria-expanded", String(settings2.matches(":popover-open")));
       });
       this.$("imw-settings-close").onclick = () => {
-        settings.hidePopover();
+        settings2.hidePopover();
         settingsToggle?.focus({ preventScroll: true });
       };
       for (const id of ["imw-project", "imw-inspect", "imw-score-settings", "songs-toggle"]) {
-        this.$(id).addEventListener("click", () => settings.hidePopover(), { capture: true });
+        this.$(id).addEventListener("click", () => settings2.hidePopover(), { capture: true });
       }
       const aspect = document.getElementById("imwFrameAspect");
       if (aspect) {
@@ -6672,6 +7160,7 @@ ${studio_clips_default}</style>
       this.$("show-lyrics").onclick = () => this.showInspector("lyrics");
       this.$("show-clip").onclick = () => this.showInspector("clip");
       this.$("show-analysis").onclick = () => this.showInspector("analysis");
+      this.$("show-stems").onclick = () => this.trackAnalysis.openArchived();
       this.trackAnalysis = mountTrackAnalysis(this, this.studioCall, () => json("/catalog"), studioFetch);
       new ResizeObserver(() => {
         this.drawRuler();
@@ -6689,7 +7178,7 @@ ${studio_clips_default}</style>
         if (container.hidden) {
           this.songCardMotion?.clear();
           this.trackAnalysis.pause();
-          settings.hidePopover();
+          settings2.hidePopover();
           this.pause();
           this.transport.close();
           this.$("master-aac-player").pause();
@@ -7045,6 +7534,8 @@ ${studio_clips_default}</style>
       const versions = this.$("version");
       versions.replaceChildren(...(this.song?.versions ?? []).map((item) => new Option(this.takeLabel(this.song, item), item.id)));
       versions.disabled = !this.song;
+      const take = this.version;
+      this.$("show-stems").hidden = !(take?.provider === "suno" && take.productionRequest && take.providerClip && !take.sourceVersion && !take.pending && !take.mastered);
       versions.value = this.version?.id ?? "";
     }
     takeLabel(song, version) {
@@ -7793,8 +8284,12 @@ ${studio_clips_default}</style>
     }
     showInspector(tab) {
       const showingClip = tab === "clip" && !!this.selected && !!this.clip(this.selected, this.selectedPart);
-      const showingAnalysis = tab === "analysis";
-      this.$("show-analysis").setAttribute("aria-pressed", String(showingAnalysis));
+      const showingStems = tab === "stems";
+      const stemTab = this.$("show-stems");
+      if (!showingStems && stemTab.getAttribute("aria-pressed") === "true") this.trackAnalysis?.clear();
+      stemTab.setAttribute("aria-pressed", String(showingStems));
+      const showingAnalysis = tab === "analysis" || showingStems;
+      this.$("show-analysis").setAttribute("aria-pressed", String(tab === "analysis"));
       this.$("track-analysis").hidden = !showingAnalysis;
       if (!showingAnalysis) this.trackAnalysis?.pause();
       this.$("show-lyrics").setAttribute("aria-pressed", String(!showingClip && !showingAnalysis));
@@ -8481,6 +8976,7 @@ ${studio_clips_default}</style>
       studio.cardContext = navigation?.cardContext;
       studio.studioCall = call2;
       studio.analysisSettings = navigation?.openAnalysisModels;
+      studio.sunoNavigation = navigation;
       studio.homeTarget = selection2;
       studio.homeFeature = homeFeature;
       studio.dataset.decodeRate = "48000";

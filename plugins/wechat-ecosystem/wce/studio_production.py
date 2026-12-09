@@ -29,6 +29,10 @@ OPTIONS = schema({}, {'model': ID, 'instrumental': BOOL, 'max_mode': BOOL,
                       'vocal_gender': {'type': 'string', 'enum': ['male', 'female']},
                       'controls': schema({}, {key: {'type': 'number', 'minimum': 0, 'maximum': 1}
                                               for key in ('audio_influence', 'style_influence', 'variety', 'weirdness')})})
+STUDIO_SUNO_SETTINGS = schema({}, {name: OPTIONS['properties'][name]
+                                  for name in ('model', 'vocal_gender', 'duration')})
+STUDIO_SUNO_PROPOSAL = {name: TEXT for name in ('style', 'arrangement', 'singing_lyrics', 'negative_style')}
+STUDIO_SUNO_PROPOSAL['settings'] = STUDIO_SUNO_SETTINGS
 SELECTION = {'project': ID, 'song': ID, 'version': ID}
 REQUEST = {'project': ID, 'request': ID}
 SPLIT = {**SELECTION, 'mode': {'type': 'string', 'enum': ['two', 'twelve']}}
@@ -46,6 +50,10 @@ def action(name, required=None, optional=None):
 
 SPECS = {
     'catalog': action('catalog'),
+    'studio_suno_review': action('studio_suno_review', SELECTION | {'asset': ID, 'draft_id': ID}),
+    'studio_suno_review_save': action('studio_suno_review_save', SELECTION | {'asset': ID, 'draft_id': ID,
+                                      'revision': {'type': 'integer', 'minimum': 0},
+                                      'proposal': schema(STUDIO_SUNO_PROPOSAL)}),
     'prepare': action('prepare', REQUEST | {'provider': {'type': 'string', 'enum': list(PROVIDERS)},
                       'title': TITLE, 'lyrics': TEXT, 'style': TEXT},
                       {'song': ID, 'version': ID, 'singing_lyrics': TEXT, 'negative_style': TEXT, 'account': DOWNLOAD['account'],
@@ -74,7 +82,9 @@ def descriptor():
         'name': TOOL, 'title': 'L-unify 项目歌曲生产与归档',
         'description': 'Read and update the registered L-unify catalog, prepare an idempotent request, '
                        'resolve an exact song take as local director music with mv_source (no provider call), '
-                       'record official clips and attach project audio or stems. The suno_download action asks only '
+                       'record official clips and attach project audio or stems. studio_suno_review reads a saved reference '
+                       'draft; studio_suno_review_save revises only its proposal using the same revision and draft_id. '
+                       'Neither action calls Suno. The suno_download action asks only '
                        'for free retrieval of an already completed clip from the bound account; never sends confirm. '
                        'Use the same request or stem idempotencyKey when recovering an unknown result.',
         'inputSchema': deepcopy({'oneOf': branches}),
@@ -149,15 +159,18 @@ def merge_catalog(contents, state, receipt_date=None):
     songs = {row['id']: deepcopy(row) for row in contents['songs']}
     base_ids = set(songs)
     for request in sorted(state['requests'].values(), key=lambda row: row['sequence']):
-        archived = [clip for clip in request['clips'].values() if clip.get('track')]
-        for clip in sorted(archived, key=lambda row: row['position']):
+        for clip in sorted(request['clips'].values(), key=lambda row: row['position']):
+            version_id = take_id(request['request'], clip['id'])
+            versions = [mix_version(request, clip, receipt_date)] if clip.get('track') else []
+            versions.extend(stem_versions(state, version_id, request['lyrics']))
+            if not versions:
+                continue
             song = songs.setdefault(request['song'], {'id': request['song'], 'name': request['title'], 'versions': []})
-            version = mix_version(request, clip, receipt_date)
-            require(not any(row['id'] == version['id'] for row in song['versions']), 'music_version_conflict', 409)
-            song['versions'].append(version)
-            song['versions'].extend(stem_versions(state, version['id'], version['lyrics']))
+            prior = {row['id'] for row in song['versions']}
+            require(not prior.intersection(row['id'] for row in versions), 'music_version_conflict', 409)
+            song['versions'].extend(versions)
             if song['id'] not in base_ids:
-                song['adopted'] = version['id']
+                song['adopted'] = versions[0]['id']
     return contents | {'songs': list(songs.values())}
 
 
@@ -338,12 +351,14 @@ class ProductionLibrary:
                         'source': {k: music[k] for k in ('attempt_id', 'sha256', 'provider', 'duration_ms')},
                         'window': cut}
 
-    def dispatch(self, args):
+    def dispatch(self, args, *, reserve_split=False):
         kind = args.get('action') if isinstance(args, dict) else None
         require(type(kind) is str and kind in SPECS)
         validate(args, kind)
         if kind == 'catalog':
             return self.studio.catalog()
+        if kind in ('studio_suno_review', 'studio_suno_review_save'):
+            return self.studio.suno.review(args)
         project = args['project']
         registered = next((row for row in self.studio.registered() if row['id'] == project), None)
         require(registered is not None, 'studio_project_not_registered', 404)
@@ -382,6 +397,13 @@ class ProductionLibrary:
                 result = self.archive(state, args)
             else:
                 result = self.split(state, project, args)
+                if reserve_split:
+                    require(kind == 'stem_prepare')
+                    reserved = not result.get('group') and result['state'] == 'prepared'
+                    if reserved:
+                        state['splits'][digest([project, args['song'], args['version'], args['mode']])]['state'] = 'submit_unknown'
+                        result['state'] = 'submit_unknown'
+                    result['reserved'] = reserved
             if digest(state) != before:
                 self.studio.project(registered, production_state=state)
                 atomic_write(folder / FILENAME, state, maximum=MAX_LEDGER)
@@ -476,13 +498,18 @@ class ProductionLibrary:
 
     def split(self, state, project, args):
         song, version, mode = args['song'], args['version'], args['mode']
-        _, _, _, source = self.studio.bound((project, song, version))
-        require(source.get('provider') == 'suno' and source.get('providerClip') and
-                not source.get('sourceVersion'), 'music_suno_source_required', 422)
+        owned = self.suno_source(state, project, song, version)
+        if owned:
+            source_clip = owned[1]['id']
+        else:
+            _, _, _, source = self.studio.bound((project, song, version))
+            require(source.get('provider') == 'suno' and source.get('providerClip') and
+                    not source.get('sourceVersion'), 'music_suno_source_required', 422)
+            source_clip = source['providerClip']
         identity = digest([project, song, version, mode])
         splits = state['splits']
         split = splits.setdefault(identity, {'project': project, 'song': song, 'version': version, 'mode': mode,
-                                            'sourceClip': source['providerClip'], 'idempotencyKey': 'lunify-stems-' + identity[:40],
+                                            'sourceClip': source_clip, 'idempotencyKey': 'lunify-stems-' + identity[:40],
                                             'state': 'prepared', 'stems': {}})
         if args['action'] == 'stem_prepare':
             return self.split_status(split)
@@ -515,9 +542,19 @@ class ProductionLibrary:
         require(all(sum(row['take'] == take for row in group.values()) <= expected for take in (1, 2)))
         return self.split_status(split)
 
-    def download(self, registered, args):
+    @staticmethod
+    def suno_source(state, project, song, version):
+        for request in state['requests'].values():
+            if (request['project'], request['song'], request['provider']) != (project, song, 'suno'):
+                continue
+            for clip in request['clips'].values():
+                if clip['state'] == 'complete' and take_id(request['request'], clip['id']) == version:
+                    return request, clip
+        return None
+
+    def download(self, registered, args, *, local_attempt=None):
         project = registered['id']
-        _, folder, songs = self.studio.project(registered)
+        _, folder, _ = self.studio.project(registered)
         state = ledger(folder)
         clip = args['clip']
         if 'request' in args:
@@ -536,17 +573,17 @@ class ProductionLibrary:
             row = next((item for item in split['stems'].values()
                         if item['clip'] == clip and item['take'] == args['take']), None)
             require(row and row['state'] == 'complete', 'music_clip_not_complete', 409)
-            focus = next((item for item in songs if item['id'] == song), None)
-            source = next((item for item in focus['versions'] if item['id'] == version), None) if focus else None
-            require(source and source.get('providerClip') == split['sourceClip'], 'music_suno_source_required', 422)
-            request = self.request(state, source.get('productionRequest'))
+            source = self.suno_source(state, project, song, version)
+            require(source and source[1]['id'] == split['sourceClip'], 'music_suno_source_required', 422)
+            request = source[0]
             title = row['part']
             commit = 'stems'
             target = {key: split[key] for key in ('project','song','version','mode','group','state')}
         require(request['provider'] == 'suno' and request.get('account') == args['account'],
                 'music_suno_account_mismatch', 409)
 
-        result = {'state': 'ready', 'attempt': row['attempt']} if row.get('attempt') else self.fetch(
+        attempt = row.get('attempt') or local_attempt
+        result = {'state': 'ready', 'attempt': attempt} if attempt else self.fetch(
             self.audio, project, clip, args['account'], title, args['format'])
         if result['state'] != 'ready':
             if commit == 'archive':

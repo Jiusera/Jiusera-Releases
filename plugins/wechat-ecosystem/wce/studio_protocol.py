@@ -15,6 +15,7 @@ from .own_connection_policy import atomic_write, locked
 from .project_context import ProjectStore, exact_path
 from . import studio_draft, studio_track_import
 from .studio_track_analysis import TrackAnalysis
+from .studio_suno import ACTIONS as SUNO_ACTIONS, FIELDS as SUNO_FIELDS, StudioSuno
 from . import studio_master_bus as master
 from . import studio_production as production
 from .studio_live import ACTIONS as MONITOR_ACTIONS, SCHEMA_FIELDS as MONITOR_FIELDS, LiveBus
@@ -26,6 +27,7 @@ from .tools import schema
 TOOL = 'wce.ui.studio'
 ACTION_FIELDS = {
     **MONITOR_ACTIONS,
+    **SUNO_ACTIONS,
     'start_mv': ('project', 'song', 'version', 'window'),
     'mv_binding': ('project', 'work_id'),
     'track_import_chunk': ('project', 'import_id', 'name', 'size', 'offset', 'bytes'),
@@ -54,6 +56,7 @@ ACTION_FIELDS = {
 ID_SCHEMA = {'type': 'string', 'pattern': '^[A-Za-z0-9_][A-Za-z0-9_-]{0,95}$', 'maxLength': 96}
 SCHEMA = schema({'action': {'type': 'string', 'enum': list(ACTION_FIELDS)}}, {
     **MONITOR_FIELDS,
+    **SUNO_FIELDS,
     'window': production.SPECS['start_mv']['properties']['window'],
     'work_id': {'type': 'string', 'pattern': '^[a-f0-9]{32}$'},
     'project': ID_SCHEMA, 'song': ID_SCHEMA, 'version': ID_SCHEMA, 'asset': ID_SCHEMA, 'job': ID_SCHEMA, 'analysis': ID_SCHEMA,
@@ -99,6 +102,7 @@ class StudioRouter:
         self.production = production.ProductionLibrary(self, registry)
         self.live = LiveBus(self)
         self.track_analysis = TrackAnalysis(registry)
+        self.suno = StudioSuno(self)
         self.jobs = {}
         self.lock = Lock()
 
@@ -316,6 +320,8 @@ class StudioRouter:
         require(action in ACTION_FIELDS and set(args) == {'action', *ACTION_FIELDS[action]})
         if action in ('start_mv', 'mv_binding'):
             return self.production.dispatch(args)
+        if action in SUNO_ACTIONS:
+            return self.suno.dispatch(args)
         if action in ('track_import_chunk', 'track_import_commit'):
             return studio_track_import.dispatch(self, args)
         if action == 'catalog':

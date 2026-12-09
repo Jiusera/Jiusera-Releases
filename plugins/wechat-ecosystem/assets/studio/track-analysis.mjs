@@ -1,5 +1,5 @@
-const chunkSize = 384 * 1024;
-const maxSize = 128 * 1024 * 1024;
+import { stageStudioAudio } from "./bridge.mjs";
+import { mountSunoRoundtrip, sunoRoundtripPanel } from "./suno-roundtrip.mjs";
 
 export const importPicker = `<button id="track-import" type="button">导入音频</button>
   <input id="track-import-file" type="file" accept=".mp3,.wav,audio/mpeg,audio/wav" multiple hidden>`;
@@ -19,6 +19,7 @@ export const analysisPanel = `<section id="track-analysis" aria-label="音轨分
     <label>编排提示词<textarea id="track-analysis-arrangement" rows="5"></textarea></label>
     <button id="track-analysis-copy" type="button">复制提示词</button>
   </section>
+  ${sunoRoundtripPanel}
 </section>`;
 
 const messages = {
@@ -46,6 +47,7 @@ export function mountTrackAnalysis(studio, call, readCatalog, readMedia) {
   const input = $("track-import-file");
   const area = studio.shadowRoot.querySelector(".editor");
   const audio = $("track-analysis-source");
+  const roundtrip = mountSunoRoundtrip(studio, studio.sunoNavigation, readCatalog);
   let selection, timer, sourceURL, sourceRequest, importing;
   const matches = item => item === selection && studio.project?.id === item.project &&
     studio.song?.id === item.song && studio.version?.id === item.version;
@@ -53,6 +55,7 @@ export function mountTrackAnalysis(studio, call, readCatalog, readMedia) {
   const hide = part => { $("track-analysis-" + part).hidden = true; };
   const clear = () => {
     selection = null;
+    roundtrip.clear();
     clearTimeout(timer);
     sourceRequest?.abort();
     audio.pause();
@@ -80,18 +83,9 @@ export function mountTrackAnalysis(studio, call, readCatalog, readMedia) {
     try {
       for (const file of files) {
         try {
-          if (!/\.(mp3|wav)$/i.test(file.name)) throw Error("track_import_format");
-          if (file.size < 1 || file.size > maxSize) throw Error("track_import_size");
-          const args = {project, import_id: crypto.randomUUID().replaceAll("-", ""), name: file.name, size: file.size};
-          for (let offset = 0; offset < file.size;) {
+          const args = await stageStudioAudio(call, project, file, offset => {
             if (studio.project?.id === project) studio.status(`正在导入 ${file.name} · ${Math.floor(100 * offset / file.size)}%`);
-            const data = new Uint8Array(await file.slice(offset, offset + chunkSize).arrayBuffer());
-            const encoded = typeof data.toBase64 === "function" ? data.toBase64() :
-              btoa(Array.from(data, value => String.fromCharCode(value)).join(""));
-            const reply = await call({action: "track_import_chunk", ...args, offset, bytes: encoded});
-            if (reply.error || reply.offset !== offset + data.length) throw Error(reply.error);
-            offset = reply.offset;
-          }
+          });
           const reply = await call({action: "track_import_commit", ...args});
           if (reply.state !== "ready") throw Error(reply.error);
           last = reply;
@@ -207,6 +201,7 @@ export function mountTrackAnalysis(studio, call, readCatalog, readMedia) {
     }));
     moments.hidden = !moments.children.length;
     $("track-analysis-suno").hidden = false;
+    void roundtrip.attach(item);
     $("track-analysis-suno").onclick = () => {
       const section = $("track-analysis-prompt");
       if (section.hidden) {
@@ -214,6 +209,7 @@ export function mountTrackAnalysis(studio, call, readCatalog, readMedia) {
         $("track-analysis-arrangement").value = output.arrangement;
       }
       section.hidden = false;
+      void roundtrip.attach(item,true);
       $("track-analysis-style").focus();
     };
   }
@@ -245,16 +241,22 @@ export function mountTrackAnalysis(studio, call, readCatalog, readMedia) {
     }
   };
 
-  return {clear, open(track) {
+  return {clear, openArchived() {
+    clear();
+    $("track-analysis-name").textContent = studio.version.name;
+    $("track-analysis-status").textContent = "";
+    studio.showInspector("stems");
+    void roundtrip.attach({project:studio.project.id,song:studio.song.id,version:studio.version.id},true);
+    if (matchMedia("(max-width: 680px)").matches) studio.drawer(true);
+  }, open(track) {
+    studio.showInspector("analysis");
     if (selection && matches(selection) && selection.asset === track.id) {
-      studio.showInspector("analysis");
       if (!timer && ["key_required", "idle"].includes(selection.state)) void read(selection, "track_analysis_start");
     } else {
       clear();
       selection = {project: studio.project.id, song: studio.song.id, version: studio.version.id, asset: track.id, track};
       $("track-analysis-name").textContent = track.name;
       $("track-analysis-status").textContent = "正在准备本轨原音…";
-      studio.showInspector("analysis");
       void read(selection, "track_analysis_start");
     }
     if (matchMedia("(max-width: 680px)").matches) studio.drawer(true);

@@ -4,6 +4,22 @@ export function connectStudio(callTool) {
   call = callTool;
 }
 
+export async function stageStudioAudio(callTool, project, file, progress) {
+  if (!/\.(mp3|wav)$/i.test(file.name)) throw Error("track_import_format");
+  if (file.size < 1 || file.size > 128 * 1024 * 1024) throw Error("track_import_size");
+  const args = {project, import_id: crypto.randomUUID().replaceAll("-", ""), name: file.name, size: file.size};
+  for (let offset = 0; offset < file.size;) {
+    progress?.(offset);
+    const data = new Uint8Array(await file.slice(offset, offset + 384 * 1024).arrayBuffer());
+    const encoded = typeof data.toBase64 === "function" ? data.toBase64() :
+      btoa(Array.from(data, value => String.fromCharCode(value)).join(""));
+    const reply = await callTool({action: "track_import_chunk", ...args, offset, bytes: encoded});
+    if (reply.error || reply.offset !== offset + data.length) throw Error(reply.error || "track_import_incomplete");
+    offset = reply.offset;
+  }
+  return args;
+}
+
 function response(value) {
   return new Response(JSON.stringify(value), {
     status: value?.status ?? 200,

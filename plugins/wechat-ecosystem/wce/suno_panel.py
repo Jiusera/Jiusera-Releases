@@ -35,6 +35,10 @@ class MusicMcp(NamedTuple):
 
 
 SUNO = MusicMcp(SERVER, ENDPOINT, 'SUNO', READ_TOOLS)
+# Separate allowlist for the Studio's explicit generation and split actions.
+STUDIO_SUNO = SUNO._replace(tools=frozenset((
+    'account-me', 'audio-create', 'audio-retrieve', 'audio-stems-create', 'audio-stems-retrieve',
+)))
 
 
 def scoped_configuration(connection=SUNO):

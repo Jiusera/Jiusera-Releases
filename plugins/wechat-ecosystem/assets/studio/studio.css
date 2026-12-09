@@ -247,7 +247,7 @@ aside {
 #inspector {
   margin:1px 11px 10px; padding-top:8px; border-radius:11px; background:var(--panel); box-shadow:var(--soft-inset);
 }
-.inspector-switch { display:flex; gap:8px; margin-inline:10px; }
+.inspector-switch { display:flex; flex-wrap:wrap; gap:8px; margin-inline:10px; }
 .inspector-switch button { min-height:27px; padding-inline:9px; color:var(--muted); }
 .inspector-switch button[aria-pressed="true"] {
   color:var(--accent); background:var(--selected); box-shadow:var(--soft-inset); font-weight:650;
@@ -660,3 +660,22 @@ aside {
   .track-head .track-analyze { padding-inline:3px; font-size:10px; }
   .track-head:has(.track-analyze) .track-monitor-controls button { width:21px; }
 }
+
+#suno-roundtrip { display:grid; gap:9px; padding-block-start:10px; border-top:1px solid var(--line); }
+#suno-roundtrip :is(details,section):not([hidden]) { min-width:0; }
+#suno-draft-editor[open], #suno-settings[open], #suno-split, #suno-confirm { display:grid; gap:7px; }
+#suno-roundtrip label { display:grid; gap:4px; color:var(--muted); }
+#suno-roundtrip :is(input,select,textarea) {
+  width:100%; min-width:0; color:var(--ink); background:var(--layer); border:1px solid var(--line);
+  border-radius:6px; font:inherit; padding:5px;
+}
+#suno-roundtrip textarea { resize:vertical; }
+.suno-actions { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+.suno-candidate { display:grid; gap:5px; padding:8px 0; border-top:1px solid var(--line); overflow-wrap:anywhere; }
+.suno-candidate a { color:var(--accent); padding:4px; }
+.suno-version { color:var(--muted); }
+#suno-status:empty,#suno-split-status:empty,.suno-actions:not(:has(:not([hidden]))) { display:none; }
+#suno-confirm { background:var(--layer); border:1px solid var(--line); border-radius:7px; padding:8px; }
+#suno-confirm button { justify-self:start; }
+#suno-split-results li>button { display:block; margin-block:4px; }
+#suno-split-results { display:grid; gap:4px; justify-items:start; }
