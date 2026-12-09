@@ -3738,7 +3738,8 @@ SCRIPT = r'''
    openHome:()=>openView('l-unify-home',{user:true,focus:true}),
    openSongs:musicProject=>openView('l-unify-songs',{user:true,focus:true,musicProject}),
    openStudio:(musicSelection,musicFeature)=>openView('l-unify',{user:true,focus:true,musicSelection,musicFeature}),
-   openAssets:()=>openView('audio',{user:true,focus:true})
+   openAssets:()=>openView('audio',{user:true,focus:true}),
+   openAnalysisModels:()=>openView('models',{user:true,focus:true,modelSection:'video',modelProvider:'ark'})
  };
  async function openView(target,{user=false,focus=false,shot,asset,connection='',page,modelSection,modelProvider,musicSelection,musicProject,musicFeature,imwVideo=false,imwBinding,foldedScope}={}){
    if(target==='jiusera-monitor'||target==='media'){target='l-unify';imwVideo=true;}

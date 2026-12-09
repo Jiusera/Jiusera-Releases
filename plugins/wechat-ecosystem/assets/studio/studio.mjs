@@ -20,6 +20,8 @@ import { confirmOutput } from "./audio-start.mjs";
 import { trackColor, trackColorSlots } from "./track-colors.mjs";
 import { mountTrackEditor, trackEditorMarkup } from "./track-editor.mjs";
 
+import { analysisPanel, importPicker, mountTrackAnalysis } from "./track-analysis.mjs";
+
 const rulerScales = [
   ["bars", "小节标尺", '<path d="M4 5v14m6-14v14m5-10v6m5-10v14M2 12h20"/>'],
   ["samples", "采样点标尺", '<path d="M2 12h3l2-6 4 12 3-11 2 5h6"/>'],
@@ -99,13 +101,15 @@ ${clipStyles}</style>
           </div>
         </div>
         <section id="empty" hidden>
-          <p>这个项目还没有歌曲。</p>
+          <p>把 MP3 或 WAV 拖到时间轴</p>
+          ${importPicker}
           <button id="library">打开音频资产</button>
         </section>
       </div>
       ${trackEditorMarkup}
       <div class="editor-footer">
         <span id="status" role="status">正在读取登记项目…</span>
+        <button id="track-import-more" type="button">导入音频</button>
         <button id="retry" hidden>重试保存</button>
         <slot name="tools"></slot>
       </div>
@@ -117,7 +121,9 @@ ${clipStyles}</style>
         <div class="inspector-switch">
           <button id="show-lyrics" type="button" aria-controls="lyrics" aria-pressed="true">歌词</button>
           <button id="show-clip" type="button" aria-controls="clip-details" aria-pressed="false">片段</button>
+          <button id="show-analysis" type="button" aria-controls="track-analysis" aria-pressed="false">分析</button>
         </div>
+        ${analysisPanel}
         <section id="lyrics"><button id="imw-captions" type="button">歌词与字幕</button><p id="lyric-text"></p></section>
         <section id="clip-details" hidden>
           <strong id="clip-name"></strong>
@@ -357,6 +363,8 @@ class Studio extends HTMLElement {
     this.$("undo-cut").onclick = () => this.undoQuiet();
     this.$("show-lyrics").onclick = () => this.showInspector("lyrics");
     this.$("show-clip").onclick = () => this.showInspector("clip");
+    this.$("show-analysis").onclick = () => this.showInspector("analysis");
+    this.trackAnalysis = mountTrackAnalysis(this, this.studioCall, () => json("/catalog"), fetch);
     new ResizeObserver(() => {
       this.drawRuler();
       this.paint();
@@ -372,6 +380,7 @@ class Studio extends HTMLElement {
     const visibility = () => {
       if (container.hidden) {
         this.songCardMotion?.clear();
+        this.trackAnalysis.pause();
         settings.hidePopover();
         this.pause();
         this.transport.close();
@@ -537,6 +546,7 @@ class Studio extends HTMLElement {
     }
 
     this.timelineSelection?.clear();
+    this.trackAnalysis.clear();
     this.load?.abort();
     this.trackEditor.closeMenu();
     this.trackEditor.close();
@@ -1077,6 +1087,18 @@ class Studio extends HTMLElement {
       });
       const {head,label} = controls;
       head.dataset.trackRow = track.id; this.trackHeads.set(track.id,label);
+      if (!this.imw.enabled() && !this.version.mastered && !this.version.paintOnly &&
+          ["audio/wav", "audio/mpeg"].includes(track.mediaType)) {
+        const analyze = document.createElement("button");
+        analyze.type = "button";
+        analyze.className = "track-analyze";
+        analyze.textContent = "分析";
+        analyze.setAttribute("aria-label", "分析原音 · " + track.name);
+        analyze.title = "将本轨原音发送至火山方舟分析，可能产生费用";
+        analyze.setAttribute("aria-description", analyze.title);
+        analyze.onclick = () => this.trackAnalysis.open(track);
+        head.insertBefore(analyze, label.nextSibling);
+      }
       if (controls.solo) this.trackMonitorControls.set(track.id,controls);
       this.trackEditor.bind(label,track,0); tracksNode.append(head);
       const groups = this.clips(track).map((_, part) => this.makeClipGroup(track, part, tone, available, offline));
@@ -1500,9 +1522,13 @@ class Studio extends HTMLElement {
 
   showInspector(tab) {
     const showingClip = tab === "clip" && !!this.selected && !!this.clip(this.selected, this.selectedPart);
-    this.$("show-lyrics").setAttribute("aria-pressed", String(!showingClip));
+    const showingAnalysis = tab === "analysis";
+    this.$("show-analysis").setAttribute("aria-pressed", String(showingAnalysis));
+    this.$("track-analysis").hidden = !showingAnalysis;
+    if (!showingAnalysis) this.trackAnalysis?.pause();
+    this.$("show-lyrics").setAttribute("aria-pressed", String(!showingClip && !showingAnalysis));
     this.$("show-clip").setAttribute("aria-pressed", String(showingClip));
-    this.$("lyrics").hidden = showingClip;
+    this.$("lyrics").hidden = showingClip || showingAnalysis;
     this.$("clip-details").hidden = !showingClip;
   }
 
@@ -2014,6 +2040,7 @@ class Studio extends HTMLElement {
   }
 
   play({ clock = null } = {}) {
+    this.trackAnalysis?.pause();
     this.updateMonitorGains(true);
     if (playStudioBus(this)) return;
     this.playing = true;
@@ -2236,6 +2263,8 @@ globalThis.OAStudio = {
     }
     const studio = document.createElement("lus-studio");
     studio.cardContext = navigation?.cardContext;
+    studio.studioCall = call;
+    studio.analysisSettings = navigation?.openAnalysisModels;
     studio.homeTarget = selection;
     studio.homeFeature = homeFeature;
     studio.dataset.decodeRate = "48000";

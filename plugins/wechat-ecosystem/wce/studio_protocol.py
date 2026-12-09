@@ -13,7 +13,8 @@ from .bounded_file import file_state
 from .contracts import WCEError
 from .own_connection_policy import atomic_write, locked
 from .project_context import ProjectStore, exact_path
-from . import studio_draft
+from . import studio_draft, studio_track_import
+from .studio_track_analysis import TrackAnalysis
 from . import studio_master_bus as master
 from . import studio_production as production
 from .studio_live import ACTIONS as MONITOR_ACTIONS, SCHEMA_FIELDS as MONITOR_FIELDS, LiveBus
@@ -27,6 +28,10 @@ ACTION_FIELDS = {
     **MONITOR_ACTIONS,
     'start_mv': ('project', 'song', 'version', 'window'),
     'mv_binding': ('project', 'work_id'),
+    'track_import_chunk': ('project', 'import_id', 'name', 'size', 'offset', 'bytes'),
+    'track_import_commit': ('project', 'import_id', 'name', 'size'),
+    'track_analysis_start': ('project', 'song', 'version', 'asset'),
+    'track_analysis_status': ('project', 'song', 'version', 'asset'),
     'catalog': (), 'home_activity': (), 'home_showcase': (), 'parameters': (),
     'home_catalog': (), 'home_publications': ('cursor',),
     'home_publication_cover': ('project', 'work_id', 'version', 'connection_id', 'sha256'),
@@ -59,6 +64,10 @@ SCHEMA = schema({'action': {'type': 'string', 'enum': list(ACTION_FIELDS)}}, {
     'coding': {'type': 'string', 'enum': ['identity', 'deflate']},
     'rate': {'type': 'integer', 'minimum': 44100, 'maximum': 192000},
     'settings': {'type': 'array', 'items': {'type': 'number'}, 'minItems': 12, 'maxItems': 12},
+    'import_id': {'type': 'string', 'pattern': '^[a-f0-9]{32}$'},
+    'name': {'type': 'string', 'minLength': 1, 'maxLength': 240},
+    'size': {'type': 'integer', 'minimum': 1, 'maximum': studio_track_import.LIMIT},
+    'bytes': {'type': 'string', 'maxLength': studio_track_import.CHUNK * 4 // 3},
     'draft': {'type': 'object', 'additionalProperties': True},
 })
 LOG = logging.getLogger(__name__)
@@ -89,6 +98,7 @@ class StudioRouter:
         self.projects = ProjectStore(registry)
         self.production = production.ProductionLibrary(self, registry)
         self.live = LiveBus(self)
+        self.track_analysis = TrackAnalysis(registry)
         self.jobs = {}
         self.lock = Lock()
 
@@ -107,7 +117,8 @@ class StudioRouter:
         return self.inner.list_tools() + [production.descriptor(), {
             'name': TOOL, 'title': 'L-unify IMW',
             'description': 'App only. Edit registered local arrangements, run native Stereo Out Output Master, '
-                           'audition, export and adopt within the same project. No external publishing.',
+                           'audition, export and adopt within the same project. On explicit track analysis, '
+                           'send the selected original MP3/WAV to the configured Beijing Ark provider.',
             'inputSchema': deepcopy(SCHEMA), 'annotations': {
                 'readOnlyHint': False, 'destructiveHint': False, 'idempotentHint': False, 'openWorldHint': False},
             '_meta': {'ui': {'visibility': ['app']}},
@@ -305,6 +316,8 @@ class StudioRouter:
         require(action in ACTION_FIELDS and set(args) == {'action', *ACTION_FIELDS[action]})
         if action in ('start_mv', 'mv_binding'):
             return self.production.dispatch(args)
+        if action in ('track_import_chunk', 'track_import_commit'):
+            return studio_track_import.dispatch(self, args)
         if action == 'catalog':
             return self.catalog()
         if action == 'home_activity':
@@ -349,6 +362,10 @@ class StudioRouter:
             require(args['coding'] in ('identity', 'deflate'))
             return chunk(*source, args['offset'], coding=args['coding'])
         root, folder, _, version = self.bound(key)
+        if action in ('track_analysis_start', 'track_analysis_status'):
+            track = next((item for item in version['tracks'] if item['id'] == args['asset'] and item.get('file')), None)
+            require(track is not None, 'studio_original_required', 404)
+            return self.track_analysis.request(action, root, folder, key, track)
         if action == 'home_cover':
             from .video_director_media import preview_image_bytes
             cover = version.get('coverMedia')
