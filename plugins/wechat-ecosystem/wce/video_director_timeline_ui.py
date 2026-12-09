@@ -1101,22 +1101,16 @@ function OADirectorTimeline({read,edit,frames,exactFrame,chunk,audioChunk,master
    }
    return true;
  }
- // Own plain Space before a focused control scrolls, activates or toggles itself.
+ // The standalone monitor owns its Space shortcut; Studio uses the shared dock.
  document.addEventListener('keydown',event=>{
    if((event.code!=='Space'&&event.key!==' ')||event.defaultPrevented||event.isComposing||event.keyCode===229||
-      event.altKey||event.ctrlKey||event.metaKey||event.shiftKey||!editingVideo())return;
+      event.altKey||event.ctrlKey||event.metaKey||event.shiftKey||!editingVideo()||imwActive())return;
    const el=event.composedPath()[0];
    if(el?.isContentEditable||el?.closest?.('textarea,[role=textbox],#ruler-scales button')||
       (el?.tagName==='INPUT'&&['text','search','email','url','tel','password','file'].includes(el.type))||
       [...document.querySelectorAll('dialog[open],[role=dialog],[aria-modal=true]')].some(node=>node.getClientRects().length))return;
    const canPlayCut=s?.loaded&&!root.hidden&&!$('Play').disabled;
    if(!canPlayCut&&!toggleSourcePlayback)return;
-   // Swallow auto-repeat too, including the native default of a focused button.
-   if(imwActive()&&s?.loaded&&!root.hidden){
-     event.preventDefault();event.stopImmediatePropagation();
-     if(!event.repeat)document.dispatchEvent(new CustomEvent('jiusera:imw-transport-command',{detail:{action:'play',inputEvent:event}}));
-     return;
-   }
    if(event.repeat){event.preventDefault();event.stopPropagation();return;}
    if(!s||root.hidden){if(!toggleSourcePlayback?.(event,false))return;}
    else void togglePlayback(event,true);
@@ -1853,6 +1847,11 @@ function OADirectorTimeline({read,edit,frames,exactFrame,chunk,audioChunk,master
    forgetFolded(){folded=null;detachedChanged();},
    state:clockState,syncGeometry,scoreRange:getToolMusic,audioBinding,monitorState,toggleMonitor,
    toggle(event){if(imwActive())return togglePlayback(event);},
+   toggleShortcut(event){
+     if(!imwActive())return;
+     if(!s||root.hidden)return toggleSourcePlayback?.(event,false);
+     return togglePlayback(event,!s.loaded);
+   },
    pause(){playTicket=null;preview?.pause();playState(false);},
    seek(seconds){if(imwActive()&&Number.isFinite(seconds))seekTo(seconds*1000);},
    locate(seconds,id){

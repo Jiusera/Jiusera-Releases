@@ -372,13 +372,6 @@ class Studio extends HTMLElement {
       this.paint();
     }).observe(this.$("scroll"));
     const container = this.closest("#wbMusic");
-    document.addEventListener("keydown", event => {
-      if (this.imw.enabled() || container.hidden || !this.canPlayAudio || event.defaultPrevented || event.repeat || event.code !== "Space") return;
-      const target = event.composedPath()[0];
-      if (target.closest?.("button,input,textarea,select,label,a,summary,[contenteditable],[role=button]")) return;
-      event.preventDefault();
-      void this.toggle();
-    });
     const visibility = () => {
       if (container.hidden) {
         this.songCardMotion?.clear();

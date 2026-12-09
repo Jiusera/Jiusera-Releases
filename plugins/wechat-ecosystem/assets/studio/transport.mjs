@@ -107,6 +107,20 @@ function createDockTransport() {
     $("more").focus();
   });
   let source = null;
+  document.addEventListener("keydown", event => {
+    if (!source?.shortcutVisible?.() || event.defaultPrevented ||
+        (event.code !== "Space" && event.key !== " ") ||
+        event.isComposing || event.keyCode === 229 ||
+        event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    // The dock and editor are separate shadow roots. Read the actual focused editor.
+    const target = event.composedPath()[0];
+    if (target?.isContentEditable ||
+        target?.closest?.('textarea,[role="textbox"],[role="searchbox"],[role="spinbutton"],' +
+          'input:not([type=range],[type=checkbox],[type=radio],[type=button],[type=submit],[type=reset],[type=file],[type=image],[type=color])')) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (!event.repeat) source.shortcut(event);
+  }, { capture: true });
   root.addEventListener("click", () => {
     if (!$("options").hidden) source?.closeDrawer?.();
   });
@@ -183,7 +197,10 @@ function dockTransport() {
 export function mountTransport(studio) {
   const dock = dockTransport();
   const { $ } = dock;
+  const shortcutVisible = () => studio.isConnected && studio.getClientRects().length > 0;
   const owner = {
+    shortcutVisible,
+    shortcut: () => void studio.toggle(),
     play: () => studio.toggle(), stop: () => studio.stopTransport(),
     reset: () => studio.seek(0), finish: () => studio.seek(studio.length),
     prev: () => studio.step(-1), next: () => studio.step(1),
@@ -198,7 +215,7 @@ export function mountTransport(studio) {
       studio.transport.sync();
     },
   };
-  const video = videoControls(dock, studio);
+  const video = videoControls(dock, studio, shortcutVisible);
   const active = () => dock.isActive(owner);
   const close = () => { if (active()) dock.close(); };
   studio.addEventListener("studio-drawer", event => { if (event.detail) close(); });
@@ -235,7 +252,7 @@ export function mountTransport(studio) {
   };
 }
 
-function videoControls(dock, studio) {
+function videoControls(dock, studio, shortcutVisible) {
   const { $ } = dock;
   let level = 1, controlsKey = "";
   function send(action, inputEvent, values = {}) {
@@ -251,6 +268,8 @@ function videoControls(dock, studio) {
   };
   const video = {
     video: true,
+    shortcutVisible,
+    shortcut: event => globalThis.OAIMWVideo?.toggleShortcut(event),
     level: () => level,
     request: () => send("request-state"),
     volume: (value, event) => send("volume", event, { level: value }),

@@ -226,9 +226,6 @@ export function mountDetachedTracks(studio) {
     if (onClip && ((command && !e.shiftKey && e.key.toLowerCase()==="b") || (!command && !e.altKey && e.key.toLowerCase()==="b"))) {
       e.preventDefault();e.stopPropagation();split(id);return;
     }
-    if (!studio.imw.enabled() && (onClip || e.target.closest?.("#detached-heads")) && e.code==="Space" && !command && !e.altKey && !e.shiftKey) {
-      e.preventDefault();e.stopPropagation();if(!e.repeat)void studio.toggle();return;
-    }
     if (onClip && !command && !e.altKey) {
       if(e.key==="Delete" || e.key==="Backspace"){e.preventDefault();e.stopPropagation();edit(id,"remove");}
 

@@ -50,7 +50,9 @@ def _mcp_tools(catalog):
         if row['name'] == 'wce.settings.manage':
             row['title'] = 'Jiusera'
             row['icons'] = list(host_icons())
-        if row['name'] in {'wce.ui.show_management', 'wce.ui.open_management_page'}:
+        elif row['name'] == 'wce.ui.open_management_page':
+            row['title'] = 'Jiusera'
+        elif row['name'] == 'wce.ui.show_management':
             row['title'] = row['title'].replace('OpenAhoy', 'Jiusera').replace('WeChat Ecosystem', 'Jiusera')
         spec = row.get('inputSchema', {})
         if row['name'] == 'own.documents.prepare':

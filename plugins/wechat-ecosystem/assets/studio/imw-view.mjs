@@ -309,16 +309,6 @@ export function mountVideoView(studio) {
   document.addEventListener("jiusera:imw-binding", () => {
     if (enabled()) {syncProject();updateRows();engine()?.refreshMix?.();}
   });
-  // The timeline consumes playback hotkeys at capture. A focusable, empty or loading
-  // projection still owns Space so the browser never scrolls the workstation underneath.
-  studio.shadowRoot.addEventListener("keydown", event => {
-    if (!enabled() || event.defaultPrevented || event.isComposing || event.key !== " " ||
-        event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-    const target=event.composedPath()[0];
-    if (target?.isContentEditable || target?.closest?.("textarea,[role=textbox],dialog[open],#ruler-scales button,input:not([type=range]):not([type=button])")) return;
-    event.preventDefault();
-    if (!event.repeat && engine()?.state?.()?.ready) engine().toggle(event);
-  });
   function move(id,name) {
     const el=typeof id==="string"?document.getElementById(id):id, mark=document.createComment(name);
     el.before(mark); original.set(el,mark); el.slot=name; studio.append(el);

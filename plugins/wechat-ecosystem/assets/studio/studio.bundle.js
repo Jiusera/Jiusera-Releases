@@ -439,6 +439,14 @@
       $("more").focus();
     });
     let source = null;
+    document.addEventListener("keydown", (event) => {
+      if (!source?.shortcutVisible?.() || event.defaultPrevented || event.code !== "Space" && event.key !== " " || event.isComposing || event.keyCode === 229 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      const target = event.composedPath()[0];
+      if (target?.isContentEditable || target?.closest?.('textarea,[role="textbox"],[role="searchbox"],[role="spinbutton"],input:not([type=range],[type=checkbox],[type=radio],[type=button],[type=submit],[type=reset],[type=file],[type=image],[type=color])')) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) source.shortcut(event);
+    }, { capture: true });
     root.addEventListener("click", () => {
       if (!$("options").hidden) source?.closeDrawer?.();
     });
@@ -512,7 +520,10 @@
   function mountTransport(studio) {
     const dock = dockTransport();
     const { $ } = dock;
+    const shortcutVisible = () => studio.isConnected && studio.getClientRects().length > 0;
     const owner = {
+      shortcutVisible,
+      shortcut: () => void studio.toggle(),
       play: () => studio.toggle(),
       stop: () => studio.stopTransport(),
       reset: () => studio.seek(0),
@@ -531,7 +542,7 @@
         studio.transport.sync();
       }
     };
-    const video = videoControls(dock, studio);
+    const video = videoControls(dock, studio, shortcutVisible);
     const active = () => dock.isActive(owner);
     const close = () => {
       if (active()) dock.close();
@@ -584,7 +595,7 @@
       }
     };
   }
-  function videoControls(dock, studio) {
+  function videoControls(dock, studio, shortcutVisible) {
     const { $ } = dock;
     let level = 1, controlsKey = "";
     function send(action, inputEvent, values = {}) {
@@ -608,6 +619,8 @@
     };
     const video = {
       video: true,
+      shortcutVisible,
+      shortcut: (event) => globalThis.OAIMWVideo?.toggleShortcut(event),
       level: () => level,
       request: () => send("request-state"),
       volume: (value, event) => send("volume", event, { level: value }),
@@ -2592,12 +2605,6 @@
         split(id);
         return;
       }
-      if (!studio.imw.enabled() && (onClip || e.target.closest?.("#detached-heads")) && e.code === "Space" && !command && !e.altKey && !e.shiftKey) {
-        e.preventDefault();
-        e.stopPropagation();
-        if (!e.repeat) void studio.toggle();
-        return;
-      }
       if (onClip && !command && !e.altKey) {
         if (e.key === "Delete" || e.key === "Backspace") {
           e.preventDefault();
@@ -3173,13 +3180,6 @@
         updateRows();
         engine2()?.refreshMix?.();
       }
-    });
-    studio.shadowRoot.addEventListener("keydown", (event) => {
-      if (!enabled() || event.defaultPrevented || event.isComposing || event.key !== " " || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-      const target = event.composedPath()[0];
-      if (target?.isContentEditable || target?.closest?.("textarea,[role=textbox],dialog[open],#ruler-scales button,input:not([type=range]):not([type=button])")) return;
-      event.preventDefault();
-      if (!event.repeat && engine2()?.state?.()?.ready) engine2().toggle(event);
     });
     function move(id, name) {
       const el = typeof id === "string" ? document.getElementById(id) : id, mark = document.createComment(name);
@@ -7167,13 +7167,6 @@ ${studio_clips_default}</style>
         this.paint();
       }).observe(this.$("scroll"));
       const container = this.closest("#wbMusic");
-      document.addEventListener("keydown", (event) => {
-        if (this.imw.enabled() || container.hidden || !this.canPlayAudio || event.defaultPrevented || event.repeat || event.code !== "Space") return;
-        const target = event.composedPath()[0];
-        if (target.closest?.("button,input,textarea,select,label,a,summary,[contenteditable],[role=button]")) return;
-        event.preventDefault();
-        void this.toggle();
-      });
       const visibility = () => {
         if (container.hidden) {
           this.songCardMotion?.clear();
