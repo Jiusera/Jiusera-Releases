@@ -1,0 +1,19 @@
+name: Jiusera 0.7.156 draft audit
+on:
+  push:
+    branches: [codex/jiu-release-07156-audit]
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: ${{ github.event.created == true }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Audit original release and refs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 ci/jiu-07156-audit/audit.py
