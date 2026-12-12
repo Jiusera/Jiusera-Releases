@@ -499,6 +499,12 @@ function OAXPayer(call,current,openLink,refresh,balanceChanged,{openBilling,back
    desktopStatus.textContent=text;
  }
  function statusMessage(result){
+   const diagnostic=result.result?.diagnostic;
+   if(diagnostic?.stage==='TOKEN_VALIDATION'){
+     const reason=({SCOPES_MISSING:'X 未授予必需权限。',SCOPES_UNEXPECTED:'X 返回的权限与本次请求不一致。',
+       TOKEN_FORMAT_INVALID:'X 返回的授权令牌格式异常。',OFFLINE_TOKEN_MISSING:'X 未返回可用的续期令牌。'})[diagnostic.kind];
+     if(reason)return reason+'本机未保存本次授权。';
+   }
    const error=result.error||result.result?.error;
    if(error)return ({
      X_HOST_OPEN_LINK_FAILED:'宿主未能打开网页。可重开原授权页或取消。',

@@ -12,7 +12,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 
 from .contracts import WCEError
 from . import x_spending
-from .x_api import CALLBACK, SCOPES, XResponseUnknown
+from .x_api import CALLBACK, SCOPES, XResponseUnknown, oauth_scope_name
 
 
 def oauth_diagnostic(error, stage):
@@ -33,10 +33,13 @@ def oauth_diagnostic(error, stage):
 def result_failure(snapshot):
     result = snapshot['result'] or {}
     diagnostic = result.get('diagnostic', {})
-    stage = {'TOKEN_EXCHANGE':'换取授权令牌', 'IDENTITY_READ':'核对 X 账号身份'}.get(diagnostic.get('stage'))
+    stage = {'TOKEN_EXCHANGE':'换取授权令牌', 'IDENTITY_READ':'核对 X 账号身份',
+             'TOKEN_VALIDATION':'校验授权令牌'}.get(diagnostic.get('stage'))
     if stage:
         reason = {'TIMEOUT':'网络超时', 'TRANSPORT_ERROR':'连接中断', 'RESPONSE_DECODE_ERROR':'响应无法解码',
-                  'HTTP_ERROR':'X 返回错误', 'RESPONSE_INVALID':'响应未通过校验'}.get(
+                  'HTTP_ERROR':'X 返回错误', 'RESPONSE_INVALID':'响应未通过校验',
+                  'SCOPES_MISSING':'缺少必需权限', 'SCOPES_UNEXPECTED':'返回权限与请求不一致',
+                  'TOKEN_FORMAT_INVALID':'令牌格式异常', 'OFFLINE_TOKEN_MISSING':'缺少续期令牌'}.get(
                       diagnostic.get('kind'), '结果未确认')
         status = diagnostic.get('http_status')
         if type(status) is int and 100<=status<=599:
@@ -53,7 +56,7 @@ def result_failure(snapshot):
         'X_BINDING_CHANGED':'原账号的授权已变化，本次授权未覆盖新的状态。',
         'X_CONNECTION_CHANGED':'原账号已变化，本次授权未覆盖新的状态。',
         'X_AUTHORIZATION_CANCELLED_OR_EXPIRED':'本次授权已取消或过期。',
-        'X_AUTHORIZATION_SCOPES_INVALID':'X 未授予必需权限，本机未保存本次授权。',
+        'X_AUTHORIZATION_SCOPES_INVALID':'X 授权令牌未通过校验，本机未保存本次授权。',
         'X_KEYCHAIN_ACCESS_REQUIRED':'本机钥匙串未能完成授权保存，请返回 Jiusera 核对。',
         'X_COST_OPTION_DISABLED':'本账号的身份核对开关已关闭，本机未保存本次授权。',
     }.get(result.get('error'),'本次授权没有确认保存。请返回 Jiusera 查看原账号状态。')
@@ -63,6 +66,14 @@ class OAuthIdentityError(WCEError):
     def __init__(self, error):
         super().__init__(error.code if isinstance(error,WCEError) else 'X_PROFILE_INVALID')
         self.diagnostic = oauth_diagnostic(error,'IDENTITY_READ')
+
+
+class OAuthTokenValidationError(WCEError):
+    def __init__(self, code, kind, *, missing_scopes=()):
+        super().__init__(code)
+        self.diagnostic = {'stage':'TOKEN_VALIDATION','kind':kind}
+        if missing_scopes:
+            self.diagnostic['missing_scopes'] = sorted(missing_scopes)
 
 
 class AuthorizationAccountMismatch(WCEError):
@@ -161,7 +172,7 @@ class OAuthFlow:
         challenge = base64.urlsafe_b64encode(sha256(self._verifier.encode()).digest()).rstrip(b'=').decode()
         return 'https://x.com/i/oauth2/authorize?' + urlencode({
             'response_type': 'code', 'client_id': self.client_id, 'redirect_uri': CALLBACK,
-            'scope': ' '.join(self.scopes), 'state': self._state,
+            'scope': ' '.join(map(oauth_scope_name, self.scopes)), 'state': self._state,
             'code_challenge': challenge, 'code_challenge_method': 'S256'})
 
     def consume(self, values):
@@ -187,7 +198,7 @@ class OAuthFlow:
                 state = 'BOUND'
         except AuthorizationAccountMismatch as error:
             result = {'error':error.code, **error.handles}
-        except OAuthIdentityError as error:
+        except (OAuthIdentityError, OAuthTokenValidationError) as error:
             result = {'error':error.code,'diagnostic':error.diagnostic}
         except WCEError as error:
             result = {'error': error.code}

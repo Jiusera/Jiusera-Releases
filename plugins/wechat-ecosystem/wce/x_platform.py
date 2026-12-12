@@ -19,12 +19,12 @@ from .own_account_metadata import read_metadata
 from .own_bootstrap_security import path_check
 from .own_connection_policy import atomic_write, locked, read_optional, registry_path
 from .own_connection_registry import mkdir
-from .x_api import CALLBACK, RELATION_SCOPES, SCOPES, XHTTP, XResponseUnknown, identifier
+from .x_api import CALLBACK, RELATION_SCOPES, SCOPES, XHTTP, XPostForbidden, XResponseUnknown, identifier, oauth_scope_name
 from .x_operations import OPTIONAL_READ_SCOPES
 from .x_application import CLIENT_ID
 from . import x_spending
 from .x_cost_policy import post_choice, require_cost
-from .x_oauth import AuthorizationAccountMismatch, OAuthFlow, OAuthIdentityError, oauth_diagnostic
+from .x_oauth import AuthorizationAccountMismatch, OAuthFlow, OAuthIdentityError, OAuthTokenValidationError, oauth_diagnostic
 from .x_discovery import (DISCOVERY_TYPES, home_feed, post_data, post_display_media, post_page_read, references, reply_matches, require,
                           search_options, single_post_read)
 
@@ -51,29 +51,35 @@ def valid_scopes(scopes):
 
 def credential(value, old_refresh=None, *, scopes=SCOPES):
     if type(value) is not dict:
-        raise WCEError('X_AUTHORIZATION_SCOPES_INVALID')
+        raise OAuthTokenValidationError('X_AUTHORIZATION_SCOPES_INVALID','TOKEN_FORMAT_INVALID')
     token_type = value.get('token_type')
     scope = value.get('scope', ' '.join(scopes) if old_refresh else '')
     if (type(token_type) is not str or token_type.lower() != 'bearer'
             or type(value.get('access_token')) is not str or not value['access_token']
-            or type(scope) is not str or set(scope.split()) != set(scopes)):
-        raise WCEError('X_AUTHORIZATION_SCOPES_INVALID')
+            or type(scope) is not str):
+        raise OAuthTokenValidationError('X_AUTHORIZATION_SCOPES_INVALID','TOKEN_FORMAT_INVALID')
+    expected = set(map(oauth_scope_name, scopes))
+    granted = set(map(oauth_scope_name, scope.split()))
+    if missing := expected - granted:
+        raise OAuthTokenValidationError('X_AUTHORIZATION_SCOPES_INVALID','SCOPES_MISSING',missing_scopes=missing)
+    if granted != expected:
+        raise OAuthTokenValidationError('X_AUTHORIZATION_SCOPES_INVALID','SCOPES_UNEXPECTED')
     refresh = value.get('refresh_token', old_refresh)
     if type(refresh) is not str or not refresh:
-        raise WCEError('X_OFFLINE_ACCESS_MISSING')
+        raise OAuthTokenValidationError('X_OFFLINE_ACCESS_MISSING','OFFLINE_TOKEN_MISSING')
     return Secret(json.dumps({'access_token': value['access_token'], 'refresh_token': refresh}, separators=(',', ':')))
 
 
 def _credential_expiry(value, now):
     seconds = value.get('expires_in')
     if type(seconds) is not int or seconds <= 0:
-        raise WCEError('X_CREDENTIAL_EXPIRY_INVALID')
+        raise OAuthTokenValidationError('X_CREDENTIAL_EXPIRY_INVALID','TOKEN_FORMAT_INVALID')
     try:
         expiry = now + float(seconds)
     except OverflowError:
-        raise WCEError('X_CREDENTIAL_EXPIRY_INVALID') from None
+        raise OAuthTokenValidationError('X_CREDENTIAL_EXPIRY_INVALID','TOKEN_FORMAT_INVALID') from None
     if not math.isfinite(expiry) or expiry <= now:
-        raise WCEError('X_CREDENTIAL_EXPIRY_INVALID')
+        raise OAuthTokenValidationError('X_CREDENTIAL_EXPIRY_INVALID','TOKEN_FORMAT_INVALID')
     return expiry
 
 
@@ -1318,6 +1324,8 @@ class XPlatform:
             receipt['error'] = error.code
             if isinstance(error, XResponseUnknown):
                 receipt['error_kind'] = error.kind
+            if receipt['kind']=='post' and isinstance(error, XPostForbidden) and error.diagnostic:
+                receipt['diagnostic'] = error.diagnostic
             if receipt['kind']=='upload' and getattr(error, 'media_transport', None):
                 receipt['media_transport'] = error.media_transport
             if re.fullmatch(r'X_HTTP_4[0-9]{2}', error.code) and error.code != 'X_HTTP_408':

@@ -162,7 +162,19 @@ function OAXNativePublish(tool,current,openLink,ui,recoverOriginal){
    POST_ID_CONFLICT:'帖子 ID 与本机已知原单冲突。',
    NO_MEDIA_ID:'上传结果未知，X 未返回可核对的媒体编号，勿重传',
    EXPIRED:'原媒体已过期，请保留原单',SOURCE_UNAVAILABLE:'原素材不可读'};
- function paint(){
+ function forbiddenDetail(receipt){
+  if(receipt?.state!=='REJECTED'||receipt.error!=='X_HTTP_403')return '';
+  const diagnostic=receipt.diagnostic;
+  const reason=new Map([
+   ['missing-scopes','X 用户授权缺少所需权限'],
+   ['client-forbidden','原单所用 App 无此接口权限'],
+   ['not-authorized-for-resource','X 未授权访问该资源'],
+   ['unsupported-authentication','X 不接受本次认证方式'],
+  ]).get(diagnostic?.problem_type)||'X 未提供可识别的原因';
+  const id=diagnostic?.x_request_id;
+  return '（HTTP 403 · '+reason+(/^[0-9a-fA-F]{16}$/.test(id||'')?' · X 请求号 '+id:'')+'）';
+ }
+ function paint(postReceipt){
   const label=value=>labels[value]||value;
   const postLabel=postState==='NOT_FOUND'&&mediaStates.some(value=>value==='NO_MEDIA_ID'||value==='APPEND_UNKNOWN')
     ? '帖子尚未提交' : '原发帖 '+label(postState);
@@ -172,7 +184,7 @@ function OAXNativePublish(tool,current,openLink,ui,recoverOriginal){
    if(problem?.error_kind==='TRANSPORT_ERROR')return '（传输中断，未收到 HTTP 状态）';
    return '';
   };
-  status.textContent=[postLabel,...mediaStates.map((value,i)=>'素材 '+(i+1)+' '+label(value)+diagnostic(i))].join(' · ');
+  status.textContent=[postLabel+forbiddenDetail(postReceipt),...mediaStates.map((value,i)=>'素材 '+(i+1)+' '+label(value)+diagnostic(i))].join(' · ');
  }
  async function operate(which){
   sync();if(busy||!scope||!valid()||!boundOwner())return;
@@ -217,6 +229,7 @@ function OAXNativePublish(tool,current,openLink,ui,recoverOriginal){
       if(idx>=0){mediaStates[idx]=mediaPhase(record);mediaDiagnostics[idx]=record.diagnostic;}
     }
     if(observed.state==='RESULT_UNKNOWN'&&observed.stage==='media'){paint();return;}
+    if(observed.post?.state==='REJECTED'){paint(observed.post);return;}
     const uploadReceipt=(observed.uploads||[]).some(row=>row.attempt_id===observed.upload_attempt_id);
     offerRecovery(observed.error,uploadReceipt?'upload':'post',uploadReceipt?observed.upload_attempt_id:postID);
     const recovery=authorizationRecovery[observed.error];
@@ -254,7 +267,7 @@ function OAXNativePublish(tool,current,openLink,ui,recoverOriginal){
      const knownMedia=await probe('upload',id);
      if(!live())return;mediaStates.push(mediaPhase(knownMedia));mediaDiagnostics.push(knownMedia.diagnostic);
     }
-    paint();
+    paint(known);
     if(postState==='SUCCEEDED'&&(known.url||known.native_readback))paintReadback(known,false);
    }else if(which==='read'){
     await verify();

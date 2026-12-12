@@ -71,8 +71,8 @@ class UnifiedXAuthorization(TestCase):
     def start(self, request='a', target=None, **opts):
         return self.ui('USER_AUTHORIZE',**self.args(request,target,**opts))
 
-    def refresh_token(self, profile=fixture.PROFILE):
-        self.case.opener.queue('POST','/2/oauth2/token',TOKEN)
+    def refresh_token(self, profile=fixture.PROFILE, *, token=TOKEN):
+        self.case.opener.queue('POST','/2/oauth2/token',token)
         self.case.opener.queue('GET','/2/users/me',{'data':profile})
 
     def callback(self, start, *, deny=False):
@@ -278,6 +278,50 @@ class UnifiedXAuthorization(TestCase):
         self.assertEqual(len(app_keychain.values),1)
         self.assertEqual(self.case.opener.calls,[])
 
+    def test_invalid_user_authorization_reply_diagnoses_without_replacing_grant(self):
+        self.register()
+        metadata=self.x.root/'connection.json'
+        registry=self.x._load()
+        row=registry['connections'][A]
+        row['scope'].append('like.read')
+        self.x._save(registry)
+        before=metadata.read_bytes()
+        keychain=self.case.keychain
+        original=keychain.load(row['credential_scope'])
+        complete=' '.join(row['scope']).replace('media.write','media')
+        token=TOKEN|{'scope':complete,'access_token':'private-fixture-access',
+                     'refresh_token':'private-fixture-refresh'}
+        cases=(
+            ({'scope':complete.replace(' media','')},'SCOPES_MISSING',['media'],'缺少必需权限'),
+            ({'scope':complete.replace(' tweet.write','')},'SCOPES_MISSING',['tweet.write'],'缺少必需权限'),
+            ({'scope':complete.replace(' like.read','')},'SCOPES_MISSING',['like.read'],'缺少必需权限'),
+            ({'scope':complete+' private-fixture-scope'},'SCOPES_UNEXPECTED',[],'返回权限与请求不一致'),
+            ({'scope':[complete]},'TOKEN_FORMAT_INVALID',[],'令牌格式异常'),
+            ({'token_type':'private-fixture-token-type'},'TOKEN_FORMAT_INVALID',[],'令牌格式异常'),
+            ({'access_token':111},'TOKEN_FORMAT_INVALID',[],'令牌格式异常'),
+            ({'refresh_token':''},'OFFLINE_TOKEN_MISSING',[],'缺少续期令牌'),
+            ({'expires_in':False},'TOKEN_FORMAT_INVALID',[],'令牌格式异常'),
+        )
+        for index,(override,kind,missing,message) in enumerate(cases,1):
+            with self.subTest(index=index):
+                started=self.start(str(index),self.a)
+                fields=parse_qs(urlsplit(started['authorization_url']).query)
+                self.assertEqual(fields['scope'],[complete])
+                self.case.opener.queue('POST','/2/oauth2/token',token|override)
+                _,owned,unowned=self.callback(started)
+                finished=self.start(str(index),self.a,resume=True)
+                self.assertEqual(finished['state'],'FAILED')
+                expected={'stage':'TOKEN_VALIDATION','kind':kind}
+                if missing:
+                    expected['missing_scopes']=missing
+                self.assertEqual(finished['result']['diagnostic'],expected)
+                self.assertIn(message,owned)
+                self.assertNotIn(message,unowned)
+                self.assertNotIn('private-fixture',str(finished)+owned+unowned)
+                self.assertEqual(metadata.read_bytes(),before)
+                self.assertIs(keychain.load(row['credential_scope']),original)
+        self.assertEqual([c[:2] for c in self.case.opener.calls],[('POST','/2/oauth2/token')]*len(cases))
+
     def test_existing_phone_request_can_be_cancelled_or_completed_without_restarting(self):
         relay,qr=self.phone()
         target=self.b
@@ -295,7 +339,8 @@ class UnifiedXAuthorization(TestCase):
         self.assertEqual(self.case.opener.calls,[])
         self.x.phone_bindings.begin(route,'b'*32,True,**target,switch_application=True,current_app_only=True)
         self.wait('b',target,'AWAITING_AUTHORIZATION')
-        self.refresh_token({'id':'456','name':'Fixture B','username':'fixture_b'})
+        self.refresh_token({'id':'456','name':'Fixture B','username':'fixture_b'},
+                           token=TOKEN|{'scope':' '.join(SCOPES).replace('media.write','media')})
         relay.approve.set()
         success=self.wait('b',target,'BOUND')
         self.assertEqual(success['receipt']['connection_id'],B)

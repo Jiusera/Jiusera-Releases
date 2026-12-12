@@ -1,6 +1,7 @@
 """Exercise the installed normal MCP router and real XHTTP with only an isolated opener."""
 from contextlib import closing
 from datetime import datetime, timezone
+from email.message import Message
 from io import BytesIO
 import json
 from pathlib import Path
@@ -51,7 +52,7 @@ class Opener:
         assert (verb,url.path) == (expected_verb,path)
         if isinstance(reply, Exception):
             raise reply
-        file = BytesIO(json.dumps(reply).encode())
+        file = BytesIO(reply if isinstance(reply, bytes) else json.dumps(reply).encode())
         if status != 200:
             raise HTTPError(request.full_url,status,'Fixture',headers or {},file)
         return file
@@ -387,6 +388,58 @@ class TestPublicationSpending(TestCase):
              {'state':'FAILED','result':{'error':'X_HTTP_503',
                                         'diagnostic':{'stage':'IDENTITY_READ','kind':'HTTP_ERROR','http_status':503}}})
         self.assertEqual(self.x._load(),original)
+
+    def test_same_app_reauthorization_accepts_both_media_scope_names(self):
+        self.addCleanup(self.x.close)
+        self.ui('PHONE_APP_SAVE',client_id='fixture-client-a',name='Original App',payer='Payer',
+                purpose='Fixture',confirm=True)
+        original=self.x._load()
+        for index, media in enumerate(('media','media.write','media media.write')):
+            with self.subTest(media=media):
+                _,args,started=self.assigned_desktop(A,str(index+1)*32)
+                expected_scope=' '.join(SCOPES).replace('media.write','media')
+                token={'access_token':'fixture-123','refresh_token':'fixture-refreshed-'+str(index),
+                       'token_type':'bearer','expires_in':7300+index,
+                       'scope':' '.join(SCOPES).replace('media.write',media)}
+                self.opener.queue('POST','/2/oauth2/token',token)
+                self.opener.queue('GET','/2/users/me',{'data':PROFILE})
+                self.assigned_callback(started,code='synthetic-approval')
+                status=self.ui('DESKTOP_ADD',resume=True,**args)
+                self.assertEqual(status['state'],'BOUND',status)
+                fields=parse_qs(urlsplit(started['authorization_url']).query)
+                self.assertEqual(fields['scope'],[expected_scope])
+                self.x.flow.close()
+                reopened=XPlatform(root=self.x.root,api=self.api,keychain=self.keychain,clock=lambda:NOW)
+                row=reopened._load()['connections'][A]
+                self.assertEqual(row['scope'],original['connections'][A]['scope'])
+                self.assertEqual(row['binding_revision'],self.rev[A])
+                self.assertEqual(row['expires_at'],NOW+7300+index)
+                self.assertEqual(reopened._load()['connections'][B],original['connections'][B])
+                self.assertEqual(json.loads(self.keychain.load(row['credential_scope']).reveal_for_adapter())['refresh_token'],
+                                 token['refresh_token'])
+        self.assertEqual([c[:2] for c in self.opener.calls],
+                         [('POST','/2/oauth2/token'),('GET','/2/users/me')]*3)
+        self.queue_post('After reauthorization',media=True)
+        post=self.ok('own.x.production',connection_id=A,action='start',text='After reauthorization',
+                     media=[{'path':str(self.image)}])
+        self.assertEqual((post['state'],post['uploads'][0]['state']),('MATCHED','SUCCEEDED'))
+
+    def test_expired_legacy_grant_accepts_media_in_refresh_without_rewriting_scope(self):
+        state=self.x._load()
+        original=state['connections'][A]
+        original['expires_at']=NOW-1
+        self.x._save(state)
+        self.opener.queue('POST','/2/oauth2/token',{'access_token':'fixture-123','expires_in':7200,
+                          'token_type':'bearer','scope':' '.join(SCOPES).replace('media.write','media')})
+        self.queue_post('After refresh',media=True)
+        result=self.ok('own.x.production',connection_id=A,action='start',text='After refresh',
+                       media=[{'path':str(self.image)}])
+        self.assertEqual(result['state'],'MATCHED')
+        observed=self.x._load()['connections'][A]
+        self.assertEqual(observed,original|{'expires_at':NOW+7200})
+        self.assertEqual([call[:2] for call in self.opener.calls],
+                         [('POST','/2/oauth2/token'),('POST','/2/media/upload'),
+                          ('POST','/2/tweets'),('GET','/2/tweets/90001')])
 
     def test_desktop_add_checks_payer_again_before_identity_read(self):
         from http.server import ThreadingHTTPServer
@@ -939,6 +992,85 @@ class TestPublicationSpending(TestCase):
             self.assertEqual(repeated['authorization_diagnostic'],expected)
         self.assertEqual({key:secret.reveal_for_adapter() for key,secret in self.keychain.values.items()},prior)
         self.assertEqual([call[:2] for call in self.opener.calls],[('POST','/2/oauth2/token')]*2)
+
+    def test_create_post_403_keeps_only_safe_diagnostic_and_never_replays(self):
+        private = 'fixture-private-upstream-data'
+        request_id = '48485a3953bb6124'
+
+        def problem(name):
+            return {'type': 'https://api.x.com/2/problems/' + name,
+                    'title': private, 'detail': private, 'missing_scopes': [private]}
+
+        cases = (
+            (problem('missing-scopes'), request_id, 'missing-scopes'),
+            (problem('client-forbidden'), request_id, 'client-forbidden'),
+            (problem('not-authorized-for-resource'), request_id, 'not-authorized-for-resource'),
+            ({'errors': [problem('unsupported-authentication')]}, request_id, 'unsupported-authentication'),
+            ({'type': 'about:blank', 'detail': private}, request_id, None),
+            ({'type': 'https://other.invalid/2/problems/missing-scopes', 'x-request-id': request_id}, private, None),
+            ({'errors': [problem('missing-scopes'), problem('client-forbidden')]}, request_id, None),
+            (b'<html>gateway reply</html>', request_id, None),
+            (b' ' * 32769, None, None),
+            (problem('missing-scopes'), (request_id, 'ffffffffffffffff'), 'missing-scopes'),
+        )
+        for index, (body, header, classification) in enumerate(cases):
+            with self.subTest(index=index):
+                source = self.root / f'403-photo-{index}.png'
+                source.write_bytes(self.image.read_bytes() + bytes([index]))
+                args = {'connection_id': A, 'action': 'start', 'text': f'Synthetic draft {index}',
+                        'media': [{'path': str(source)}]}
+                headers = Message()
+                for value in header if isinstance(header, tuple) else (header,):
+                    if value is not None:
+                        headers['x-request-id'] = value
+                headers['X-Untrusted'] = private
+                self.opener.queue('POST', '/2/media/upload', {'data': {
+                    'id': '888', 'media_key': '3_888', 'expires_after_secs': 900}})
+                self.opener.queue('POST', '/2/tweets', body, 403, headers)
+                start = self.ok('own.x.production', **args)
+                self.assertEqual((start['state'], start['stage'], start['uploads'][0]['state']),
+                                 ('PLATFORM_REJECTED', 'post', 'SUCCEEDED'))
+                expected = {}
+                if classification is not None:
+                    expected['problem_type'] = classification
+                if header == request_id:
+                    expected['x_request_id'] = request_id
+                self.make_server()
+                original = {'connection_id': A, 'production_id': start['production_id']}
+                status = self.ok('own.x.production', action='status', **original)
+                verify = self.ok('own.x.production', action='verify', **original)
+                repeated = self.ok('own.x.production', **args)
+                self.assertEqual((status['state'], verify['state'], repeated['state']),
+                                 ('REJECTED', 'PLATFORM_REJECTED', 'PLATFORM_REJECTED'))
+                persisted = self.x._attempt_path(A, 'post', start['post_attempt_id']).read_text()
+                native = self.ok('x.attempt.status', connection_id=A, kind='post', attempt_id=start['post_attempt_id'])
+                for row in (start['post'], status['post'], verify['post'], repeated['post'], native, json.loads(persisted)):
+                    self.assertEqual((row['state'], row['error']), ('REJECTED', 'X_HTTP_403'))
+                    self.assertEqual(row.get('diagnostic', {}), expected)
+                    self.assertNotIn('post_id', row)
+                    self.assertNotIn('result', row)
+                    self.assertNotIn(private, json.dumps(row))
+                for public in (start, status, verify, repeated):
+                    self.assertNotIn(args['text'], json.dumps(public))
+                self.assertEqual([call[:2] for call in self.opener.calls[2*index:]],
+                                 [('POST', '/2/media/upload'), ('POST', '/2/tweets')])
+
+    def test_missing_post_scope_and_wrong_current_app_are_local_blocks(self):
+        args = {'connection_id': A, 'action': 'start', 'text': 'Synthetic draft blocked before the wire',
+                'media': [{'path': str(self.image)}]}
+        state = self.x._load()
+        state['connections'][A]['scope'].remove('tweet.write')
+        self.x._save(state)
+        blocked = self.ok('own.x.production', **args)
+        self.assertEqual((blocked['state'], blocked['error']), ('LOCAL_BLOCKED', 'X_CONNECTION_INVALID'))
+        state['connections'][A]['scope'] = list(SCOPES)
+        self.x._save(state)
+        route = self.ui('PHONE_APP_SAVE', payer='Other payer', name='Other App',
+                        client_id='fixture-client-b', purpose='Test current App', confirm=True)
+        self.ui('PAYER_ACTIVATE', payer='Other payer', confirm=True, expected_route_id=route['route_id'])
+        blocked = self.ok('own.x.production', **args)
+        self.assertEqual((blocked['state'], blocked['error']), ('LOCAL_BLOCKED', 'X_PAYER_AUTHORIZATION_REQUIRED'))
+        self.assertEqual(self.opener.calls, [])
 
     def test_two_media_524_and_no_http_keep_their_distinct_original_evidence(self):
         for index in range(3):

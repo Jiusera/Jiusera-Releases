@@ -16,12 +16,17 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 from .contracts import Secret, WCEError
 from .x_spending import guard, OWN_FOLLOWER_FIELDS, PHONE_PROFILE_FIELDS
 
+# Keep the persisted grant format used by existing connections and older builds.
 SCOPES = ('tweet.read', 'users.read', 'tweet.write', 'media.write', 'offline.access')
 RELATION_SCOPES = SCOPES + ('follows.read', 'follows.write')
 CALLBACK = 'http://127.0.0.1:62197/x/callback'
 PLATFORM = {'id': 'x', 'name': 'X', 'account_noun': 'X 账号',
             'account_id_label': 'X User ID', 'settings_supported': False,
             'binding_supported': True, 'settings_help': '通过 X 官方页面授权，名称和头像从 X 读取。'}
+
+
+def oauth_scope_name(scope):
+    return 'media' if scope == 'media.write' else scope
 
 
 def identifier(value):
@@ -60,6 +65,9 @@ READ_PROBLEMS = {
     'resource-not-found': 'X_READ_RESOURCE_UNAVAILABLE',
     'invalid-request': 'X_READ_REQUEST_INVALID',
 }
+POST_FORBIDDEN_PROBLEMS = frozenset({
+    'missing-scopes', 'client-forbidden', 'not-authorized-for-resource', 'unsupported-authentication',
+})
 READ_HTTP_CODES = {
     400: 'X_READ_REQUEST_INVALID', 401: 'X_READ_PERMISSION_DENIED',
     402: 'X_READ_QUOTA_EXCEEDED', 403: 'X_READ_PERMISSION_DENIED',
@@ -72,14 +80,19 @@ READ_CODES = frozenset(READ_PROBLEMS.values()) | {READ_UNKNOWN,
     'X_READ_PAGE_INCOMPLETE', 'X_SEARCH_CURSOR_INVALID'}
 
 
+def problem_type(row):
+    kind = row.get('type') if type(row) is dict else None
+    if type(kind) is str:
+        match = re.fullmatch(r'https://api\.(?:x|twitter)\.com/2/problems/([a-z-]+)', kind)
+        return match[1] if match else None
+    return None
+
+
 def read_problem(row):
     if type(row) is not dict:
         return READ_UNKNOWN
-    kind = row.get('type')
-    if type(kind) is str:
-        match = re.fullmatch(r'https://api\.(?:x|twitter)\.com/2/problems/([a-z-]+)', kind)
-        if match and match[1] in READ_PROBLEMS:
-            return READ_PROBLEMS[match[1]]
+    if (kind := problem_type(row)) in READ_PROBLEMS:
+        return READ_PROBLEMS[kind]
     status = row.get('status')
     return READ_HTTP_CODES.get(status, READ_UNKNOWN) if type(status) is int else READ_UNKNOWN
 
@@ -90,19 +103,41 @@ def read_problem_codes(errors):
     return {read_problem(row) for row in errors}
 
 
-def read_http_error(error):
-    # Only structured problem types are read. Free-form details never leave
-    # this function, including when an HTTP 429 represents a usage cap.
+def _http_error_object(error):
     try:
         raw = error.read(32769)
-        value = json.loads(raw) if len(raw) <= 32768 else {}
+        value = json.loads(raw) if len(raw) <= 32768 else None
     except (ValueError, OSError, HTTPException, RecursionError):
-        value = {}
-    codes = read_problem_codes(value.get('errors', [value])) if type(value) is dict else set()
+        value = None
+    return value if type(value) is dict else {}
+
+
+def read_http_error(error):
+    # Free-form details never become diagnostic evidence.
+    value = _http_error_object(error)
+    codes = read_problem_codes(value.get('errors', [value]))
     known = codes - {READ_UNKNOWN}
     if len(known) == 1:
         return known.pop()
     return READ_HTTP_CODES.get(error.code, READ_UNKNOWN)
+
+
+class XPostForbidden(WCEError):
+    def __init__(self, error):
+        value = _http_error_object(error)
+        kind = problem_type(value)
+        errors = value.get('errors')
+        if kind not in POST_FORBIDDEN_PROBLEMS and type(errors) is list:
+            kinds = {problem_type(row) for row in errors} & POST_FORBIDDEN_PROBLEMS
+            kind = kinds.pop() if len(kinds) == 1 else None
+        self.diagnostic = {}
+        if kind in POST_FORBIDDEN_PROBLEMS:
+            self.diagnostic['problem_type'] = kind
+        headers = error.headers or {}
+        ids = [header for key, header in headers.items() if key.lower() == 'x-request-id']
+        if len(ids) == 1 and type(ids[0]) is str and re.fullmatch(r'[0-9a-fA-F]{16}', ids[0]):
+            self.diagnostic['x_request_id'] = ids[0]
+        super().__init__('X_HTTP_403')
 
 
 class XResponseUnknown(WCEError):
@@ -243,6 +278,9 @@ class XHTTP:
             try:
                 if error.code == 429 and (method, path) == ('GET', '/2/usage/credits'):
                     raise XCreditRateLimit(error.headers) from None
+                if (error.code == 403 and (method, path) == ('POST', '/2/tweets')
+                        and isinstance(body, dict) and 'reply' not in body):
+                    raise XPostForbidden(error) from None
                 code = read_http_error(error) if user_post_read or relation_list or relation_profile or operations_read else 'X_HTTP_' + str(error.code)
                 if refreshing and error.code == 400:
                     try:

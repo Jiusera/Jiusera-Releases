@@ -173,6 +173,8 @@ def _safe(row):
             public['recovery'] = step
         if diagnostic := failure_details(row):
             public['diagnostic'] = diagnostic
+    if row.get('kind') == 'post' and row.get('error') == 'X_HTTP_403' and row.get('diagnostic'):
+        public['diagnostic'] = row['diagnostic']
     if row.get('result',{}).get('post_id'):
         public['post_id'] = row['result']['post_id']
     if row.get('readback_state')=='MATCHED' and row.get('native_readback')=='MATCHED' and row.get('url'):
